@@ -11,6 +11,20 @@ Each release has a section for each plugin that changed. **For contributors**
 lists the work on the kit itself, which does not change the installed
 plugins.
 
+## 1.5.1 — unreleased
+
+The React lint preset now checks the imports of the features layer alias.
+
+### mochi-react plugin
+
+- **The layer rule checks the features barrel.** An import of
+  `@<app>/features` resolves to `src/features/index.ts`, which no element of
+  the preset matched, so the rule let it pass from any layer. The entry files
+  and that barrel are now file categories: only the app, the pages and test
+  code import the barrel, and the barrel imports only the slices.
+- **No boundaries deprecation warning.** The preset no longer uses the
+  `mode` option, which `eslint-plugin-boundaries` 7 deprecates.
+
 ## 1.5.0 — 2026-11-27
 
 The kit can now see a change in the running app, follow a project's
