@@ -15,6 +15,15 @@ plugins.
 
 The React lint preset now checks the imports of the features layer alias.
 
+### Update
+
+- **Copy the React preset again.** A project keeps its own copy of
+  `eslint-mochi.mjs`, and `/mochi:setup-project` finds the rule already in
+  place, so it does not copy the file again. Copy `presets/eslint-mochi.mjs`
+  of the mochi-react plugin over the project's copy. Lint can then report an
+  import of `@<app>/features` from a feature slice, `lib/`, `common/` or
+  `contexts/` that passed before.
+
 ### mochi-react plugin
 
 - **The layer rule checks the features barrel.** An import of
