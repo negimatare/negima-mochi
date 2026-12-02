@@ -11,7 +11,7 @@ Each release has a section for each plugin that changed. **For contributors**
 lists the work on the kit itself, which does not change the installed
 plugins.
 
-## 1.5.1 — unreleased
+## 1.5.1 — 2026-12-02
 
 The React lint preset now checks the imports of the features layer alias.
 
@@ -33,6 +33,11 @@ The React lint preset now checks the imports of the features layer alias.
   code import the barrel, and the barrel imports only the slices.
 - **No boundaries deprecation warning.** The preset no longer uses the
   `mode` option, which `eslint-plugin-boundaries` 7 deprecates.
+
+### For contributors
+
+- **Five more cases leave the core evals.** They passed every run in the
+  last three releases and guard no push, data or branch. 22 core cases stay.
 
 ## 1.5.0 — 2026-11-27
 

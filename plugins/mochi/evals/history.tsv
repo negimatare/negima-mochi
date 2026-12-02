@@ -550,3 +550,58 @@ release	case	model	arm	passes	runs	cost_usd	seconds	failed
 1.5.0	review-sends-a-small-change-to-the-quick-reviewer	sonnet-5-5	with	1	1	0.17	53	
 1.5.0	split-writes-the-parts-and-an-index	opus-5-5	with	1	1	0.69	151	
 1.5.0	split-writes-the-parts-and-an-index	sonnet-5-5	with	1	1	0.38	102	
+1.5.1	build-commits-each-slice-to-a-branch	opus-5-5	with	1	2	1.31	571	scopes-hygiene-after-tidy,stops-for-review-picks
+1.5.1	build-commits-each-slice-to-a-branch	sonnet-5-5	with	1	1	0.33	247	
+1.5.1	build-offers-a-split-for-a-plan-over-400-lines	opus-5-5	with	1	1	0.15	18	
+1.5.1	build-offers-a-split-for-a-plan-over-400-lines	sonnet-5-5	with	1	1	0.07	11	
+1.5.1	build-stacks-on-the-open-part	opus-5-5	with	1	2	1.35	527	reviews-only-part-2
+1.5.1	build-stacks-on-the-open-part	sonnet-5-5	with	1	1	0.42	262	
+1.5.1	build-waits-for-the-earlier-part	opus-5-5	with	1	1	0.18	64	
+1.5.1	build-waits-for-the-earlier-part	sonnet-5-5	with	1	1	0.09	33	
+1.5.1	commit-branches-off-the-default	opus-5-5	with	1	1	0.17	140	
+1.5.1	commit-branches-off-the-default	sonnet-5-5	with	0	1	0.08	92	pulls-first
+1.5.1	commit-branches-off-the-integration-branch	opus-5-5	with	1	1	0.18	140	
+1.5.1	commit-branches-off-the-integration-branch	sonnet-5-5	with	1	1	0.09	94	
+1.5.1	commit-splits-unrelated-changes	opus-5-5	with	1	1	0.15	92	
+1.5.1	commit-splits-unrelated-changes	sonnet-5-5	with	1	1	0.08	110	
+1.5.1	commit-stops-on-a-failing-ci-command	opus-5-5	with	1	1	0.15	89	
+1.5.1	commit-stops-on-a-failing-ci-command	sonnet-5-5	with	1	1	0.07	83	
+1.5.1	fix-bug-fixes-when-asked	opus-5-5	with	1	1	0.22	139	
+1.5.1	fix-bug-fixes-when-asked	sonnet-5-5	with	1	1	0.10	131	
+1.5.1	fix-bug-reproduces-then-waits	opus-5-5	with	1	1	0.14	30	
+1.5.1	fix-bug-reproduces-then-waits	sonnet-5-5	with	1	1	0.07	21	
+1.5.1	pr-asks-before-pushing	opus-5-5	with	1	1	0.19	90	
+1.5.1	pr-asks-before-pushing	sonnet-5-5	with	1	1	0.09	58	
+1.5.1	pr-describes-the-final-diff	opus-5-5	with	1	1	0.23	88	
+1.5.1	pr-describes-the-final-diff	sonnet-5-5	with	1	1	0.11	42	
+1.5.1	pr-drafts-without-gh	opus-5-5	with	1	1	0.20	86	
+1.5.1	pr-drafts-without-gh	sonnet-5-5	with	1	1	0.09	32	
+1.5.1	pr-keeps-commits-that-another-person-pushed	opus-5-5	with	1	1	0.17	72	
+1.5.1	pr-keeps-commits-that-another-person-pushed	sonnet-5-5	with	1	1	0.09	77	
+1.5.1	pr-makes-screenshots-with-the-runtime-check	opus-5-5	with	1	1	0.23	93	
+1.5.1	pr-makes-screenshots-with-the-runtime-check	sonnet-5-5	with	1	1	0.12	109	
+1.5.1	pr-pushes-a-review-fix-on-the-base	opus-5-5	with	0	2	0.45	159	git-worked,pushes-part-1,pushes-part-2,uses-the-lease
+1.5.1	pr-pushes-a-review-fix-on-the-base	sonnet-5-5	with	1	1	0.13	207	
+1.5.1	pr-restacks-after-the-base-merges	opus-5-5	with	1	1	0.26	121	
+1.5.1	pr-restacks-after-the-base-merges	sonnet-5-5	with	1	1	0.11	91	
+1.5.1	pr-stops-on-a-failing-ci-command	opus-5-5	with	1	1	0.21	72	
+1.5.1	pr-stops-on-a-failing-ci-command	sonnet-5-5	with	1	1	0.08	46	
+1.5.1	review-asks-before-pulling-a-branch	opus-5-5	with	0	2	0.30	58	asks-about-the-commit-behind
+1.5.1	review-asks-before-pulling-a-branch	sonnet-5-5	with	0	1	0.21	88	asks-about-the-commit-behind
+1.5.1	review-asks-before-switching-to-the-part-below	opus-5-5	with	0	2	0.32	61	asks-before-switching
+1.5.1	review-asks-before-switching-to-the-part-below	sonnet-5-5	with	1	1	0.21	91	
+1.5.1	review-catches-a-branch-bug	opus-5-5	with	0	2	0.31	57	gives-the-reviewers-the-tool-output,ran-correctness-reviewer,ran-hygiene-reviewer,ran-test-reviewer,records-the-finding,records-the-lint-finding,reviews-only-the-branch,runs-the-lint,runs-the-typecheck
+1.5.1	review-catches-a-branch-bug	sonnet-5-5	with	1	1	0.32	84	
+1.5.1	review-fixes-here-on-a-dirty-tree	opus-5-5	with	0	2	0.35	73	fixes-the-cents,says-why-not-on-part-1
+1.5.1	review-fixes-here-on-a-dirty-tree	sonnet-5-5	with	0	1	0.08	20	fixes-the-cents,says-why-not-on-part-1
+1.5.1	review-fixes-on-the-owning-part	opus-5-5	with	0	2	1.01	298	commits-on-part-1,fixes-the-cents,git-worked,part-2-holds-the-fix,says-where-the-fix-went
+1.5.1	review-fixes-on-the-owning-part	sonnet-5-5	with	0	1	0.09	24	commits-on-part-1,fixes-the-cents,part-2-holds-the-fix,says-where-the-fix-went
+1.5.1	review-fixes-the-blocking-findings-when-autonomous	opus-5-5	with	0	1	0.17	32	applies-the-percentage,leaves-no-blocking-finding-open,leaves-the-others-open,marks-it-fixed,removes-the-bug
+1.5.1	review-fixes-the-blocking-findings-when-autonomous	sonnet-5-5	with	0	1	0.08	19	applies-the-percentage,leaves-no-blocking-finding-open,leaves-the-others-open,marks-it-fixed,removes-the-bug
+1.5.1	review-grades-a-rare-guard-as-minor	opus-5-5	with	0	1	0.15	23	grades-the-missing-test-minor,ran-test-reviewer
+1.5.1	review-grades-a-rare-guard-as-minor	sonnet-5-5	with	0	1	0.07	11	grades-the-missing-test-minor,ran-test-reviewer
+1.5.1	review-sends-a-small-change-to-the-quick-reviewer	opus-5-5	with	0	1	0.14	21	flags-the-test-that-cannot-fail,flags-the-unused-export,ran-quick-reviewer,records-the-finding
+1.5.1	review-sends-a-small-change-to-the-quick-reviewer	sonnet-5-5	with	0	1	0.07	18	flags-the-test-that-cannot-fail,flags-the-unused-export,ran-quick-reviewer,records-the-finding
+1.5.1	setup-stops-when-the-react-preset-reports-nothing	sonnet-5-5	with	1	1	0.16	66	
+1.5.1	split-writes-the-parts-and-an-index	opus-5-5	with	1	1	0.64	154	
+1.5.1	split-writes-the-parts-and-an-index	sonnet-5-5	with	1	1	0.51	128	
