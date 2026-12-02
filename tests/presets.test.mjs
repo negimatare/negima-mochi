@@ -80,6 +80,7 @@ const eslintRules = (files) => {
   for (const [path, text] of Object.entries(files)) write(join(dir, path), text);
   const result = spawnSync(join(eslintTools, 'node_modules/.bin/eslint'), ['--format', 'json', 'src'], { cwd: dir, encoding: 'utf8' });
   assert.ok(result.status === 0 || result.status === 1, `${result.stdout}${result.stderr}`);
+  assert.doesNotMatch(result.stderr, /\[boundaries\]\[warning\]/);
   const rules = Object.fromEntries(Object.keys(files).map((path) => [path, []]));
   for (const { filePath, messages } of JSON.parse(result.stdout))
     for (const { ruleId, severity } of messages) if (PRESET_RULES.test(ruleId ?? '')) rules[filePath.slice(dir.length + 1)].push(`${ruleId}:${severity}`);
@@ -98,6 +99,10 @@ test('react preset: ESLint reports each planted violation, and not the edges the
       'src/features/orders/index.ts': "export { useOrders } from './hooks/useOrders.ts';\n",
       'src/features/orders/hooks/useOrders.ts': "import { bill } from '../../billing/index.ts';\n\nexport const useOrders = () => bill;\n",
       'src/features/billing/index.ts': "import { cents } from '../../lib/money.ts';\n\nexport const bill = cents;\n",
+      'src/features/index.ts': "export { useOrders } from './orders/index.ts';\n",
+      'src/features/billing/hooks/useLayer.ts': "import { useOrders } from '../../index.ts';\n\nexport const useLayer = useOrders;\n",
+      'src/pages/Catalog.tsx': "import { useOrders } from '../features/index.ts';\n\nexport const Catalog = () => <p>{useOrders()}</p>;\n",
+      'src/lib/layer.ts': "import { useOrders } from '../features/index.ts';\n\nexport const layer = useOrders;\n",
       'src/lib/money.ts': 'export const cents = 100;\n',
       'src/lib/http.ts': "import { useOrders } from '../features/orders/index.ts';\n\nexport const http = useOrders;\n",
       'src/lib/routes.ts': "import { Orders } from '../pages/Orders.tsx';\n\nexport const routes = [Orders];\n",
@@ -120,6 +125,10 @@ test('react preset: ESLint reports each planted violation, and not the edges the
       'src/features/orders/index.ts': [],
       'src/features/orders/hooks/useOrders.ts': ['boundaries/dependencies:2'],
       'src/features/billing/index.ts': [],
+      'src/features/index.ts': [],
+      'src/features/billing/hooks/useLayer.ts': ['boundaries/dependencies:2'],
+      'src/pages/Catalog.tsx': [],
+      'src/lib/layer.ts': ['boundaries/dependencies:2'],
       'src/lib/money.ts': [],
       'src/lib/http.ts': ['boundaries/dependencies:2'],
       'src/lib/routes.ts': ['boundaries/dependencies:2'],

@@ -15,16 +15,26 @@ const TESTS = ['src/**/*.test.{ts,tsx}'];
 // The layers of the architecture skill, and the edges each may import along.
 // A feature imports only its own slice: an import inside one slice stays in
 // its element, which the rule does not check, and another slice is another
-// element, which no edge allows.
+// element, which no edge allows. The entry files and the features barrel that
+// the layer alias resolves to are single files, so they are file categories.
+const FILES = { app: 'src/*.{ts,tsx}', features: 'src/features/index.{ts,tsx}' };
 const LAYERS = {
-  app: ['app', 'pages', 'feature', 'common', 'contexts', 'lib', 'test'],
-  pages: ['feature', 'common', 'contexts', 'lib', 'test'],
+  app: ['app', 'pages', 'features', 'feature', 'common', 'contexts', 'lib', 'test'],
+  pages: ['features', 'feature', 'common', 'contexts', 'lib', 'test'],
+  features: ['feature'],
   feature: ['common', 'contexts', 'lib', 'test'],
   contexts: ['contexts', 'lib', 'test'],
   common: ['common', 'lib', 'test'],
   lib: ['lib', 'test'],
-  test: ['app', 'pages', 'feature', 'common', 'contexts', 'lib', 'test'],
+  test: ['app', 'pages', 'features', 'feature', 'common', 'contexts', 'lib', 'test'],
 };
+
+const isFile = (layer) => layer in FILES;
+const entity = (layer) => (isFile(layer) ? { file: { categories: layer } } : { element: { types: layer } });
+const targets = (layers) => [
+  { element: { types: layers.filter((layer) => !isFile(layer)) } },
+  { file: { categories: layers.filter(isFile) } },
+];
 
 export default [
   {
@@ -33,7 +43,6 @@ export default [
     settings: {
       'import/resolver': { typescript: { alwaysTryTypes: true } },
       'boundaries/elements': [
-        { type: 'app', mode: 'file', pattern: 'src/*.{ts,tsx}' },
         { type: 'pages', pattern: 'src/pages' },
         { type: 'feature', pattern: 'src/features/*' },
         { type: 'common', pattern: 'src/common' },
@@ -41,15 +50,16 @@ export default [
         { type: 'lib', pattern: 'src/lib' },
         { type: 'test', pattern: 'src/test' },
       ],
+      'boundaries/files': Object.entries(FILES).map(([category, pattern]) => ({ category, pattern })),
     },
     rules: {
       'boundaries/dependencies': [
         'error',
         {
           default: 'disallow',
-          policies: Object.entries(LAYERS).map(([layer, types]) => ({
-            from: { element: { type: layer } },
-            allow: { to: { element: { types } } },
+          policies: Object.entries(LAYERS).map(([layer, layers]) => ({
+            from: entity(layer),
+            allow: { to: targets(layers) },
           })),
         },
       ],
