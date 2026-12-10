@@ -119,13 +119,14 @@ for (const [dir, files] of projects) {
   ].filter(Boolean);
   for (const [tool, args] of checks) {
     const command = [basename(tool), ...args].join(' ');
+    const rerun = [relative(dir, tool), ...args].join(' ');
     const result = run(tool, args, dir);
     if (result.skipped) failures.push(`\`${command}\` not run: no time left before the deadline (${dir}).`);
     else if (result.error?.code === 'ETIMEDOUT')
-      failures.push(`\`${command}\` did not finish in ${result.seconds} s in ${dir}:\n${lastLines(result.output, command, dir)}`);
+      failures.push(`\`${command}\` did not finish in ${result.seconds} s in ${dir}:\n${lastLines(result.output, rerun, dir)}`);
     else if (result.error) failures.push(`Could not run \`${command}\` in ${dir}: ${result.error.message}`);
     else if (result.status !== 0 && !(tool === pytest && result.status === NO_TESTS_COLLECTED)) {
-      const output = lastLines(result.output, command, dir);
+      const output = lastLines(result.output, rerun, dir);
       failures.push(`\`${command}\` failed in ${dir}:\n${output}`);
     }
   }
