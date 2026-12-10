@@ -65,7 +65,9 @@ and the one you recommend.
 
 ## 3. Write the plan
 
-Write `.plans/<date>-<short-slug>.md` at the repository root, 100–200 lines.
+Write `.plans/<date>-<short-slug>.md` at the repository root. Keep it short
+enough for the user to approve in one read: fill each section below, and
+leave out what would not change how the plan is built or approved.
 `<date>` is the day the plan is written as `YYYYMMDD` (`date +%Y%m%d`) and
 `<short-slug>` names the feature, for example
 `.plans/20261105-member-discount.md`. The view
