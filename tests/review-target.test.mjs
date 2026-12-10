@@ -54,6 +54,7 @@ test('a branch one commit behind its upstream gives behind 1', () => {
     kind: 'branch',
     pr: null,
     gh: false,
+    ghError: 'gh is not installed',
     default: 'main',
     base: 'origin/main',
     baseBranch: 'main',
@@ -107,6 +108,8 @@ test('a pull request number without a working gh gives gh false', () => {
   assert.equal(json.kind, 'pr');
   assert.equal(json.gh, false);
   assert.equal(json.pr, null);
+  assert.equal(json.ghError, 'gh is not installed');
+  assert.match(target(scaffold(BEHIND), ['7'], {}).json.ghError, /gh pr view 7/, 'a gh that fails gives its reason');
 });
 
 test('a pull request URL works as its number, and a head that is not checked out says so', () => {
@@ -134,6 +137,7 @@ test('a branch or the current branch with an open pull request is reviewed as th
   const none = target(dir, ['recent-export'], { [`pr view recent-export --json ${FIELDS}`]: 'none' }).json;
   assert.equal(none.kind, 'branch');
   assert.equal(none.gh, true, 'no pull request is an answer, not a gh failure');
+  assert.equal(none.ghError, null);
 });
 
 test('a pull request from a fork is checked out only when HEAD is on its line', () => {

@@ -10,7 +10,8 @@ that fully solves the problem; do not build for a requirement nobody stated.
 
 ## Where the standard comes from
 
-Resolve rules in this order, most specific wins:
+Resolve rules in this order; a more specific source wins over a less
+specific one:
 
 1. The project's `CLAUDE.md` (and the `docs/` it links, if any).
 2. Stack plugins (for example `mochi-react` or `mochi-python`).
@@ -22,8 +23,8 @@ feature doing something is not a reason to repeat it: judge each pattern on its
 merits, cite a neighbour only to support a choice that is already sound, and
 flag the neighbour's flaw as a follow-up instead of copying it.
 
-When two sources contradict each other, say so and ask. Do not pick one
-silently.
+When you follow one rule over another, say which. When two sources at the
+same level contradict each other, say so and ask. Do not pick one silently.
 
 ## Adopting conventions
 

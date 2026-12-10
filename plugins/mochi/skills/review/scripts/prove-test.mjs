@@ -19,7 +19,8 @@
 //   restored   whether the source matches its copy afterwards, byte for byte
 //   copy       the copy of the source, kept when restored is false
 //   output     the last 40 lines of the run on the mutant (of the run
-//              before, when it did not pass)
+//              before, when it did not pass), after a line that counts
+//              the lines cut when the run printed more
 // Before the mutant goes in, the script names the copy on stderr. Wrong
 // arguments exit 2 and change nothing.
 import { spawn } from 'node:child_process';
@@ -74,7 +75,9 @@ const runTests = () =>
       running = null;
       const result = startError ? 'error' : timedOut ? 'timeout' : exitCode === 0 ? 'pass' : 'fail';
       if (startError) text += `\n${startError}`;
-      resolve({ result, exitCode: timedOut ? null : exitCode, output: text.trimEnd().split('\n').slice(-40).join('\n') });
+      const lines = text.trimEnd().split('\n');
+      const note = lines.length > 40 ? `[${lines.length - 40} earlier lines cut]\n` : '';
+      resolve({ result, exitCode: timedOut ? null : exitCode, output: `${note}${lines.slice(-40).join('\n')}` });
     };
     child.on('error', (error) => {
       startError = error.message;

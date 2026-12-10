@@ -11,6 +11,14 @@ import { dirname, join } from 'node:path';
 
 const STOP_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'];
 
+// The last 60 lines of a check's output, after a note when it cuts earlier lines.
+export const lastLines = (text, command, dir) => {
+  const lines = text.replace(/\n$/, '').split('\n');
+  const cut = lines.length - 60;
+  const note = cut > 0 ? `[${cut} earlier lines cut; run \`${command}\` in ${dir} to see them]\n` : '';
+  return `${note}${lines.slice(-60).join('\n')}`;
+};
+
 // Runs each command of the block in `dir` and returns one failure text for
 // each command that fails, does not finish, or gets no time, as the hooks'
 // own checks report them. Each command is `sh -c` in its own process group,
@@ -58,7 +66,7 @@ export async function runVerificationCommands({ dir, commands, error }, deadline
     clearTimeout(timer);
     for (const signal of STOP_SIGNALS) process.removeListener(signal, onStop);
     closeSync(fd);
-    const output = readFileSync(log, 'utf8').split('\n').slice(-60).join('\n');
+    const output = lastLines(readFileSync(log, 'utf8'), command, dir);
     rmSync(logDir, { recursive: true, force: true });
     if (timedOut) failures.push(`\`${command}\` did not finish in ${Math.round(left / 1000)} s in ${dir}:\n${output}`);
     else if (result.error) failures.push(`Could not run \`${command}\` in ${dir}: ${result.error.message}`);

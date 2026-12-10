@@ -157,6 +157,9 @@ test('an installed_plugins.json of version 1 still shows the banner', () => {
   assert.ok(versionLine(run(dirs)));
 });
 
-test('a resumed session shows no banner', () => {
-  assert.equal(run(setUp({ cache: fresh('1.2.0') }), { source: 'resume' }), '');
+test('a session after /clear shows the banner, and a resumed or compacted one does not', () => {
+  const dirs = setUp({ cache: fresh('1.2.0') });
+  assert.ok(versionLine(run(dirs, { source: 'clear' })));
+  assert.equal(run(dirs, { source: 'resume' }), '');
+  assert.equal(run(dirs, { source: 'compact' }), '');
 });

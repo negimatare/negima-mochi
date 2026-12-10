@@ -12,7 +12,7 @@ try {
 } catch {
   process.exit(0);
 }
-if (input?.source !== 'startup') process.exit(0);
+if (!['startup', 'clear'].includes(input?.source)) process.exit(0);
 
 // The mochi from the README banner, one letter per Braille dot; `.` is empty.
 // Each character holds a block of 2 by 4 dots and takes the colour of the

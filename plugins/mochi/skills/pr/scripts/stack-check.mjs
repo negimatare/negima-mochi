@@ -8,6 +8,8 @@
 //   merged       true or false from `gh pr view <base>`; null without gh
 //                or a gh login, when only the user can say
 //   headRefOid   the last commit of the base's pull request, or null
+//   ghError      when merged is null, why gh could not tell, in one line;
+//                else null
 //   restack      the reasons to restack, in this order:
 //                base-merged  the base's pull request is merged
 //                base-gone    origin/<base> does not exist (often a merge)
@@ -39,26 +41,29 @@ const exists = (ref) => {
 };
 const count = (range) => Number(git('rev-list', '--count', range));
 
+// gh's reason for a failure, in one line.
+const ghReason = (error) => (error.code === 'ENOENT' ? 'gh is not installed' : String(error.stderr || error.message).trim().split('\n')[0]);
+
 // gh missing, not logged in, or failing for another reason: unknown.
 const fromGh = () => {
   try {
     run('gh', ['auth', 'status']);
-  } catch {
-    return { merged: null, headRefOid: null };
+  } catch (error) {
+    return { merged: null, headRefOid: null, ghError: ghReason(error) };
   }
   try {
     const pr = JSON.parse(run('gh', ['pr', 'view', base, '--json', 'state,headRefOid']));
-    return { merged: pr.state === 'MERGED', headRefOid: pr.headRefOid ?? null };
+    return { merged: pr.state === 'MERGED', headRefOid: pr.headRefOid ?? null, ghError: null };
   } catch (error) {
     // A base with no pull request is not merged.
-    if (/no pull requests? found/i.test(String(error.stderr))) return { merged: false, headRefOid: null };
-    return { merged: null, headRefOid: null };
+    if (/no pull requests? found/i.test(String(error.stderr))) return { merged: false, headRefOid: null, ghError: null };
+    return { merged: null, headRefOid: null, ghError: ghReason(error) };
   }
 };
 
 try {
   git('rev-parse', '--git-dir');
-  const { merged, headRefOid } = fromGh();
+  const { merged, headRefOid, ghError } = fromGh();
   const restack = [];
   if (merged) restack.push('base-merged');
   const remoteBase = `refs/remotes/origin/${base}`;
@@ -75,7 +80,7 @@ try {
       lost = git('log', '--cherry-pick', '--right-only', '--no-merges', '--format=%h %s', 'HEAD...@{u}').split('\n').filter(Boolean);
     }
   }
-  console.log(JSON.stringify({ merged, headRefOid, restack, lost }));
+  console.log(JSON.stringify({ merged, headRefOid, ghError, restack, lost }));
 } catch (error) {
   console.error(String(error.stderr || error.message).trim());
   process.exit(1);

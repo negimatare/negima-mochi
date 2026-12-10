@@ -42,6 +42,7 @@ test('another person pushed to this branch: diverged, with their commit as lost'
   assert.equal(json.lost.length, 1);
   assert.match(json.lost[0], /^[0-9a-f]+ test\(exports\): check the statement total$/);
   assert.equal(json.merged, null, 'no gh: unknown, not "no"');
+  assert.equal(json.ghError, 'gh is not installed');
 });
 
 test('a review fix on the base: the base is ahead and the branch diverged, with nothing lost', () => {
@@ -62,7 +63,7 @@ test('the base moved on the remote', () => {
 test('a clean stack needs no restack', () => {
   const dir = scaffold('review-fixes-on-the-owning-part');
   sh(dir, 'git fetch -q');
-  assert.deepEqual(check(dir, P1).json, { merged: null, headRefOid: null, restack: [], lost: [] });
+  assert.deepEqual(check(dir, P1).json, { merged: null, headRefOid: null, ghError: 'gh is not installed', restack: [], lost: [] });
 });
 
 test('a base that is gone from the remote, and a branch with no upstream', () => {
@@ -79,13 +80,16 @@ test('gh says the base is merged, and gives its last commit', () => {
   assert.deepEqual(json.restack, ['base-merged']);
   assert.equal(check(dir, P1, { state: 'OPEN', headRefOid: 'abc123' }).json.merged, false);
   assert.equal(check(dir, P1, 'none').json.merged, false, 'a base with no pull request is not merged');
-  assert.equal(check(dir, P2, { state: 'MERGED', headRefOid: 'abc123' }).json.merged, null, 'gh was asked for the base, not another branch');
+  const other = check(dir, P2, { state: 'MERGED', headRefOid: 'abc123' }).json;
+  assert.equal(other.merged, null, 'gh was asked for the base, not another branch');
+  assert.match(other.ghError, new RegExp(`gh pr view ${P2}`), 'a gh that fails gives its reason');
+  assert.equal(json.ghError, null);
 });
 
 test('a branch that is only ahead of its upstream, and a clone with no local base, need no restack', () => {
   const dir = scaffold('review-fixes-on-the-owning-part');
   sh(dir, 'git fetch -q && git -c user.name=r -c user.email=r@example.invalid commit -q --allow-empty -m "feat: more"');
-  assert.deepEqual(check(dir, P1).json, { merged: null, headRefOid: null, restack: [], lost: [] });
+  assert.deepEqual(check(dir, P1).json, { merged: null, headRefOid: null, ghError: 'gh is not installed', restack: [], lost: [] });
   sh(dir, `git branch -q -D ${P1}`);
   assert.deepEqual(check(dir, P1).json.restack, []);
 });

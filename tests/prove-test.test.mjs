@@ -54,6 +54,15 @@ test('tests that fail before the change skip the proof and leave the file alone'
   unchanged(dir, original);
 });
 
+test('a run that prints more than 40 lines keeps the last 40, after a line that counts the lines cut', () => {
+  const { dir, mutant } = setUp((text) => text.replace(CHECK, ''));
+  writeFileSync(join(dir, 'src/range.test.mjs'), 'for (let n = 1; n <= 100; n += 1) console.log(`line ${n}`);\nthrow new Error("red");\n');
+  const { json } = prove(dir, [SOURCE, mutant, ...TEST]);
+  const [note, ...kept] = json.output.split('\n');
+  assert.match(note, /^\[\d+ earlier lines cut\]$/);
+  assert.equal(kept.length, 40);
+});
+
 // A mutant that writes the pid of the test process, then hangs.
 const hang = (pidFile) => (text) => `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nwhile (true) {}\n${text}`;
 // The test process is gone: the script stopped the whole tree, not only
