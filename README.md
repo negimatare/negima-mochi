@@ -130,8 +130,8 @@ The page also shows all links in a table.
 ## Automatic behaviour
 
 - Each session starts with the working principles in its context. A new
-  session shows a banner from one of the reviewer monitors. To hide the
-  banner, set `MOCHI_BANNER=0`.
+  session, and one after `/clear`, shows a banner from one of the reviewer
+  monitors. To hide the banner, set `MOCHI_BANNER=0`.
 - The banner shows the version of each mochi plugin that is installed for the
   project, on one line. When a newer release is on GitHub, a bold orange `↑`
   follows each older plugin, and the end of the line shows the version of
