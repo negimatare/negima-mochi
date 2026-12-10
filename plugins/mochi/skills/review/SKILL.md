@@ -28,7 +28,7 @@ on another one). It runs `git fetch` and prints JSON. When it exits with an
 error, show the message and stop. Act on each field:
 
 - **`kind: pr` with `gh: false`**: gh could not read the pull request:
-  say so and stop.
+  say so with its reason, `ghError`, and stop.
 - **`base`**: the ref to diff against, for example `origin/main`. Where a
   later step says `<base>`, it means `baseBranch`, the branch name. When
   `base` is null, ask the user for the base; never assume `master` or

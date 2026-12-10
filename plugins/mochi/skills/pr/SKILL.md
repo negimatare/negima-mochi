@@ -38,10 +38,11 @@ The user's notes: `$ARGUMENTS`
   It prints one JSON object:
   - `restack` lists the reasons: `base-merged`, `base-gone`, `base-moved`,
     `base-ahead` or `diverged`. Restack when the list is not empty.
-  - `merged: null` means that gh cannot tell. Ask the user whether the base
-    is merged, unless the arguments say so; `base-gone` makes a merge
-    likely. A yes counts as `base-merged`: restack. Step 6 takes the base's
-    last commit from `headRefOid`.
+  - `merged: null` means that gh cannot tell, and `ghError` says why. Give
+    that reason and ask the user whether the base is merged, unless the
+    arguments say so; `base-gone` makes a merge likely. A yes counts as
+    `base-merged`: restack. Step 6 takes the base's last commit from
+    `headRefOid`.
   - `base-gone` with `merged: false` means that the base's branch is gone
     but its PR is not merged (closed, or never pushed): stop and ask the
     user what the base is now.
