@@ -19,7 +19,8 @@
 //   restored   whether the source matches its copy afterwards, byte for byte
 //   copy       the copy of the source, kept when restored is false
 //   output     the last 40 lines of the run on the mutant (of the run
-//              before, when it did not pass)
+//              before, when it did not pass), after a line that counts
+//              the lines cut when the run printed more
 // Before the mutant goes in, the script names the copy on stderr. Wrong
 // arguments exit 2 and change nothing.
 import { spawn } from 'node:child_process';
