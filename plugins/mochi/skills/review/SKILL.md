@@ -130,7 +130,11 @@ which tier each area got, and why.
 
 Launch these agents in parallel, in one message, each with `subagent_type`
 set to the name shown: a general-purpose agent does not have their
-instructions. Never review the area yourself instead, however small.
+instructions. Do not review the area yourself, however small: the
+reviewers' checklists live in their agent files, and your own review skips
+them. When an agent type is not available, launch a general-purpose agent
+with its file in `${CLAUDE_PLUGIN_ROOT}/agents/` (the one whose `name`
+matches) as its instructions, and say so.
 
 - A small area: `mochi:001-shamed-instrument` (quick reviewer), which applies
   the correctness, test, and hygiene checklists in one pass.
