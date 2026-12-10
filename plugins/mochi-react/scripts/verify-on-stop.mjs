@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { runVerificationCommands, verificationCommands } from './claude-md.mjs';
+import { lastLines, runVerificationCommands, verificationCommands } from './claude-md.mjs';
 import { isReactFluentPackage } from './stack.mjs';
 
 const input = JSON.parse(readFileSync(0, 'utf8'));
@@ -113,7 +113,7 @@ const check = (label, command, args, dir) => {
   const fd = openSync(log, 'wx');
   const result = spawnSync(command, args, { cwd: dir, stdio: ['ignore', fd, fd], timeout: left, killSignal: 'SIGTERM' });
   closeSync(fd);
-  const output = readFileSync(log, 'utf8').split('\n').slice(-60).join('\n');
+  const output = lastLines(readFileSync(log, 'utf8'), `${command} ${args.join(' ')}`, dir);
   rmSync(logDir, { recursive: true, force: true });
   if (result.error?.code === 'ETIMEDOUT') return `\`${label}\` did not finish in ${Math.round(left / 1000)} s in ${dir}:\n${output}`;
   if (result.error) return `Could not run \`${command} ${args.join(' ')}\` in ${dir}: ${result.error.message}`;

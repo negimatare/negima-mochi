@@ -278,6 +278,16 @@ test('react: the CLAUDE.md block runs from its folder in place of the scripts, a
   assert.equal(runs(dir), 0, 'not the test script');
 });
 
+test('react: a failing line with long output keeps its last 60 lines and says how many it cut', () => {
+  const dir = reactRepo();
+  write(join(dir, 'packages/web/CLAUDE.md'), block('seq 1 100 && exit 1'));
+  sh(dir, 'echo "export const d = 1;" > packages/web/src/d.ts');
+  const result = stop('mochi-react', dir, session());
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /failed in .*packages\/web:\n\[40 earlier lines cut; run `seq 1 100 && exit 1` in .*packages\/web to see them\]\n41\n/);
+  assert.match(result.stderr, /\n100\n?$/);
+});
+
 test('react: a CLAUDE.md that cannot be read is reported with its path', () => {
   const dir = reactRepo();
   mkdirSync(join(dir, 'packages/web/CLAUDE.md'));

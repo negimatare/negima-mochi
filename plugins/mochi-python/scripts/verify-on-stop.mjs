@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
-import { runVerificationCommands, verificationCommands } from './claude-md.mjs';
+import { lastLines, runVerificationCommands, verificationCommands } from './claude-md.mjs';
 import { findTool, isFastApiProject, nearestProjectDir, tomlTables, virtualenvBins } from './stack.mjs';
 
 const input = JSON.parse(readFileSync(0, 'utf8'));
@@ -122,10 +122,10 @@ for (const [dir, files] of projects) {
     const result = run(tool, args, dir);
     if (result.skipped) failures.push(`\`${command}\` not run: no time left before the deadline (${dir}).`);
     else if (result.error?.code === 'ETIMEDOUT')
-      failures.push(`\`${command}\` did not finish in ${result.seconds} s in ${dir}:\n${result.output.split('\n').slice(-60).join('\n')}`);
+      failures.push(`\`${command}\` did not finish in ${result.seconds} s in ${dir}:\n${lastLines(result.output, command, dir)}`);
     else if (result.error) failures.push(`Could not run \`${command}\` in ${dir}: ${result.error.message}`);
     else if (result.status !== 0 && !(tool === pytest && result.status === NO_TESTS_COLLECTED)) {
-      const output = result.output.split('\n').slice(-60).join('\n');
+      const output = lastLines(result.output, command, dir);
       failures.push(`\`${command}\` failed in ${dir}:\n${output}`);
     }
   }

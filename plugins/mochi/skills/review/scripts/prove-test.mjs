@@ -74,7 +74,9 @@ const runTests = () =>
       running = null;
       const result = startError ? 'error' : timedOut ? 'timeout' : exitCode === 0 ? 'pass' : 'fail';
       if (startError) text += `\n${startError}`;
-      resolve({ result, exitCode: timedOut ? null : exitCode, output: text.trimEnd().split('\n').slice(-40).join('\n') });
+      const lines = text.trimEnd().split('\n');
+      const note = lines.length > 40 ? `[${lines.length - 40} earlier lines cut]\n` : '';
+      resolve({ result, exitCode: timedOut ? null : exitCode, output: `${note}${lines.slice(-40).join('\n')}` });
     };
     child.on('error', (error) => {
       startError = error.message;
