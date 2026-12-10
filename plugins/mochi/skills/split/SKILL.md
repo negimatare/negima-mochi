@@ -74,7 +74,8 @@ and go on to step 3.
 Write one plan per part, `.plans/<date>-<slug>-<n>-<part-slug>.md`, with the
 plan's own `<date>` so the parts sort next to it, in the format of the plan
 skill's section 3 (`${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md`). Carry
-over the problem, the scenarios and slices the part owns, and the verified facts it rests on; renumber its slices from 1.
+over the problem, the scenarios and slices the part owns, and the verified
+facts it rests on; renumber its slices from 1.
 Under the title of every part after the first, add, for parts in order:
 
 ```markdown
