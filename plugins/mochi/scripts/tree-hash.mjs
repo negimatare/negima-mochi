@@ -12,7 +12,7 @@
 // `git apply -R --binary <file>` takes back out of the working tree. Outside
 // a git repository it exits 1. Wrong arguments exit 2.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -34,8 +34,14 @@ export function treeHash({ root, git = plainGit(root), indexDir = join(root, '.m
   const index = join(indexDir, `tree-${process.pid}.index`);
   rmSync(index, { force: true });
   // A copy of the real index: git then hashes only the files that changed.
+  // The copy keeps the real index's times, or git takes a file changed in
+  // the same second as the index, with the same size, as unchanged.
   const real = resolve(root, git(['rev-parse', '--git-path', 'index']));
-  if (existsSync(real)) copyFileSync(real, index);
+  if (existsSync(real)) {
+    copyFileSync(real, index);
+    const { atime, mtime } = statSync(real);
+    utimesSync(index, atime, mtime);
+  }
   const env = { ...process.env, GIT_INDEX_FILE: index };
   try {
     git(['add', '-A'], { env });

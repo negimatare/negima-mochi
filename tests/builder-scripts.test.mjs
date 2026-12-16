@@ -154,3 +154,13 @@ test('pick-standards: no registry, or an entry whose plugin is gone, gives no co
   writeFileSync(join(gone, '.mochi/registry/mochi-react.json'), JSON.stringify({ ...entry, root: '/nowhere', stack: '/nowhere/scripts/stack.mjs' }));
   assert.deepEqual(picked(gone, 'web/src/cart.test.ts').files, [...PRINCIPLES, '<repo>/web/CLAUDE.md', '<repo>/CLAUDE.md']);
 });
+
+test('tree-hash: a change of the same size in the same second as the commit still counts', () => {
+  for (let run = 0; run < 5; run += 1) {
+    const dir = git(tempDir('tree-racy-'));
+    write(join(dir, 'a.txt'), '1\n');
+    commit(dir);
+    write(join(dir, 'a.txt'), '2\n');
+    assert.notEqual(node(dir, 'tree-hash.mjs', []).stdout.trim(), sh(dir, 'git rev-parse HEAD^{tree}').trim(), `run ${run}`);
+  }
+});
