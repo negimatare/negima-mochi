@@ -234,7 +234,7 @@ plugins/                one folder for each plugin: mochi, mochi-react, mochi-py
   mochi/contract/       the role contract: its spec and its JSON schemas
   mochi/roles.json      each role of the plugin, with its model and effort
   */skills/             one workflow or convention in each folder, as a SKILL.md
-  */agents/             the reviewers
+  */agents/             the reviewers, and the builder that writes each slice
   */hooks/, */scripts/  hooks.json and its Node scripts, and the role contract scripts: they load conventions, run lint and
                         verification, check new dependencies and show the session banner
   */presets/            the lint presets of a stack plugin, which /mochi:setup-project adds

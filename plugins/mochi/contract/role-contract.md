@@ -176,11 +176,14 @@ Its `params`:
 | `push` | no | `true` or `false`; `false` when not given |
 | `pull` | no | `false` to forbid the pull, for example in a worktree; the committer pulls when the branch tracks a remote |
 | `pr-open` | no | `true` when the caller knows that the branch has an open pull request |
+| `verified` | no | the checks that already passed, each `{ "command", "exit", "tree" }`; the committer does not run one again on a tree with the same hash (section 9) |
 
 Its steps: check the start (a staged path outside `scope`: `ESCALATE`,
 `out-of-scope`); pull with rebase unless `pull` is false (a conflict, also one
 of the autostash: `ESCALATE`, `needs-human`); create `branch` when given;
-stage `scope` and run the verification commands (a failure: `ESCALATE`,
+stage `scope` and run the verification commands of
+`scripts/verification-commands.mjs`, except those that `verified` covers for
+the hash of `scripts/tree-hash.mjs` (a failure: `ESCALATE`,
 `out-of-scope`, nothing committed); write `message.txt` in the step folder
 and check it with `message-lint.mjs` (a third failure: `ESCALATE`,
 `needs-judgment`, with the scope staged and the draft kept); commit with
