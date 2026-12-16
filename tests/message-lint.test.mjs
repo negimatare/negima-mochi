@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -145,7 +145,7 @@ test('a bad message exits 1 with one line per problem, and wrong arguments exit 
 const FOOTER = '🍁 Generated with Negima Mochi powered by [Claude Code](https://claude.com/claude-code)';
 const BODY = `## TL;DR
 
-The cart counts its items with \`prices.length\`, so each cart shows the right count. See [the request](https://example.com/issues/12).
+The cart counts its items with \`prices.length\`, so each cart shows the right count. See [the request](https://example.com/robust-cart/12).
 
 ## Why
 
@@ -154,8 +154,9 @@ A cache keyed by the prices gave one count for two carts with the same prices, a
 - The \`robust\` flag keeps its name.
 - The old \`leverage()\` helper is gone.
 
-\`\`\`ts
-// a robust cache, seamless ✨
+\`\`\`sh
+# run the cart tests
+npm test # a robust cache, seamless ✨
 \`\`\`
 
 ---
@@ -172,14 +173,15 @@ test('a pull request title follows the header rules on one line, with the ticket
   assert.deepEqual(lintTitle(''), ['title: the title is empty.']);
 });
 
-test('a pull request body by the rules passes: code, links and the footer are not wording', () => {
+test('a pull request body by the rules passes: code, URLs, a fenced comment and the footer are not wording', () => {
   assert.deepEqual(lintBody(BODY), []);
+  assert.deepEqual(lintBody(''), ['body: the body is empty.']);
 });
 
 test('each body rule names its problem', () => {
   const cases = [
     [BODY.replace('The cart counts', 'This PR counts'), /body line 3: "This PR" is filler/],
-    [BODY.replace('A memoised count lost', 'A comprehensive count lost'), /"comprehensive" is filler/],
+    [BODY.replace('- The \`robust\` flag keeps its name.', '- The \`robust\` flag\n  keeps its name.'), /it goes on with the paragraph/],
     [BODY.replace('the list is short.', 'the list is short. ✨'), /body line 7: remove the emoji/],
     [BODY.replace('so each cart', 'so each\ncart'), /body line 4: it goes on with the paragraph of line 3/],
     [BODY.replace('## Why', '## Reasons'), /add the "Why" section/],
@@ -192,17 +194,17 @@ test('each body rule names its problem', () => {
 });
 
 test('the Screenshots section comes only with images', () => {
-  const shots = BODY.replace('---', '## Screenshots\n\n| Before | After |\n|---|---|\n| ![Before](</tmp/a b/before.png>) | ![After](</tmp/a b/after.png>) |\n\n---');
+  const shots = BODY.replace('---', '## Screenshots\n\n| Before | After |\n|---|---|\n| ![Before](</tmp/leverage b/before.png>) | ![After](</tmp/a b/after.png>) |\n\n---');
   assert.deepEqual(lintBody(shots, { images: true }), []);
   assert.match(lintBody(shots).join('\n'), /remove "Screenshots"; the request gives no images/);
   assert.match(lintBody(BODY, { images: true }).join('\n'), /add the "Screenshots" section/);
 });
 
 test('with a repo template, the body has its sections and the kit footer', () => {
-  const templateText = '## Summary\n\n## Testing\n';
+  const template = join(mkdtempSync(join(tmpdir(), 'message-lint-template-')), 'pull_request_template.md');
+  writeFileSync(template, '## Summary\n\n## Testing\n');
   const body = `## Summary\n\nThe cart counts its items directly.\n\n## Testing\n\nThe cart tests cover the count.\n\n---\n\n${FOOTER}\n`;
-  assert.deepEqual(lintBody(body, { template: '/repo/.github/pull_request_template.md', templateText }), []);
-  assert.match(lintBody(body.replace('## Testing', '## Tests'), { template: '/repo/t.md', templateText }).join('\n'), /add the "Testing" section/);
+  assert.deepEqual(lintBody(body, { template }), []);
 });
 
 test('the title and body modes on the command line, with the request', () => {
@@ -214,8 +216,34 @@ test('the title and body modes on the command line, with the request', () => {
   assert.equal(node('--title', join(dir, 'title.txt')).status, 0);
   assert.equal(node('--title', join(dir, 'title.txt'), '--request', join(dir, 'request.json')).status, 1);
   assert.equal(node('--body', join(dir, 'body.md'), '--request', join(dir, 'request.json')).status, 0);
+  writeFileSync(join(dir, 'shots.md'), BODY.replace('---', '## Screenshots\n\n| Before | After |\n|---|---|\n| ![Before](</tmp/before.png>) | ![After](</tmp/after.png>) |\n\n---'));
+  writeFileSync(join(dir, 'images.json'), JSON.stringify({ params: { images: { before: '/tmp/before.png', after: '/tmp/after.png' } } }));
+  assert.equal(node('--body', join(dir, 'shots.md'), '--request', join(dir, 'images.json')).status, 0);
+  assert.equal(node('--body', join(dir, 'shots.md'), '--request', join(dir, 'request.json')).status, 1);
   writeFileSync(join(dir, 'missing.json'), JSON.stringify({ params: { template: join(dir, 'no-such-template.md') } }));
   assert.equal(node('--body', join(dir, 'body.md'), '--request', join(dir, 'missing.json')).status, 2);
   assert.equal(node('--title', '--body', join(dir, 'body.md')).status, 2);
   assert.equal(node('--body', join(dir, 'body.md'), '--guideline').status, 2);
+});
+
+test("a repo template's own lines and HTML blocks are not the writer's wording", () => {
+  const template = join(mkdtempSync(join(tmpdir(), 'message-lint-template-')), 'pull_request_template.md');
+  writeFileSync(template, '## What does this PR do?\n\n## 📝 Notes\n\n- [ ] This PR has tests\n\n<details>\n<summary>Logs</summary>\n</details>\n');
+  const body = `## What does this PR do?\n\nThe cart counts its items directly.\n\n## 📝 Notes\n\nNone.\n\n- [ ] This PR has tests\n\n<details>\n<summary>Logs</summary>\n</details>\n\n---\n\n${FOOTER}\n`;
+  assert.deepEqual(lintBody(body, { template }), []);
+  assert.match(lintBody(body.replace('The cart counts', 'This PR counts'), { template }).join('\n'), /"This PR" is filler/);
+});
+
+test('a relative template is read from the request repository, and a missing one exits 2', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'message-lint-repo-'));
+  mkdirSync(join(repo, '.github'));
+  writeFileSync(join(repo, '.github/pull_request_template.md'), '## Summary\n');
+  writeFileSync(join(repo, 'body.md'), `## Summary\n\nThe cart counts its items directly.\n\n---\n\n${FOOTER}\n`);
+  writeFileSync(join(repo, 'request.json'), JSON.stringify({ repo, params: { template: '.github/pull_request_template.md' } }));
+  const node = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', cwd: tmpdir() });
+  assert.equal(node('--body', join(repo, 'body.md'), '--request', join(repo, 'request.json')).status, 0);
+  writeFileSync(join(repo, 'request.json'), JSON.stringify({ repo, params: { template: 'missing.md' } }));
+  const missing = node('--body', join(repo, 'body.md'), '--request', join(repo, 'request.json'));
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /cannot read the template .*missing\.md/);
 });

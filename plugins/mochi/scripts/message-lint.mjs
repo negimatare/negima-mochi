@@ -26,6 +26,7 @@
 // comment lines, and the diff below the scissors line of `git commit -v`. It
 // also skips a merge, revert, fixup, squash or amend header that git writes.
 import { readFileSync, realpathSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const RULES = JSON.parse(readFileSync(new URL('./message-lint.json', import.meta.url), 'utf8'));
@@ -137,7 +138,10 @@ const LIST = /^\s*(?:[-*+]|\d+[.)])\s/;
 const TABLE = /^\s*\|/;
 const RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
 const FENCE = /^\s*(?:```|~~~)/;
-const PLACEHOLDER = /^<[^>]+>$/;
+// Prose in angle brackets, as the kit's template writes a placeholder; not
+// an HTML tag such as <details>, and not a comment.
+const HTML_TAG = /^<\/?[a-z][a-z0-9-]*(?:\s+[a-z-]+(?:=(?:"[^"]*"|'[^']*'|[^\s>]+))?)*\s*\/?>$/;
+const PLACEHOLDER = /^<(?!!--)[^>]+>$/;
 const headingsOf = (lines) => {
   const found = [];
   let fenced = false;
@@ -147,7 +151,8 @@ const headingsOf = (lines) => {
   }
   return found;
 };
-// Links, images and code hold names and paths, not wording.
+// URLs, image references and code hold names and paths, not wording; the
+// text of a link is still prose.
 const bodyProse = (line) =>
   prose(line)
     .replace(/!\[[^\]]*\]\((?:<[^>]*>|[^)]*)\)/g, '')
@@ -158,15 +163,14 @@ const bodyProse = (line) =>
 // its template, each paragraph on one line (GitHub shows each newline), and
 // the 🍁 footer of the kit's pr-body.md as its last line and its only
 // attribution, whichever template the body fills.
-export const lintBody = (text, { template = KIT_TEMPLATE, images = false, templateText } = {}) => {
+export const lintBody = (text, { template = KIT_TEMPLATE, images = false } = {}) => {
   const footer = readFileSync(KIT_TEMPLATE, 'utf8').split('\n').filter((line) => ATTRIBUTION.test(line.trim())).at(-1)?.trim();
-  const templateLines = (templateText ?? readFileSync(template, 'utf8')).split('\n');
+  const templateLines = readFileSync(template, 'utf8').split('\n');
   const lines = text.replace(/\r\n/g, '\n').split('\n');
   while (lines.length && !lines.at(-1).trim()) lines.pop();
   if (!lines.some((line) => line.trim())) return ['body: the body is empty.'];
   const problems = [];
 
-  // The template's sections, and Screenshots only with images.
   const allowed = new Set(headingsOf(templateLines));
   const written = headingsOf(lines);
   for (const heading of allowed) if (heading !== 'Screenshots' && !written.includes(heading)) problems.push(`section: add the "${heading}" section of the template.`);
@@ -175,7 +179,10 @@ export const lintBody = (text, { template = KIT_TEMPLATE, images = false, templa
     if (!allowed.has(heading)) problems.push(`section: remove "${heading}"; the template has no such section.`);
     else if (heading === 'Screenshots' && !images) problems.push('section: remove "Screenshots"; the request gives no images.');
   }
-  const placeholders = new Set(templateLines.map((line) => line.trim()).filter((line) => PLACEHOLDER.test(line)));
+  const placeholders = new Set(templateLines.map((line) => line.trim()).filter((line) => PLACEHOLDER.test(line) && !HTML_TAG.test(line)));
+  // The template's own lines, such as a heading or a checklist item, are the
+  // project's wording, not the writer's.
+  const given = new Set(templateLines.map((line) => line.trim()).filter(Boolean));
 
   let fenced = false;
   let previous = '';
@@ -194,9 +201,10 @@ export const lintBody = (text, { template = KIT_TEMPLATE, images = false, templa
       previous = '';
       return;
     }
-    const plain = trimmed && !HEADING.test(trimmed) && !TABLE.test(line) && !RULE.test(line) && !LIST.test(line);
+    const plain = trimmed && !HEADING.test(trimmed) && !TABLE.test(line) && !RULE.test(line) && !LIST.test(line) && !trimmed.startsWith('<');
     if (plain && previous) problems.push(`${where}: it goes on with the paragraph of line ${index}; write each paragraph on one line.`);
     previous = plain || LIST.test(line) ? trimmed : '';
+    if (given.has(trimmed)) return;
     const words = bodyProse(line);
     const word = words.match(FILLER)?.[0];
     if (word) problems.push(`${where}: "${word}" is filler; say what it does instead.`);
@@ -236,17 +244,17 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     process.exit(2);
   }
   let problems;
-  try {
-    problems =
-      mode === 'title'
-        ? lintTitle(text, { ticket: params.ticket })
-        : mode === 'body'
-          ? lintBody(text, { template: params.template ?? KIT_TEMPLATE, images: Boolean(params.images) })
-          : lint(text, { guideline, trailers: at === -1 ? undefined : (params.trailers ?? []) });
-  } catch (error) {
-    console.error(`message-lint: cannot read the template ${params.template} (${error.code ?? error.message}).`);
-    process.exit(2);
-  }
+  if (mode === 'body') {
+    // A relative template is a path in the request's repository.
+    const template = params.template ? resolve(at === -1 ? '.' : (JSON.parse(readFileSync(args[at + 1], 'utf8')).repo ?? '.'), params.template) : KIT_TEMPLATE;
+    try {
+      readFileSync(template);
+    } catch (error) {
+      console.error(`message-lint: cannot read the template ${template} (${error.code}).`);
+      process.exit(2);
+    }
+    problems = lintBody(text, { template, images: Boolean(params.images) });
+  } else problems = mode === 'title' ? lintTitle(text, { ticket: params.ticket }) : lint(text, { guideline, trailers: at === -1 ? undefined : (params.trailers ?? []) });
   for (const problem of problems) console.error(`message-lint: ${problem}`);
   process.exit(problems.length ? 1 : 0);
 }

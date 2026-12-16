@@ -248,8 +248,7 @@ Its `inputs`: `plan`, when the branch has one. It never gets the review
 file: the coordinator deals with the open findings, and a decided gap
 comes as `known-gaps`.
 
-Its steps: check the start; read the final diff, the plan and the review
-file; write `title.txt` and `body.md` in the step folder; check them with
+Its steps: check the start; read the final diff and the plan; write `title.txt` and `body.md` in the step folder; check them with
 `message-lint.mjs --title` and `--body` (a third failure: `ESCALATE`,
 `needs-judgment`, with the drafts kept); list the candidate comments;
 write `result.json`. Its `outputs`: `title` and `body` (the paths of
@@ -258,8 +257,8 @@ are), `candidates` (`{ path, line, kind, text }`) and `drifts`
 (`{ text, reason }`, with `reason: null` when nothing gives one: the
 coordinator asks the user).
 
-`message-lint.mjs --body` checks the wording of the prose (outside code,
-links and images), the `#` headings of the request's template
+`message-lint.mjs --body` checks the wording of the prose (the text of a
+link too; code, URLs and image references are skipped), the `#` headings of the request's template
 (`Screenshots` only with `images`), that each paragraph is one line, and
 that the body ends with the 🍁 footer of the kit's `pr-body.md`, with any
 template, which is its only attribution line: a forked skill would

@@ -105,10 +105,11 @@ node ${CLAUDE_PLUGIN_ROOT}/scripts/message-lint.mjs --title <step folder>/title.
 node ${CLAUDE_PLUGIN_ROOT}/scripts/message-lint.mjs --body <step folder>/body.md --request <step folder>/request.json
 ```
 
-Exit 0: go on. Otherwise each line names a rule that the file breaks:
-rewrite the file and run its check again, at most two times. A third
-failure: `ESCALATE`, `needs-judgment`, with the check's lines in the reason,
-and the files left in place.
+Exit 0: go on. Exit 2: the check could not run (for example, it cannot
+read the template): `FAILED`, with its line as the reason. Exit 1: each line
+names a rule that the file breaks: rewrite the file and run its check
+again, at most two times. A third failure: `ESCALATE`, `needs-judgment`,
+with the check's lines in the reason, and the files left in place.
 
 ## 6. List the candidate comments
 

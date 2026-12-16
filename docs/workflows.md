@@ -396,7 +396,7 @@ The PR writer writes the title and the body of the pull request from the
 final diff. It runs on Haiku in a separate context, and a script checks its
 title by the commit header rules and its body for filler words, emoji, the
 template's sections and the footer. The writer rewrites a title or a body
-that fails, at most two times, then shows you the problems. It never posts
+that fails, at most two times; then the command shows you the problems. It never posts
 or asks you anything: the command shows you its draft. The body fills the
 template `skills/pr/assets/pr-body.md`, which has two sections: a
 TL;DR and the reasons. The reasons include each location where the code is

@@ -55,8 +55,8 @@ The user's notes: `$ARGUMENTS`
   base from the argument or the default branch, and
   write the draft. Only posting needs `gh`.
 
-When the repo has a `.github/pull_request_template.md`, the writer fills
-its sections: a project rule wins over the kit's template.
+The writer fills the template of `params.template` (step 3): a template
+that the project names wins over the kit's.
 
 ## 2. Gather
 

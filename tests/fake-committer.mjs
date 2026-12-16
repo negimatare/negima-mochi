@@ -2,7 +2,7 @@
 // one commit in the current repository, with a result for its head. With
 // "--broken", the result names another head, which the check refuses; with
 // "--escalate", it escalates to a person. With "--pr-writer", it plays the
-// PR writer instead, which writes a draft.
+// PR writer instead: a result with the verdict WRITTEN, and no draft files.
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
