@@ -5,7 +5,7 @@ argument-hint: "<step folder>"
 context: fork
 model: haiku
 effort: low
-allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/message-lint.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/tree-hash.mjs *)
+allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/message-lint.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/tree-hash.mjs *)
 user-invocable: false
 ---
 
@@ -168,9 +168,13 @@ Write `result.json` in the step folder:
 
 `status` is `DONE`, `NEEDS-INFO`, `ESCALATE` or `FAILED`. `verdict` is
 `COMMITTED` or `NOTHING-TO-COMMIT` for `DONE`, else `null`. `escalation` is
-`{ "kind", "reason" }` for `ESCALATE`, else `null`. Each evidence item is a
-command with its exit code (and an optional short `note`), or a `path:line`.
-Then reply with one line only:
+`{ "kind", "reason" }` for `ESCALATE`, else `null`. Each evidence item is
+`{ "command", "exit" }` or `{ "path": "<file>:<line>" }`, each with an
+optional short `note`.
+Then run `node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <step folder>`
+as a command of its own: always, also after an `ESCALATE`. Each line it
+prints names a problem of the result: fix `result.json` and run it again, at
+most two times. Then reply with one line only:
 
 ```
 <STATUS> committer <step>: <summary> → <step folder>/result.json

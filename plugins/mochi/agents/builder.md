@@ -157,7 +157,8 @@ Write `result.json` in the step folder from Bash, with a quoted heredoc:
   },
   "evidence": [
     { "command": "npm test -- src/cart.test.ts", "exit": 1, "note": "fails: expected 114, got 120" },
-    { "command": "npm test", "exit": 0 }
+    { "command": "npm test", "exit": 0 },
+    { "path": "src/cart.ts:2", "note": "total sums the prices" }
   ],
   "questions": [],
   "escalation": null
@@ -175,12 +176,15 @@ Write `result.json` in the step folder from Bash, with a quoted heredoc:
 - `findings` (fix mode): `[{ "id", "verdict", "reason", "evidence",
   "instances" }]`, one for each ID.
 - `evidence`: for `IMPLEMENTED`, the tests failing first and each command
-  of `verify` passing; for `ALREADY-WORKS`, the passing run; each item a
-  command with its exit code (and an optional short `note`) or a
-  `path:line`.
+  of `verify` passing; for `ALREADY-WORKS`, the passing run. Each item is
+  `{ "command", "exit" }` or `{ "path": "<file>:<line>" }`, each with an
+  optional short `note`. A `path:line` never goes in `command`.
 
-Put the details for a person in `result.md` when there are any. Then reply
-with one line only:
+Put the details for a person in `result.md` when there are any. Then run
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <step folder>` as a
+command of its own. Each line it prints names a problem of the result: fix
+`result.json` and run it again, at most two times. Then reply with one line
+only:
 
 ```
 <STATUS> builder <step>: <summary> → <step folder>/result.json
