@@ -1,0 +1,349 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { ENV, sh, tempDir } from './eval-fixture.mjs';
+
+const SCRIPT = fileURLToPath(new URL('../plugins/mochi/skills/review/scripts/select-reviewers.mjs', import.meta.url));
+
+const write = (dir, files) => {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
+};
+const lines = (count, text = 'line') => Array.from({ length: count }, (_, index) => `${text} ${index + 1}`).join('\n') + '\n';
+
+// A repository with `base` committed on main, then a branch `feat/x` with
+// `change` committed on it (or left uncommitted with `{ commit: false }`).
+const repo = (base, change, { commit = true } = {}) => {
+  const dir = tempDir('select-reviewers-');
+  sh(dir, 'git init -q -b main && git config user.email shop@example.com && git config user.name Shop');
+  write(dir, { 'README.md': '# Shop\n', ...base });
+  sh(dir, 'git add -A && git commit -q -m base && git switch -q -c feat/x');
+  write(dir, change);
+  if (commit) sh(dir, 'git add -A && git commit -q -m change');
+  return dir;
+};
+const select = (dir, args = []) => {
+  const result = spawnSync(process.execPath, [SCRIPT, '--base', 'main', ...args], { cwd: dir, encoding: 'utf8', env: ENV });
+  return { ...result, json: result.status === 0 ? JSON.parse(result.stdout) : undefined };
+};
+const withHead = (dir, args = []) => select(dir, ['--head', 'HEAD', ...args]);
+
+test('a small change with no trust boundary gets a Quick review with one finder', () => {
+  const dir = repo({}, { 'docs/shipping.md': lines(30) });
+  const { json } = withHead(dir);
+  assert.equal(json.depth, 'quick');
+  assert.equal(json.reason, '30 lines, under 80, and no trust boundary or sensitive path');
+  assert.equal(json.areas.length, 1);
+  assert.equal(json.areas[0].name, 'Docs — docs/');
+  assert.deepEqual(json.areas[0].roles, [{ role: 'finder', model: 'sonnet', effort: 'medium' }]);
+  assert.equal(json.areas[0].security, null);
+  assert.deepEqual(json.voters, { 'per-important': 1, threshold: 1, models: [{ model: 'sonnet', effort: 'medium' }], shortcut: null });
+  assert.equal(json['rules-from'], 'main');
+});
+
+test('a small change that reaches a route handler gets a Standard review and the security reviewer', () => {
+  const dir = repo({}, { 'server/orders.ts': "router.get('/orders/:id', load);\n" });
+  const { json } = withHead(dir);
+  assert.equal(json.depth, 'standard');
+  assert.match(json.reason, /the area TypeScript — server\/ reaches a trust boundary \(route handler\)/);
+  assert.deepEqual(json.areas[0].boundary, ['route handler: server/orders.ts']);
+  assert.equal(json.areas[0].security, 'trust boundary');
+  assert.deepEqual(
+    json.areas[0].roles.map(({ role, model, effort }) => `${role} ${model}/${effort}`),
+    ['finder sonnet/high', 'finder opus/medium', 'security-reviewer opus/high'],
+  );
+  assert.equal(json.voters['per-important'], 3);
+  assert.equal(json.voters.threshold, 2);
+  assert.equal(json.voters.shortcut, 'found by 2 finders, or proposed pre-existing → 1 voter');
+});
+
+test('each trust boundary kind is found by its path or an added line', () => {
+  const cases = {
+    'database access': { 'shop/store.py': 'rows = cursor.execute(query)\n' },
+    'auth or permissions': { 'shop/cart.py': 'if not user.is_admin:\n' },
+    'route handler': { 'shop/api/cart.py': 'total = 1\n' },
+  };
+  for (const [kind, change] of Object.entries(cases)) {
+    const { json } = withHead(repo({}, change));
+    assert.equal(json.areas[0].boundary[0], `${kind}: ${Object.keys(change)[0]}`, kind);
+  }
+});
+
+test('removing an auth check reaches the trust boundary too', () => {
+  const dir = repo({ 'shop/cart.ts': 'requireAuth(request);\nconst total = 1;\n' }, { 'shop/cart.ts': 'const total = 1;\n' });
+  const { json } = withHead(dir);
+  assert.deepEqual(json.areas[0].boundary, ['auth or permissions: shop/cart.ts']);
+  assert.equal(json.depth, 'standard');
+});
+
+test('working state under .reviews/, .plans/ and .mochi/ is never part of the change', () => {
+  const dir = repo({}, { 'docs/a.md': 'a\n', '.reviews/REV-20261216-42.md': lines(100) }, { commit: false });
+  const { json } = select(dir);
+  assert.deepEqual(json.skipped, ['.reviews/REV-20261216-42.md (working state)']);
+  assert.equal(json.lines, 1);
+});
+
+test('an export of a published npm package is a trust boundary; a private one, or a line that exports nothing, is not', () => {
+  const published = repo({ 'lib/package.json': '{"name":"shop-lib","publishConfig":{"access":"public"}}\n' }, { 'lib/index.js': 'export const fee = 2;\n', 'lib/util.js': 'const rate = 1;\n' });
+  assert.deepEqual(withHead(published).json.areas[0].boundary, ['published package exports: lib/index.js']);
+  const internal = repo({ 'lib/package.json': '{"name":"shop-lib","private":true,"exports":"./index.js"}\n' }, { 'lib/index.js': 'export const fee = 2;\n' });
+  assert.deepEqual(withHead(internal).json.areas[0].boundary, []);
+});
+
+test('removing an export of a published package reaches the trust boundary', () => {
+  const dir = repo({ 'lib/package.json': '{"name":"shop-lib","exports":"./index.js"}\n', 'lib/index.js': 'export const fee = 2;\nconst rate = 1;\n' }, { 'lib/index.js': 'const rate = 1;\n' });
+  assert.deepEqual(withHead(dir).json.areas[0].boundary, ['published package exports: lib/index.js']);
+});
+
+test('a public function of a package that a workflow uploads to PyPI is a trust boundary', () => {
+  const dir = repo(
+    { 'pyproject.toml': '[project]\nname = "shop-lib"\n', '.github/workflows/release.yml': 'steps:\n  - uses: pypa/gh-action-pypi-publish@release/v1\n' },
+    { 'shop_lib/fees.py': 'def fee():\n    return 2\n' },
+  );
+  assert.deepEqual(withHead(dir).json.areas[0].boundary, ['published package exports: shop_lib/fees.py']);
+});
+
+test('with --head, the manifests come from head, not from the working tree', () => {
+  const dir = repo({ 'lib/package.json': '{"name":"shop-lib","private":true}\n' }, { 'lib/package.json': '{"name":"shop-lib","exports":"./index.js"}\n', 'lib/index.js': 'export const fee = 2;\n' });
+  sh(dir, 'git switch -q main');
+  const { json } = select(dir, ['--head', 'feat/x']);
+  assert.deepEqual(json.areas[0].boundary, ['published package exports: lib/index.js']);
+});
+
+test('a manifest that does not parse counts as a trust boundary', () => {
+  const dir = repo({ 'lib/package.json': '{"name": \n' }, { 'lib/index.js': 'export const fee = 2;\n' });
+  const { json } = withHead(dir);
+  assert.deepEqual(json.areas[0].boundary, ['published package exports (lib/package.json does not parse): lib/index.js']);
+  assert.equal(json.depth, 'standard');
+});
+
+test('a sensitive path of REVIEW.md on the base forces Deep, also when the change removes the rule', () => {
+  const rules = '# Review\n\n## Sensitive paths (always a Deep review)\n- `server/billing/`\n';
+  const dir = repo({ 'REVIEW.md': rules }, { 'server/billing/fees.ts': 'const fee = 2;\n', 'REVIEW.md': '# Review\n' });
+  const { json } = withHead(dir);
+  assert.equal(json.depth, 'deep');
+  assert.equal(json.reason, 'a sensitive path of REVIEW.md: server/billing/fees.ts (server/billing/)');
+  for (const area of json.areas) assert.equal(area.security, 'deep review');
+  assert.equal(json.areas[0].roles.filter(({ role }) => role === 'finder').length, 3);
+});
+
+test('a folder rule of REVIEW.md is a plain prefix: regex characters and a backslash in it match only themselves', () => {
+  const rules = '## Sensitive paths\n- `server/bill+ing/`\n- `server/a\\b/`\n';
+  const literal = repo({ 'REVIEW.md': rules }, { 'server/bill+ing/fees.ts': 'const fee = 2;\n' });
+  assert.equal(withHead(literal).json.depth, 'deep');
+  const other = repo({ 'REVIEW.md': rules }, { 'server/billling/fees.ts': 'const fee = 2;\n', 'server/ab/x.ts': 'const x = 1;\n' });
+  assert.equal(withHead(other).json.depth, 'quick');
+});
+
+test('a sensitive path that only the change adds to REVIEW.md does not count', () => {
+  const dir = repo({}, { 'server/billing/fees.ts': 'const fee = 2;\n', 'REVIEW.md': '## Sensitive paths\n- `server/billing/`\n' });
+  assert.equal(withHead(dir).json.depth, 'quick');
+});
+
+test('80 lines with no trust boundary is no longer small', () => {
+  const { json } = withHead(repo({}, { 'docs/a.md': lines(80) }));
+  assert.equal(json.depth, 'standard');
+  assert.equal(json.reason, '80 lines');
+});
+
+test('surfaces: security sends the security reviewer to an area with no trust boundary', () => {
+  const { json } = withHead(repo({}, { 'docs/a.md': lines(5) }), ['--surfaces', 'security']);
+  assert.equal(json.areas[0].security, 'surfaces: security');
+  assert.deepEqual(json.areas[0].roles.at(-1), { role: 'security-reviewer', model: 'opus', effort: 'high' });
+});
+
+test('risk high gives Deep; --full turns a small change into Standard', () => {
+  const dir = repo({}, { 'docs/a.md': lines(5) });
+  assert.equal(withHead(dir, ['--risk', 'high']).json.depth, 'deep');
+  const full = withHead(dir, ['--full']).json;
+  assert.equal(full.depth, 'standard');
+  assert.match(full.reason, /a full review was asked/);
+});
+
+test("the depth is never below cardinal.json's, also when --depth asks for less", () => {
+  const dir = repo({ 'cardinal.json': '{"format":1,"depth":"standard"}\n' }, { 'docs/a.md': lines(5), 'cardinal.json': '{"format":1,"depth":"quick"}\n' });
+  const auto = withHead(dir).json;
+  assert.equal(auto.depth, 'standard');
+  assert.match(auto.reason, /raised to standard, the lowest depth of cardinal\.json$/);
+  const forced = withHead(dir, ['--depth', 'quick']).json;
+  assert.equal(forced.depth, 'standard');
+  assert.equal(forced.reason, 'forced by --depth quick; raised to standard, the lowest depth of cardinal.json');
+});
+
+test('a cardinal.json that does not parse on the base exits 1', () => {
+  const dir = repo({ 'cardinal.json': '{' }, { 'docs/a.md': 'a\n' });
+  const result = withHead(dir);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /cardinal\.json on main does not parse/);
+});
+
+test('lockfiles, generated files and the Skip globs of REVIEW.md are left out with the reason', () => {
+  const dir = repo(
+    { 'REVIEW.md': '## Skip\n- `**/__snapshots__/**`\n- web/codegen/ — built by the generator\n', '.gitattributes': 'web/schema.ts linguist-generated\n' },
+    {
+      'package-lock.json': lines(500),
+      'web/schema.ts': lines(300),
+      'web/__snapshots__/cart.snap': lines(200),
+      'web/cart.min.js': lines(100),
+      'web/codegen/client.ts': lines(50),
+      'docs/a.md': lines(10),
+    },
+  );
+  const { json } = withHead(dir);
+  assert.deepEqual(json.skipped, [
+    'package-lock.json (lockfile)',
+    'web/__snapshots__/cart.snap (REVIEW.md skip: **/__snapshots__/**)',
+    'web/cart.min.js (generated)',
+    'web/codegen/client.ts (REVIEW.md skip: web/codegen/)',
+    'web/schema.ts (generated)',
+  ]);
+  assert.equal(json.lines, 10);
+  assert.equal(json.depth, 'quick');
+});
+
+test('a Skip rule that only the change adds to REVIEW.md skips nothing', () => {
+  const dir = repo({}, { 'docs/a.md': lines(5), 'REVIEW.md': '## Skip\n- `docs/**`\n' });
+  const { json } = withHead(dir);
+  assert.deepEqual(json.skipped, []);
+  assert.ok(json.areas.some(({ files }) => files.includes('docs/a.md')));
+});
+
+test('without --head, uncommitted and untracked files are part of the change', () => {
+  const dir = repo({ 'shop/cart.py': 'total = 0\n' }, { 'shop/cart.py': 'total = 1\n', 'shop/fees.py': 'fee = 2\nlimit = 3\n' }, { commit: false });
+  const { json } = select(dir);
+  assert.deepEqual(json.areas[0].files, ['shop/cart.py', 'shop/fees.py']);
+  assert.equal(json.lines, 4);
+});
+
+test('areas are grouped by language and first folder, boundary areas first and UI last', () => {
+  const dir = repo(
+    {},
+    {
+      'web/Cart.tsx': lines(50),
+      'shared/money.ts': lines(10),
+      'server/orders.ts': "router.post('/orders', save);\n",
+      'web/cart.ts': lines(5),
+    },
+  );
+  const { json } = withHead(dir);
+  assert.deepEqual(
+    json.areas.map(({ name }) => name),
+    ['TypeScript — server/', 'TypeScript — shared/', 'TypeScript — web/', 'React — web/'],
+  );
+});
+
+// Checklist items: a registry entry with a checklist file, as a stack plugin
+// writes it, and a stack module with an appliesTo export.
+const plugin = (dir, items, { appliesTo = 'true' } = {}) => {
+  const root = tempDir('select-reviewers-plugin-');
+  write(root, {
+    'checklist/items.json': JSON.stringify({ format: 1, items }),
+    'scripts/stack.mjs': appliesTo === null ? 'export const other = 1;\n' : `export const appliesTo = (dir, requires) => ${appliesTo};\n`,
+  });
+  for (const item of items) write(root, { [`checklist/${item.body}`]: `# ${item.title}\n` });
+  write(dir, {
+    '.mochi/registry/mochi-shop.json': JSON.stringify({
+      plugin: 'mochi-shop',
+      root,
+      stack: join(root, 'scripts/stack.mjs'),
+      conventions: [],
+      checklist: join(root, 'checklist/items.json'),
+    }),
+  });
+  sh(dir, 'mkdir -p .mochi && printf "*\\n" > .mochi/.gitignore');
+  return root;
+};
+const item = (id, trigger, extra = {}) => ({ id, title: id, domain: id.split('.')[0], for: ['finder'], hint: 'important', trigger, body: `${id}.md`, ...extra });
+
+test('an item matches by path, by an added line, by a surface, or always', () => {
+  const dir = repo({}, { 'shop/store.sql': 'SELECT 1;\n', 'shop/cart.py': 'total = 1\n' });
+  const root = plugin(dir, [
+    item('data.by-path', { paths: ['**/*.sql'] }),
+    item('data.by-added', { added: ['\\bSELECT\\b'] }),
+    item('ui.by-surface', { surfaces: ['ui'] }),
+    item('tests.always', { always: true }),
+    item('docs.never', { paths: ['docs/**'] }),
+  ]);
+  const { json } = withHead(dir, ['--surfaces', 'ui']);
+  const area = json.areas.find(({ name }) => name === 'SQL — shop/');
+  assert.deepEqual(
+    area.items.map(({ id }) => id),
+    ['data.by-path', 'data.by-added', 'ui.by-surface', 'tests.always'],
+  );
+  assert.equal(area.items[0].body, join(root, 'checklist/data.by-path.md'));
+  const python = json.areas.find(({ name }) => name === 'Python — shop/');
+  assert.deepEqual(python.items.map(({ id }) => id), ['ui.by-surface', 'tests.always']);
+});
+
+test('a stack item matches only where the stack module of its plugin says so', () => {
+  const dir = repo({}, { 'web/cart.ts': 'const total = 1;\n' });
+  plugin(dir, [item('conv.fluent', { always: true, stack: 'shop-ui' })], { appliesTo: 'dir.endsWith("/web")' });
+  assert.deepEqual(withHead(dir).json.areas[0].items.map(({ id }) => id), ['conv.fluent']);
+  const other = repo({}, { 'server/cart.ts': 'const total = 1;\n' });
+  plugin(other, [item('conv.fluent', { always: true, stack: 'shop-ui' })], { appliesTo: 'dir.endsWith("/web")' });
+  assert.deepEqual(withHead(other).json.areas[0].items, []);
+});
+
+test("a stack item passes its required packages to appliesTo, and a stack trigger alone is enough", () => {
+  const dir = repo({}, { 'shop/api.py': 'total = 1\n' });
+  plugin(dir, [item('api.paging', { stack: 'fastapi', requires: ['fastapi'] }), item('conv.python', { stack: 'python' })], { appliesTo: '!requires.length' });
+  assert.deepEqual(withHead(dir).json.areas[0].items.map(({ id }) => id), ['conv.python']);
+});
+
+test('a stack item from a plugin with no appliesTo export never matches, and says so', () => {
+  const dir = repo({}, { 'web/cart.ts': 'const total = 1;\n' });
+  plugin(dir, [item('conv.fluent', { always: true, stack: 'shop-ui' })], { appliesTo: null });
+  const result = withHead(dir);
+  assert.deepEqual(result.json.areas[0].items, []);
+  assert.match(result.stderr, /no appliesTo export; conv\.fluent never matches/);
+});
+
+test('an item that replaces another wins over it', () => {
+  const dir = repo({}, { 'web/Cart.tsx': '<button />\n' });
+  plugin(dir, [item('a11y.name', { paths: ['**/*.tsx'] }), item('a11y.fluent-name', { paths: ['**/*.tsx'] }, { replaces: 'a11y.name' })]);
+  assert.deepEqual(withHead(dir).json.areas[0].items.map(({ id }) => id), ['a11y.fluent-name']);
+});
+
+test('security items go to an area only when the security reviewer runs there', () => {
+  const dir = repo({}, { 'server/orders.ts': "router.get('/orders', list);\n", 'docs/a.md': 'a\n' });
+  plugin(dir, [item('security.owner-check', { always: true }, { for: ['security'] }), item('tests.audit-only', { always: true }, { for: ['audit'] })]);
+  const { json } = withHead(dir);
+  const server = json.areas.find(({ name }) => name === 'TypeScript — server/');
+  const docs = json.areas.find(({ name }) => name === 'Docs — docs/');
+  assert.deepEqual(server.items.map(({ id }) => id), ['security.owner-check']);
+  assert.deepEqual(docs.items, []);
+});
+
+test('an area with more than 12 finder items is split by its files', () => {
+  const change = {};
+  const items = [];
+  for (let n = 1; n <= 8; n++) {
+    change[`shop/a${n}.py`] = 'total = 1\n';
+    items.push(item(`code.a${n}`, { paths: [`shop/a${n}.py`] }), item(`code.b${n}`, { paths: [`shop/a${n}.py`] }));
+  }
+  const dir = repo({}, change);
+  plugin(dir, items);
+  const { json } = withHead(dir);
+  assert.deepEqual(
+    json.areas.map(({ name, files, items: found }) => [name, files.length, found.length]),
+    [
+      ['Python — shop/ (part 1 of 2)', 4, 8],
+      ['Python — shop/ (part 2 of 2)', 4, 8],
+    ],
+  );
+});
+
+test('a base that is not a commit exits 1, and wrong arguments exit 2', () => {
+  const dir = repo({}, { 'docs/a.md': 'a\n' });
+  const missing = spawnSync(process.execPath, [SCRIPT, '--base', 'nope'], { cwd: dir, encoding: 'utf8', env: ENV });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /the base nope is not a commit/);
+  const wrong = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', env: ENV });
+  assert.equal(wrong.status, 2);
+  assert.match(wrong.stderr, /--base is required/);
+});
