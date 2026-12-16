@@ -37,6 +37,8 @@ tools of the project change.
 5. **Ignore.** It tells git to ignore `.plans/` and `.reviews/`. When the team
    has the plugins in the committed `.claude/settings.json`, it uses
    `.gitignore`. If not, it uses `.git/info/exclude`, which is not committed.
+6. **Review rules.** It shows you a draft `REVIEW.md` for the repository
+   root. When you agree, it writes the file. See "Review rules" below.
 
 **CI before a push.** A push to an open pull request runs the CI jobs again.
 To find a failure before that, setup writes a "Before a push to an open PR"
@@ -84,6 +86,25 @@ knip (TypeScript and JavaScript) or vulture (Python):
   code that is already in the project does not stop a commit.
 - The kit always runs the installed copy of the tool. It never uses `npx` or
   `uvx`.
+
+**Review rules.** A review reads `REVIEW.md` from the base branch, so the
+file applies to a change only after the file is merged. It has three
+sections:
+
+- **What failure looks like**: for each area of the code, what a mistake
+  costs the user. The reviewers judge their findings by it.
+- **Sensitive paths**: each change to these paths gets a Deep review, the
+  review with the most reviewers. Setup proposes only paths where a mistake
+  costs money or data, the migrations, and the release and deploy
+  workflows. The review finds trust boundaries, such as auth and routes,
+  without this list.
+- **Skip**: generated or vendored files, such as snapshots. The review
+  always skips lockfiles, minified files, source maps and the files that
+  `.gitattributes` marks as generated.
+
+Setup does not repeat the rules that the kit already sets, such as the
+maximum number of nits. For a package, setup proposes the lines for the
+root `REVIEW.md`.
 
 **Repositories with many packages.** Each folder with its own manifest
 (`package.json`, `pyproject.toml`, `go.mod`) gets its own `CLAUDE.md`:
