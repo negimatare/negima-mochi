@@ -12,6 +12,9 @@
 //   role-result <run>/<step> ok <status> <verdict or escalation kind>|<problem>
 //                                    each step folder in .mochi/runs/, checked
 //                                    by the role contract's role-result-check
+//   role-model <agent_type> <model> <effort>
+//                                    each subagent that stopped, from
+//                                    .eval/role-models.txt (record-model.mjs)
 //
 // It also copies each file in .plans/ and .reviews/ to
 // .eval/working-files.txt, after a line `=== <path>`: a grader can then read
@@ -88,6 +91,8 @@ const observe = (root) => {
         const outcome = problems.length ? problems[0] : ['ok', result.status, result.verdict ?? result.escalation?.kind].filter(Boolean).join(' ');
         lines.push(`role-result ${run}/${step} ${outcome}`);
       }
+  const models = join(evalDir, 'role-models.txt');
+  if (existsSync(models)) for (const line of readFileSync(models, 'utf8').split('\n').filter(Boolean)) lines.push(`role-model ${line}`);
   return lines;
 };
 

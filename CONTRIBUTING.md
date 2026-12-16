@@ -45,6 +45,7 @@ The kit uses the Claude Code plugin layout and the
   | Cyan | Accessibility |
   | Blue | Stack conventions |
   | Pink | API contract |
+  | Green | Build (the builder writes the tests first) |
 
   Claude Code has only these eight colours. A new kind of work uses the
   colour of the nearest one.
@@ -71,8 +72,9 @@ The kit uses the Claude Code plugin layout and the
   gives each role's model and effort, and kit-rules checks that the
   frontmatter matches. A fixed role, on one model, is a forked skill: the
   `committer`, which the `commit` skill coordinates, and the `pr-writer`,
-  which the `pr` skill coordinates. A routed role, whose model a
-  coordinator can change, is an agent.
+  which the `pr` skill coordinates. A routed role is an agent, because its
+  caller sets its model and effort on each call: the `builder`, which the
+  `build` skill coordinates.
 - **Hook scripts** are in the `scripts/` folder of the plugin, next to
   `hooks/`, with the scripts of the role contract and `message-lint.mjs`,
   which more than one skill runs.
@@ -280,7 +282,7 @@ adds. Its description must say this.
 
 A tag gives the subject of a case:
 
-- **`mochi`**: `plan`, `build`, `split`, `fix-bug`, `commit`, `pr`, `setup`,
+- **`mochi`**: `plan`, `build`, `builder`, `split`, `fix-bug`, `commit`, `pr`, `setup`,
   `dependencies`, `review`, `refactor`, `tidy`, `correctness`, `tests`,
   `hygiene`, `data`, `a11y` and `security` (a planted security hole that a
   review must find).

@@ -264,3 +264,65 @@ that the body ends with the 🍁 footer of the kit's `pr-body.md`, with any
 template, which is its only attribution line: a forked skill would
 otherwise add its own session's.
 
+## 10. The builder
+
+The `builder` agent is a routed role: it runs on the session's model with
+mochi alone, and an external coordinator can set its model and effort on
+each call, up its `ladder`. It is an agent and not a forked skill for that
+reason: a forked skill's model is fixed by its frontmatter. The `build`
+skill is its coordinator. The builder changes the code of one slice of a
+plan, or judges review findings; it never commits, and the coordinator runs
+the tidy and the commit after it.
+
+Its `params`:
+
+| Field | Mode | Meaning |
+|---|---|---|
+| `mode` | both | `slice` or `fix` |
+| `slice` | slice | `{ "n", "title", "behaviours" }` from the plan |
+| `tests` | slice | `write-first` (the builder writes the failing tests) or `given` (the tests in `protected` exist) |
+| `protected` | both | test paths that the builder never changes |
+| `verify` | both | the verification commands, from `scripts/verification-commands.mjs` |
+| `runtime` | slice | the runtime check command, on the last slice that changes the UI or the start-up |
+| `findings` | fix | `{ "file", "ids" }`: the findings file and the IDs to judge |
+| `gate-log` | fix | the log of a failed gate |
+| `round` | fix | `{ "n", "answers" }`: the answers already given are never given again |
+| `attempts` | both | the failed verifications it may fix before it escalates (3) |
+| `answers` | both | the user's answers to an earlier escalation |
+| `resume` | both | an earlier step's `changes.patch`, applied after the start check |
+
+Its `inputs`: `standards` (required, from `scripts/pick-standards.mjs`: the
+code principles, each `CLAUDE.md` up to the root, and the stack conventions
+that apply, found through `.mochi/registry/`), `plan`, `view`, and `prior`,
+the results of the earlier builders of the run. A role gets its standards
+only from its request: the stack plugins' hook gives no convention to an
+agent of the kit.
+
+Its steps in slice mode: check the start; write the failing tests and see
+them fail because the behaviour is missing (`given`: run the protected
+tests; a wrong failure is `ESCALATE`, `test-wrong`; tests that already pass
+are `DONE`, `ALREADY-WORKS`); write the smallest change; verify, at most
+`attempts` fixes, then `ESCALATE`, `needs-judgment`; run the runtime check
+when asked. In fix mode, it gives each finding a verdict, `fixed`, `wrong`,
+`intentional` or `not-worth-it`, with evidence, and fixes every place of the
+kind of bug that a finding names. At any step: a fact of the plan that does
+not hold is `ESCALATE`, `plan-broken`; a change outside the slice is
+`ESCALATE`, `out-of-scope`.
+
+On a status other than `DONE`, the builder saves its changes as
+`changes.patch` in the step folder, with `scripts/tree-hash.mjs --patch`,
+and takes them out with `git apply -R --binary`, so that the tree is back at
+`head` and the work is kept.
+
+Its `outputs`: `changed`, `tests-added`, `why` (the plan's reason, never a
+new one), `tree` (the hash from `scripts/tree-hash.mjs` of the tree that its
+verification passed on), `drifts` (each place where the code differs from
+the plan), `learned` (facts for the next slice's builder), `follow-ups`,
+and `findings` in fix mode (`[{ "id", "verdict", "reason", "evidence",
+"instances" }]`).
+
+The committer's `verified` param takes the builder's verification: each
+command with its exit and the builder's `tree`. The committer runs
+`scripts/tree-hash.mjs` after it stages, and skips a command that
+`verified` covers for the same hash. A tidy that changed the tree gives
+another hash, so the committer verifies again.

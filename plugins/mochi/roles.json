@@ -26,6 +26,19 @@
       "inputs": ["template"],
       "verdicts": ["WRITTEN"],
       "evals": ["pr-*"]
+    },
+    "builder": {
+      "title": "Builder",
+      "runs-as": { "agent": "builder" },
+      "kind": "routed",
+      "model": "opus",
+      "effort": "medium",
+      "ladder": ["opus/medium", "opus/high", "opus/xhigh"],
+      "access": "write",
+      "writes": ["source files", "the test files it creates", "its step folder", "nothing protected, nothing in .plans/ or .reviews/"],
+      "inputs": ["mode", "standards"],
+      "verdicts": ["IMPLEMENTED", "ALREADY-WORKS", "FINDINGS-JUDGED"],
+      "evals": ["build-writes-the-failing-test-first", "builder-*"]
     }
   }
 }

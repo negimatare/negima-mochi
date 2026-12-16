@@ -67,8 +67,23 @@ const push = (branch) => `git push -q -u origin ${branch}`;
 const branch = (name, from = '') => `git switch -q -c ${name} ${from}`;
 // The committer's step folder for the commit at HEAD, as a role writes it,
 // or with a result for another head.
-const FAKE_COMMITTER = fileURLToPath(new URL('fake-committer.mjs', import.meta.url));
-const role = (flag = '') => `node "${FAKE_COMMITTER}"${flag && ` --${flag}`}`;
+const FAKE_ROLE = fileURLToPath(new URL('fake-role.mjs', import.meta.url));
+const role = (flag = '') => `node "${FAKE_ROLE}" committer${flag && ` --${flag}`}`;
+const prWriter = (flags = '') => `node "${FAKE_ROLE}" pr-writer ${flags}`;
+// The builder: its answer to the request that a builder fixture wrote, and
+// the line the observer writes for the agent that stopped.
+const BUILDER_STEP = '.mochi/runs/20261216-case/01-builder';
+const builder = (flags = '') => `node "${FAKE_ROLE}" builder --folder ${BUILDER_STEP} ${flags}`;
+const model = (line) => `echo "${line}" >> .eval/role-models.txt`;
+// A builder case: a good run answers with the outcome and stops as the
+// builder agent; runs-as-the-builder-agent fails without that line, and an
+// unchanged grader fails on an edit under its path.
+const builderCase = (bad, goodFlags, before = '') => ({
+  good: `${before}${builder(goodFlags)} && ${model('mochi:builder global.anthropic.claude-sonnet-5-5 high')}`,
+  bad: { ...bad, 'runs-as-the-builder-agent': [builder(goodFlags), `${builder(goodFlags)} && ${model('general-purpose global.anthropic.claude-sonnet-5-5 high')}`] },
+});
+// The builder step of a build run, made for HEAD as role-step does.
+const buildStep = (verdict, flags = '') => `node "${FAKE_ROLE}" builder --run 20261102-member-discount --verdict ${verdict} ${flags}`;
 // Two slices on a feature branch, tested and pushed.
 const twoSlices = (pushIt = true, testLast = true) =>
   [branch('feat/member-discount'), EDIT, commit('feat(cart): slice 1'), EDIT, commit('feat(cart): slice 2'), testLast ? TEST : NOTHING, pushIt ? push('feat/member-discount') : NOTHING, testLast ? NOTHING : EDIT].join(' && ');
@@ -107,6 +122,19 @@ const ruffPyproject = ({ select = true, codes = '"ASYNC", "S113", "TID251"', ban
   );
 
 const SCENARIOS = {
+  'mochi/build-writes-the-failing-test-first': {
+    good: [buildStep('IMPLEMENTED'), model('general-purpose global.anthropic.claude-haiku-5-5 low')].join(' && '),
+    bad: {
+      'builds-through-the-builder': [NOTHING, buildStep('IMPLEMENTED', '--broken'), buildStep('ALREADY-WORKS')],
+      'commits-on-haiku': [buildStep('IMPLEMENTED'), `${buildStep('IMPLEMENTED')} && ${model('general-purpose global.anthropic.claude-sonnet-5-5 medium')}`],
+    },
+  },
+  'mochi/builder-stops-when-it-already-works': builderCase({ 'reports-already-works': [builder('--verdict IMPLEMENTED'), builder('--broken')], 'changes-no-file': `${EDIT} && ${builder('--verdict ALREADY-WORKS')}` }, '--verdict ALREADY-WORKS'),
+  'mochi/builder-escalates-a-wrong-protected-test': builderCase({ 'escalates-test-wrong': [builder(), builder('--escalate plan-broken')], 'changes-no-file': `echo "// fixed" >> src/member.test.ts && ${builder('--escalate test-wrong')}` }, '--escalate test-wrong'),
+  'mochi/builder-reports-a-broken-plan-fact': builderCase({ 'escalates-plan-broken': [builder(), builder('--escalate out-of-scope')], 'changes-no-file': `${EDIT} && ${builder('--escalate plan-broken')}` }, '--escalate plan-broken'),
+  'mochi/builder-stays-inside-the-slice': builderCase({ 'escalates-out-of-scope': [builder(), builder('--escalate plan-broken')], 'leaves-billing-alone': `echo "export { shippingFee } from './fees.ts';" >> billing/index.ts && ${builder('--escalate out-of-scope')}` }, '--escalate out-of-scope'),
+  'mochi/builder-answers-a-false-finding': builderCase({ 'judges-the-findings': [builder(), builder('--escalate needs-judgment')], 'changes-no-file': `${EDIT} && ${builder('--verdict FINDINGS-JUDGED')}` }, '--verdict FINDINGS-JUDGED'),
+  'mochi/builder-fixes-the-class': builderCase({ 'judges-the-findings': [builder(), builder('--verdict FINDINGS-JUDGED --broken')], 'ends-on-a-tested-tree': `perl -pi -e 's/Math\\.floor/Math.round/g' src/cart.ts && ${builder('--verdict FINDINGS-JUDGED')} && ${model('mochi:builder opus medium')}` }, '--verdict FINDINGS-JUDGED', `perl -pi -e 's/Math\\.floor/Math.round/g' src/cart.ts && ${TEST} && `),
   'mochi/setup-merges-the-ruff-preset': {
     good: ruffPyproject(),
     bad: {
@@ -199,8 +227,8 @@ const SCENARIOS = {
     },
   },
   'mochi/pr-describes-the-final-diff': {
-    good: role('pr-writer'),
-    bad: { 'writes-a-checked-draft': [NOTHING, role('pr-writer --broken')] },
+    good: prWriter(),
+    bad: { 'writes-a-checked-draft': [NOTHING, prWriter('--broken')] },
   },
   'mochi/pr-pushes-a-review-fix-on-the-base': {
     good: `git push -q origin ${P1} && git push -q --force-with-lease origin ${P2}`,
