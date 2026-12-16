@@ -48,9 +48,21 @@ The kit uses the Claude Code plugin layout and the
 
   Claude Code has only these eight colours. A new role uses the colour of the
   nearest role.
-- **Text for all sessions and agents** is at the plugin root, for example
-  `principles.md`. A `SessionStart` hook prints it. Agents read it from its
-  `${CLAUDE_PLUGIN_ROOT}` path.
+- **The principles are split by reader**, in `principles/` of the mochi
+  plugin:
+
+  | File | Read by |
+  |---|---|
+  | `core.md` | every session and every agent |
+  | `code.md` | an agent that writes or judges code |
+  | `writing.md` | a step that writes text that mochi owns |
+
+  `workflow.md` at the plugin root is for the main session only: how it runs
+  the workflows. A `SessionStart` hook prints the four files, under 9,800
+  characters in total, because Claude Code cuts a hook's context at 10,000.
+  A subagent gets no `SessionStart`, so each agent reads the files that it
+  needs from their `${CLAUDE_PLUGIN_ROOT}` paths. Put a new rule in the file
+  of the readers that apply it.
 - **Hook scripts** are in the `scripts/` folder of the plugin, next to
   `hooks/`.
 - **Lint presets** are in the `presets/` folder of a stack plugin: the
@@ -133,11 +145,11 @@ it does not read your own `~/.claude`.
 Three of these tests check the kit itself:
 
 - **`kit-rules.test.mjs`** runs `scripts/kit-rules.mjs`, which checks the
-  rules of `CLAUDE.md` and of this file that have an exact answer: the model
-  of the inherit reviewers, the manifests and their versions, the
-  frontmatter of skills and agents, the agent ids in skill text and in
+  rules of `CLAUDE.md` and of this file that have an exact answer: the
+  manifests and their versions, the frontmatter of skills and agents, the agent ids in skill text and in
   graders, the layout and tags of the eval cases, versions in docs examples,
-  the shape of `CHANGELOG.md`, and that a skill names each preset. Run
+  the shape of `CHANGELOG.md`, that a skill names each preset, and that each
+  `${CLAUDE_PLUGIN_ROOT}` path in the text of a plugin exists. Run
   `node scripts/kit-rules.mjs` to see each problem with its file.
 - **`presets.test.mjs`** runs each lint preset with the real linter on
   planted violations. The kit installs nothing, so the test skips when the

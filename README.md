@@ -214,7 +214,7 @@ priority:
 
 1. The `CLAUDE.md` of your project.
 2. The stack plugin.
-3. The [mochi principles](plugins/mochi/principles.md).
+3. The [mochi principles](plugins/mochi/principles/).
 
 Claude uses the current code only for consistency, and never as the quality
 standard. When two sources do not agree, Claude tells you and asks for a
@@ -229,7 +229,8 @@ decision.
 .claude/                settings.json: draws the skill map again after Claude writes or edits a file in plugins/
 .claude-plugin/         marketplace.json: the three plugins of the negima-mochi marketplace
 plugins/                one folder for each plugin: mochi, mochi-react, mochi-python
-  mochi/principles.md   the working principles at the start of each session
+  mochi/principles/     the working principles, one file for each reader: core, code, writing
+  mochi/workflow.md     how the main session runs the workflows
   */skills/             one workflow or convention in each folder, as a SKILL.md
   */agents/             the reviewers
   */hooks/, */scripts/  hooks.json and its Node scripts: they load conventions, run lint and

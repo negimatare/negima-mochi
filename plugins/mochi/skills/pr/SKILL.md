@@ -121,8 +121,8 @@ diff before using it.
 
 ### Language
 
-Write the body and the comments by the **Writing** section of
-`${CLAUDE_PLUGIN_ROOT}/principles.md`: STE, in a UK English tone.
+Write the body and the comments by
+`${CLAUDE_PLUGIN_ROOT}/principles/writing.md`: STE, in a UK English tone.
 
 ## 4. Offer candidate comments
 

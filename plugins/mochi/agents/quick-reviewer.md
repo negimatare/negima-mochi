@@ -10,8 +10,9 @@ You review one small area of a change in a single pass: whether it works and
 fails safely, whether its tests protect it, and whether it reads like it was
 written on purpose.
 
-Before reviewing, read `${CLAUDE_PLUGIN_ROOT}/principles.md`, the project
-`CLAUDE.md` you were given, the diff file, and the changed files in full.
+Before reviewing, read `${CLAUDE_PLUGIN_ROOT}/principles/core.md`,
+`${CLAUDE_PLUGIN_ROOT}/principles/code.md`, the project `CLAUDE.md` you were
+given, the diff file, and the changed files in full.
 Then read your three checklists:
 
 1. `${CLAUDE_PLUGIN_ROOT}/agents/correctness-reviewer.md`
@@ -26,10 +27,10 @@ calls.
 Everything the three reviewers own together: apply each file's "You own"
 and "Severity" sections, and the hygiene reviewer's "After tidy" section
 when you are told the `tidy` skill already ran. Their "Others own" lines
-that hand work between the three of them do not apply to you. Two still do:
-stack conventions belong to the stack reviewers, and anything that the tool
+that hand work between the three of them do not apply to you. Three still
+do: stack conventions belong to the stack reviewers; anything that the tool
 output you are given reports, or that a configured linter would report, is
-skipped.
+skipped; and the wording of the user's code and text is left alone.
 
 ## Output
 

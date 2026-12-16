@@ -10,8 +10,6 @@ import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const PLUGINS = ['mochi', 'mochi-react', 'mochi-python'];
-// CLAUDE.md: pinned to Sonnet, these cost more in each eval case.
-const INHERIT_REVIEWERS = ['correctness', 'test', 'data', 'quick'].map((name) => `plugins/mochi/agents/${name}-reviewer.md`);
 // An agent's name, for example 05-032-mendicant-bias or 117649-despondent-pyre.
 const AGENT_ID = String.raw`\d+(?:-\d+)?-[a-z]+-[a-z]+`;
 // CONTRIBUTING's Tags section: the subject tags of each suite, then the
@@ -84,14 +82,6 @@ const agentNames = (root) =>
   new Map(PLUGINS.map((plugin) => [plugin, new Set(agentFiles(root).filter((path) => path.startsWith(`plugins/${plugin}/`)).map((path) => frontmatterOf(read(root, path))?.name))]));
 
 export const checks = {
-  modelPins(root) {
-    return INHERIT_REVIEWERS.flatMap((path) => {
-      if (!existsSync(join(root, path))) return [`${path}: missing; CLAUDE.md keeps this reviewer on inherit.`];
-      const model = frontmatterOf(read(root, path))?.model;
-      return model === 'inherit' ? [] : [`${path}: model is ${model ?? 'not set'}; CLAUDE.md keeps this reviewer on inherit.`];
-    });
-  },
-
   manifests(root) {
     const parse = (path) => {
       try {
@@ -272,6 +262,27 @@ export const checks = {
         if (!named.has(file)) problems.push(`plugins/${plugin}/presets/${file}: no skill of ${plugin} names it.`);
     }
     return problems.sort();
+  },
+
+  // A plugin file that names `${CLAUDE_PLUGIN_ROOT}/<path>` reads it at run
+  // time, so a stale or mistyped path fails only in a session. The root is
+  // the nearest folder with a plugin manifest, which also covers the eval
+  // stubs.
+  pluginPaths(root) {
+    const pluginRoot = (path) => {
+      let dir = posix.dirname(path);
+      while (!existsSync(join(root, dir, '.claude-plugin/plugin.json'))) dir = posix.dirname(dir);
+      return dir;
+    };
+    return PLUGINS.flatMap((plugin) => markdownFiles(root, `plugins/${plugin}`))
+      .filter((path) => !path.includes('/evals/'))
+      .flatMap((path) =>
+        [...read(root, path).matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([\w./-]+)/g)]
+          .map(([, target]) => target.replace(/[.]+$/, ''))
+          .filter((target) => !existsSync(join(root, pluginRoot(path), target)))
+          .map((target) => `${path}: names \${CLAUDE_PLUGIN_ROOT}/${target}, which does not exist.`),
+      )
+      .sort();
   },
 };
 

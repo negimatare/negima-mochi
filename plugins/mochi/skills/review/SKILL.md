@@ -279,7 +279,7 @@ one line each. In the first report of the session that has a Medium or
 Minor finding, say in one line that the Medium and Minor findings are as the
 reviewers reported them and are checked against the code before any is
 fixed. Later reports leave it out, by the "Give a caveat one time" rule of
-`${CLAUDE_PLUGIN_ROOT}/principles.md`. Do not paste the reviewers' full
+`${CLAUDE_PLUGIN_ROOT}/principles/core.md`. Do not paste the reviewers' full
 output.
 
 ## 7. Fix round

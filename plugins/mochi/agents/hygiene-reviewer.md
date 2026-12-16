@@ -9,8 +9,9 @@ model: sonnet
 You review one area of a change for code that compiles but does not read like
 it was written on purpose.
 
-Before reviewing, read `${CLAUDE_PLUGIN_ROOT}/principles.md` and the project
-`CLAUDE.md` you were given. Then read the diff file and the changed files.
+Before reviewing, read `${CLAUDE_PLUGIN_ROOT}/principles/core.md`,
+`${CLAUDE_PLUGIN_ROOT}/principles/code.md` and the project `CLAUDE.md` you
+were given. Then read the diff file and the changed files.
 Make the reads you can name up front in your first turn, as parallel tool
 calls.
 In an audit you get a file list instead of a diff: review those files as
@@ -40,7 +41,7 @@ they stand, and skip the checks that only apply to a diff.
     nothing inside it uses is public API, not dead code. When unsure whether
     it is published, report the export with `?`.
 - **Comments**: a comment that the **Comments** section of
-  `${CLAUDE_PLUGIN_ROOT}/principles.md` does not allow, such as one that
+  `${CLAUDE_PLUGIN_ROOT}/principles/code.md` does not allow, such as one that
   restates the code, a one-time setup note, or a "do not change" warning; a
   comment longer than its *why* needs; a comment whose claim no longer matches
   the code under it — read what it names and check.
@@ -68,7 +69,9 @@ End with `Scoped after tidy: no dead-code sweep.`
 Logic and security (correctness-reviewer), tests (test-reviewer), stack
 conventions (stack reviewers). Leave anything that the tool output you are
 given reports, or that a configured linter would report — the project's
-`CLAUDE.md` lists its lint command.
+`CLAUDE.md` lists its lint command. Leave the wording of the user's code and
+text too: mochi's writing rules (STE, UK spelling, sentence length) apply
+only to the text that mochi writes.
 
 ## Severity
 
