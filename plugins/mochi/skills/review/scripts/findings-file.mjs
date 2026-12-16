@@ -38,7 +38,7 @@
 //   "not-worth-it": that answer needs the user.
 // - A builder's "wrong" on a finding the vote confirmed is a disagreement.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addedLines } from './diff-lines.mjs';
@@ -133,13 +133,14 @@ const stepFiles = (given) => {
   return { folder: resolve(folder), request: readJson(request), result: readJson(result) };
 };
 
-// Keeps the first `cap` nits of the round, by found-by then order; the
-// others are dropped.
-const capNits = (data, n) => {
+// Keeps at most `cap` open nits in the round. Only the new ones (`fresh`)
+// can be dropped, by found-by then order: a nit already handed out stays.
+const capNits = (data, n, fresh) => {
   const cap = PRESETS['nit-cap'];
   const nits = data.findings.filter((finding) => finding.round === n && finding.tag === 'nit' && finding.state === 'open');
-  const ordered = [...nits].sort((a, b) => b['found-by'] - a['found-by'] || data.findings.indexOf(a) - data.findings.indexOf(b));
-  const over = ordered.slice(cap);
+  const kept = nits.filter((finding) => !fresh.includes(finding.id));
+  const ordered = nits.filter((finding) => fresh.includes(finding.id)).sort((a, b) => b['found-by'] - a['found-by'] || data.findings.indexOf(a) - data.findings.indexOf(b));
+  const over = ordered.slice(Math.max(0, cap - kept.length));
   for (const finding of over) {
     finding.state = 'dropped';
     finding.dropped = `over the nit cap of ${cap} for round ${n}`;
@@ -165,19 +166,20 @@ const commands = {
     return { data, output: { areas: data.areas } };
   },
 
-  merge(data, { flags, positional }) {
+  merge(data, { flags, positional }, context) {
     const n = Number(flags.round);
     if (!Number.isInteger(n) || n < 1 || !positional.length) throw new UsageError('merge --round <n> <step folder>...');
     if (n > PRESETS['round-cap']) throw new RuleError(`round ${n} is over the round cap of ${PRESETS['round-cap']}`);
     const round = roundOf(data, n);
     const incoming = [];
-    const skippedResults = [];
+    const notDone = [];
+    const change = context.changeLines(data.base);
     const diffs = new Map();
     positional.forEach((given, source) => {
       const { folder, request, result } = stepFiles(given);
       if (!['finder', 'security-reviewer'].includes(request.role)) throw new RuleError(`${folder}: role ${request.role} is not a finder or the security reviewer`);
       if (result.status !== 'DONE') {
-        skippedResults.push(`${folder}: ${result.status}`);
+        notDone.push(`${folder}: ${result.status}`);
         return;
       }
       const area = typeof request.params?.area === 'string' ? request.params.area : request.params?.area?.name;
@@ -186,7 +188,7 @@ const commands = {
       if (diffPath && !diffs.has(diffPath)) diffs.set(diffPath, existsSync(diffPath) ? addedLines(readFileSync(diffPath, 'utf8')) : null);
       for (const finding of result.outputs?.findings ?? []) {
         if (!finding.path || !finding.class || !finding.claim) throw new RuleError(`${folder}: a finding needs path, class and claim`);
-        incoming.push({ ...finding, area, source, security: request.role === 'security-reviewer', added: diffPath ? diffs.get(diffPath) : null });
+        incoming.push({ ...finding, area, source, security: request.role === 'security-reviewer', added: change ?? (diffPath ? diffs.get(diffPath) : null) });
       }
     });
 
@@ -210,15 +212,18 @@ const commands = {
         first.hint === 'nit' ? 'nit' : first.added && first.line && !(cited && cited.has(first.line)) ? 'pre-existing' : 'important';
       const earlier = data.findings.filter((finding) => same(finding, first));
       const skipped = earlier.find((finding) => finding.state === 'skipped' && RANK[tag] <= RANK[finding.tag]);
-      const posted = earlier.find((finding) => finding.posted);
       const open = earlier.find((finding) => finding.state === 'open' && near(finding, first));
-      const reason = skipped ? `matches skipped ${skipped.id}` : posted ? `repeat of posted ${posted.id}` : open ? `repeat of open ${open.id}` : null;
+      const reason = skipped
+        ? `matches skipped ${skipped.id}`
+        : open
+          ? `repeat of ${open.posted ? 'posted' : 'open'} ${open.id}`
+          : null;
       if (reason) {
         dropped.push({ finding: summary(first), reason });
         round.dropped.push({ finding: summary(first), reason });
         continue;
       }
-      const higher = earlier.find((finding) => finding.state === 'skipped');
+      const skippedLower = earlier.find((finding) => finding.state === 'skipped');
       const fixed = earlier.find((finding) => finding.state === 'fixed');
       const record = {
         id: nextId(data, first.area),
@@ -240,17 +245,17 @@ const commands = {
         answer: null,
         posted: null,
       };
-      if (higher) record.matches = `${higher.id} (skipped at a lower tag)`;
-      if (fixed) record.again = fixed.id;
+      if (skippedLower) record.matches = `${skippedLower.id} (skipped at a lower tag)`;
+      if (fixed) record['fixed-before'] = fixed.id;
       data.findings.push(record);
       added.push(record.id);
     }
-    for (const id of capNits(data, n)) {
+    for (const id of capNits(data, n, added)) {
       added.splice(added.indexOf(id), 1);
       const finding = data.findings.find((entry) => entry.id === id);
       dropped.push({ finding: summary(finding), reason: finding.dropped });
     }
-    return { data, output: { round: n, added, dropped, 'results-not-done': skippedResults } };
+    return { data, output: { round: n, added, dropped, 'results-not-done': notDone } };
   },
 
   candidates(data, { flags }) {
@@ -288,6 +293,7 @@ const commands = {
     const n = Number(flags.round);
     if (!Number.isInteger(n) || !positional.length) throw new UsageError('vote --round <n> <step folder>...');
     const touched = new Set();
+    const ignored = [];
     for (const given of positional) {
       const { folder, request, result } = stepFiles(given);
       if (request.role !== 'verifier') throw new RuleError(`${folder}: role ${request.role} is not the verifier`);
@@ -296,6 +302,10 @@ const commands = {
       if (!finding) throw new RuleError(`${folder}: no finding ${id}`);
       if (!finding.votes) throw new RuleError(`${id} is not a candidate: run candidates --round ${n} first`);
       if (finding.votes.list.some((vote) => vote.step === folder)) continue;
+      if (finding.votes.decided || finding.votes.list.length >= finding.votes.needed) {
+        ignored.push(`${folder}: ${id} already has its ${finding.votes.decided ? 'decision' : 'votes'}`);
+        continue;
+      }
       const clear = result.status === 'DONE' && ['CONFIRMED', 'REFUTED'].includes(result.verdict);
       const verdict = clear ? result.verdict : 'REFUTED';
       const tag = TAGS.includes(result.outputs?.tag) ? result.outputs.tag : finding.tag;
@@ -321,8 +331,8 @@ const commands = {
         refuted.push(finding.id);
       } else pending.push(finding.id);
     }
-    const capped = capNits(data, n);
-    return { data, output: { round: n, confirmed: confirmed.filter((id) => !capped.includes(id)), refuted, pending, 'over-nit-cap': capped } };
+    const capped = capNits(data, n, confirmed.filter((id) => data.findings.find((finding) => finding.id === id).tag === 'nit'));
+    return { data, output: { round: n, confirmed: confirmed.filter((id) => !capped.includes(id)), refuted, pending, 'over-nit-cap': capped, ignored } };
   },
 
   answer(data, { flags, positional }) {
@@ -363,6 +373,7 @@ const commands = {
       if (finding.state === 'fixed') text += ` (fixed${finding.answer?.by === 'user' ? ': user' : ''})`;
       if (finding.state === 'skipped') text += ` (skipped: ${finding.answer.verdict}, ${finding.answer.by} — ${finding.answer.reason})`;
       if (finding.state === 'dropped') text += ` (dropped: ${finding.dropped})`;
+      if (finding['fixed-before']) text += ` (again after ${finding['fixed-before']} was fixed)`;
       if (finding.disagreement) text += ` ⚠ disagreement: the builder says wrong, the vote confirmed ${finding.votes.confirmed}–${finding.votes.refuted}`;
       if (finding.posted) text += ` (posted: ${finding.posted})`;
       return text;
@@ -417,7 +428,45 @@ const commands = {
   },
 };
 
-export const run = (argv, cwd = process.cwd()) => {
+// One command at a time on a file: the verifiers and the finders run in
+// parallel, and a read-change-write that overlaps another loses its votes.
+const locked = (path, fn) => {
+  const lock = `${path}.lock`;
+  const until = Date.now() + 10_000;
+  for (;;) {
+    try {
+      closeSync(openSync(lock, 'wx'));
+      break;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      if (Date.now() > until) throw new RuleError(`${lock} is held by another command; remove it if no command runs`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    rmSync(lock, { force: true });
+  }
+};
+
+// The added lines of the whole change against the base: the working tree
+// against the merge base, plus untracked files. Null when git cannot tell.
+const changeLines = (root) => (base) => {
+  try {
+    const git = (...argv) => execFileSync('git', ['-c', 'core.quotePath=false', ...argv], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 });
+    const lines = addedLines(git('diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=0', git('merge-base', base, 'HEAD').trim()));
+    for (const path of git('ls-files', '--others', '--exclude-standard', '-z').split('\0').filter(Boolean)) {
+      const text = readFileSync(join(root, path), 'utf8').replace(/\n$/, '');
+      lines.set(path, new Map(text.split('\n').map((line, index) => [index + 1, line])));
+    }
+    return lines;
+  } catch {
+    return null;
+  }
+};
+
+const run = (argv, cwd = process.cwd()) => {
   const parsed = parse(argv);
   const handler = commands[parsed.command];
   if (!handler) throw new UsageError(`unknown command ${parsed.command}`);
@@ -439,30 +488,29 @@ export const run = (argv, cwd = process.cwd()) => {
     }
   }
   if (!file && parsed.command !== 'init') throw new RuleError(`no findings file for ${parsed.flags.id}: run init first`);
-  const ignored = (() => {
+  const ignored = () => {
     try {
       execFileSync('git', ['check-ignore', '-q', '.reviews/'], { cwd: root, stdio: 'ignore' });
       return true;
     } catch {
       return false;
     }
-  })();
-  const data = file ? readJson(file) : null;
-  const context = { file: file ?? join(dir, `REV-${today()}-${parsed.flags.id}.json`), ignored };
-  const { data: changed, output, plain } = handler(data, parsed, context);
-  if (changed) {
-    mkdirSync(dir, { recursive: true });
-    save(context.file, changed);
-  }
-  if (moved && output && typeof output === 'object') output.moved = moved;
-  return plain ? output : JSON.stringify(output, null, 2);
+  };
+  const target = file ?? join(dir, `REV-${today()}-${parsed.flags.id}.json`);
+  mkdirSync(dir, { recursive: true });
+  return locked(target, () => {
+    const data = file ? readJson(file) : null;
+    const context = { file: target, ignored: parsed.command === 'init' ? ignored() : undefined, changeLines: changeLines(root) };
+    const { data: changed, output, plain } = handler(data, parsed, context);
+    if (changed) save(target, changed);
+    if (moved && output && typeof output === 'object') output.moved = moved;
+    return plain ? output : JSON.stringify(output, null, 2);
+  });
 };
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    console.log(run(process.argv.slice(2)));
-  } catch (error) {
-    console.error(`findings-file: ${error.message}`);
-    process.exit(error instanceof UsageError ? 2 : 1);
-  }
+try {
+  console.log(run(process.argv.slice(2)));
+} catch (error) {
+  console.error(`findings-file: ${error.message}`);
+  process.exit(error instanceof UsageError ? 2 : 1);
 }

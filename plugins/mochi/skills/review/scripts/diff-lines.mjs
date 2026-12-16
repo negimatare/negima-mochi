@@ -1,7 +1,4 @@
 // The added and removed lines of a unified diff, by file and line number.
-// select-reviewers.mjs matches checklist triggers on the added lines and
-// trust boundaries on both, and findings-file.mjs proposes `pre-existing`
-// for a finding whose cited line is not among the added ones.
 //
 //   addedLines(diffText)   → Map<path, Map<line number, text>>
 //   removedLines(diffText) → Map<path, Map<old line number, text>>

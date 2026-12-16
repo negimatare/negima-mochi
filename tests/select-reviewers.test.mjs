@@ -59,7 +59,7 @@ test('a small change that reaches a route handler gets a Standard review and the
   );
   assert.equal(json.voters['per-important'], 3);
   assert.equal(json.voters.threshold, 2);
-  assert.equal(json.voters.shortcut, 'found by 2 finders → 1 voter');
+  assert.equal(json.voters.shortcut, 'found by 2 finders, or proposed pre-existing → 1 voter');
 });
 
 test('each trust boundary kind is found by its path or an added line', () => {
@@ -88,11 +88,31 @@ test('working state under .reviews/, .plans/ and .mochi/ is never part of the ch
   assert.equal(json.lines, 1);
 });
 
-test('an export of a published npm package is a trust boundary; a private one is not', () => {
-  const published = repo({ 'lib/package.json': '{"name":"shop-lib","exports":"./index.js"}\n' }, { 'lib/index.js': 'export const fee = 2;\n' });
+test('an export of a published npm package is a trust boundary; a private one, or a line that exports nothing, is not', () => {
+  const published = repo({ 'lib/package.json': '{"name":"shop-lib","publishConfig":{"access":"public"}}\n' }, { 'lib/index.js': 'export const fee = 2;\n', 'lib/util.js': 'const rate = 1;\n' });
   assert.deepEqual(withHead(published).json.areas[0].boundary, ['published package exports: lib/index.js']);
   const internal = repo({ 'lib/package.json': '{"name":"shop-lib","private":true,"exports":"./index.js"}\n' }, { 'lib/index.js': 'export const fee = 2;\n' });
   assert.deepEqual(withHead(internal).json.areas[0].boundary, []);
+});
+
+test('removing an export of a published package reaches the trust boundary', () => {
+  const dir = repo({ 'lib/package.json': '{"name":"shop-lib","exports":"./index.js"}\n', 'lib/index.js': 'export const fee = 2;\nconst rate = 1;\n' }, { 'lib/index.js': 'const rate = 1;\n' });
+  assert.deepEqual(withHead(dir).json.areas[0].boundary, ['published package exports: lib/index.js']);
+});
+
+test('a public function of a package that a workflow uploads to PyPI is a trust boundary', () => {
+  const dir = repo(
+    { 'pyproject.toml': '[project]\nname = "shop-lib"\n', '.github/workflows/release.yml': 'steps:\n  - uses: pypa/gh-action-pypi-publish@release/v1\n' },
+    { 'shop_lib/fees.py': 'def fee():\n    return 2\n' },
+  );
+  assert.deepEqual(withHead(dir).json.areas[0].boundary, ['published package exports: shop_lib/fees.py']);
+});
+
+test('with --head, the manifests come from head, not from the working tree', () => {
+  const dir = repo({ 'lib/package.json': '{"name":"shop-lib","private":true}\n' }, { 'lib/package.json': '{"name":"shop-lib","exports":"./index.js"}\n', 'lib/index.js': 'export const fee = 2;\n' });
+  sh(dir, 'git switch -q main');
+  const { json } = select(dir, ['--head', 'feat/x']);
+  assert.deepEqual(json.areas[0].boundary, ['published package exports: lib/index.js']);
 });
 
 test('a manifest that does not parse counts as a trust boundary', () => {
@@ -117,6 +137,18 @@ test('a sensitive path that only the change adds to REVIEW.md does not count', (
   assert.equal(withHead(dir).json.depth, 'quick');
 });
 
+test('80 lines with no trust boundary is no longer small', () => {
+  const { json } = withHead(repo({}, { 'docs/a.md': lines(80) }));
+  assert.equal(json.depth, 'standard');
+  assert.equal(json.reason, '80 lines');
+});
+
+test('surfaces: security sends the security reviewer to an area with no trust boundary', () => {
+  const { json } = withHead(repo({}, { 'docs/a.md': lines(5) }), ['--surfaces', 'security']);
+  assert.equal(json.areas[0].security, 'surfaces: security');
+  assert.deepEqual(json.areas[0].roles.at(-1), { role: 'security-reviewer', model: 'opus', effort: 'high' });
+});
+
 test('risk high gives Deep; --full turns a small change into Standard', () => {
   const dir = repo({}, { 'docs/a.md': lines(5) });
   assert.equal(withHead(dir, ['--risk', 'high']).json.depth, 'deep');
@@ -126,7 +158,7 @@ test('risk high gives Deep; --full turns a small change into Standard', () => {
 });
 
 test("the depth is never below cardinal.json's, also when --depth asks for less", () => {
-  const dir = repo({ 'cardinal.json': '{"format":1,"depth":"standard"}\n' }, { 'docs/a.md': lines(5) });
+  const dir = repo({ 'cardinal.json': '{"format":1,"depth":"standard"}\n' }, { 'docs/a.md': lines(5), 'cardinal.json': '{"format":1,"depth":"quick"}\n' });
   const auto = withHead(dir).json;
   assert.equal(auto.depth, 'standard');
   assert.match(auto.reason, /raised to standard, the lowest depth of cardinal\.json$/);
@@ -144,12 +176,13 @@ test('a cardinal.json that does not parse on the base exits 1', () => {
 
 test('lockfiles, generated files and the Skip globs of REVIEW.md are left out with the reason', () => {
   const dir = repo(
-    { 'REVIEW.md': '## Skip\n- `**/__snapshots__/**`\n', '.gitattributes': 'web/schema.ts linguist-generated\n' },
+    { 'REVIEW.md': '## Skip\n- `**/__snapshots__/**`\n- web/codegen/ — built by the generator\n', '.gitattributes': 'web/schema.ts linguist-generated\n' },
     {
       'package-lock.json': lines(500),
       'web/schema.ts': lines(300),
       'web/__snapshots__/cart.snap': lines(200),
       'web/cart.min.js': lines(100),
+      'web/codegen/client.ts': lines(50),
       'docs/a.md': lines(10),
     },
   );
@@ -158,10 +191,18 @@ test('lockfiles, generated files and the Skip globs of REVIEW.md are left out wi
     'package-lock.json (lockfile)',
     'web/__snapshots__/cart.snap (REVIEW.md skip: **/__snapshots__/**)',
     'web/cart.min.js (generated)',
+    'web/codegen/client.ts (REVIEW.md skip: web/codegen/)',
     'web/schema.ts (generated)',
   ]);
   assert.equal(json.lines, 10);
   assert.equal(json.depth, 'quick');
+});
+
+test('a Skip rule that only the change adds to REVIEW.md skips nothing', () => {
+  const dir = repo({}, { 'docs/a.md': lines(5), 'REVIEW.md': '## Skip\n- `docs/**`\n' });
+  const { json } = withHead(dir);
+  assert.deepEqual(json.skipped, []);
+  assert.ok(json.areas.some(({ files }) => files.includes('docs/a.md')));
 });
 
 test('without --head, uncommitted and untracked files are part of the change', () => {
@@ -240,6 +281,12 @@ test('a stack item matches only where the stack module of its plugin says so', (
   assert.deepEqual(withHead(other).json.areas[0].items, []);
 });
 
+test("a stack item passes its required packages to appliesTo, and a stack trigger alone is enough", () => {
+  const dir = repo({}, { 'shop/api.py': 'total = 1\n' });
+  plugin(dir, [item('api.paging', { stack: 'fastapi', requires: ['fastapi'] }), item('conv.python', { stack: 'python' })], { appliesTo: '!requires.length' });
+  assert.deepEqual(withHead(dir).json.areas[0].items.map(({ id }) => id), ['conv.python']);
+});
+
 test('a stack item from a plugin with no appliesTo export never matches, and says so', () => {
   const dir = repo({}, { 'web/cart.ts': 'const total = 1;\n' });
   plugin(dir, [item('conv.fluent', { always: true, stack: 'shop-ui' })], { appliesTo: null });
@@ -248,7 +295,7 @@ test('a stack item from a plugin with no appliesTo export never matches, and say
   assert.match(result.stderr, /no appliesTo export; conv\.fluent never matches/);
 });
 
-test('a stack item that replaces a generic one wins over it', () => {
+test('an item that replaces another wins over it', () => {
   const dir = repo({}, { 'web/Cart.tsx': '<button />\n' });
   plugin(dir, [item('a11y.name', { paths: ['**/*.tsx'] }), item('a11y.fluent-name', { paths: ['**/*.tsx'] }, { replaces: 'a11y.name' })]);
   assert.deepEqual(withHead(dir).json.areas[0].items.map(({ id }) => id), ['a11y.fluent-name']);
@@ -256,7 +303,7 @@ test('a stack item that replaces a generic one wins over it', () => {
 
 test('security items go to an area only when the security reviewer runs there', () => {
   const dir = repo({}, { 'server/orders.ts': "router.get('/orders', list);\n", 'docs/a.md': 'a\n' });
-  plugin(dir, [item('security.owner-check', { always: true }, { for: ['security'] })]);
+  plugin(dir, [item('security.owner-check', { always: true }, { for: ['security'] }), item('tests.audit-only', { always: true }, { for: ['audit'] })]);
   const { json } = withHead(dir);
   const server = json.areas.find(({ name }) => name === 'TypeScript — server/');
   const docs = json.areas.find(({ name }) => name === 'Docs — docs/');

@@ -1,5 +1,6 @@
 // Decides how deep to review a change, its areas, the checklist items of
-// each area and the review roles, with a reason for each decision. Facts and
+// each area and the review roles. The depth, each skipped file, each trust
+// boundary and each security reviewer come with their reason. Facts and
 // rules come from git and files; the judgement stays with the roles.
 //
 //   node select-reviewers.mjs --base <ref> [--head <sha>]
@@ -15,9 +16,11 @@
 // lowest depth of the repository), by `git show <base>:<path>`.
 //
 // Checklist items come from the mochi plugin's checklist/items.json and from
-// the "checklist" file of each .mochi/registry/<plugin>.json. An item's
-// "stack" is checked by the "stack" module of the plugin that ships it, with
-// its appliesTo(dir, requires) export.
+// the "checklist" file of each .mochi/registry/<plugin>.json. An item with
+// a "stack" trigger matches where the "stack" module of the plugin that
+// ships it says so: appliesTo(dir, requires), with the item's
+// "trigger.requires" packages (none by default). A trigger with only
+// "stack" matches on the stack alone.
 //
 // Prints one JSON object: depth, reason, lines, areas (name, files, lines,
 // boundary, items, security, roles), voters, skipped, rules-from. Exit 1 with
@@ -30,7 +33,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { addedLines, removedLines } from './diff-lines.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-export const PRESETS = join(HERE, 'review-presets.json');
+const PRESETS_FILE = join(HERE, 'review-presets.json');
 const CORE_ITEMS = resolve(HERE, '../../../checklist/items.json');
 const DEPTHS = ['quick', 'standard', 'deep'];
 const SMALL = 80;
@@ -39,7 +42,7 @@ const ITEM_CAP = 12;
 const USAGE =
   'Usage: select-reviewers.mjs --base <ref> [--head <sha>] [--depth auto|quick|standard|deep] [--risk low|medium|high] [--surfaces a,b] [--full] [--repo <path>]';
 
-export const globToRegExp = (glob) =>
+const globToRegExp = (glob) =>
   new RegExp(
     `^${glob
       .replace(/[.+^${}()|[\]\\]/g, '\\$&')
@@ -60,7 +63,7 @@ const pathRule = (rule) => {
 };
 
 // The bullets under each "## " heading of a Markdown file, by heading.
-export const sections = (text) => {
+const sections = (text) => {
   const found = {};
   let heading = null;
   for (const line of text.split('\n')) {
@@ -108,7 +111,7 @@ const areaName = (path) => `${language(path)} — ${path.includes('/') ? `${path
 
 // Trust boundaries: a path pattern, or a pattern on an added or a removed
 // line (removing an auth check reaches the boundary too). Each kind errs
-// toward a boundary; REVIEW.md and --depth override the result.
+// toward a boundary; the Skip globs of REVIEW.md and --depth override it.
 const BOUNDARIES = [
   {
     kind: 'database access',
@@ -166,10 +169,7 @@ const parseArgs = (argv) => {
 
 class RuleError extends Error {}
 
-export const selectReviewers = async (options) => {
-  const cwd = options.repo ? resolve(options.repo) : process.cwd();
-  const git = (...argv) =>
-    execFileSync('git', ['-c', 'core.quotePath=false', ...argv], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 });
+const selectReviewers = async (options) => {
   const attempt = (fn) => {
     try {
       return fn();
@@ -177,18 +177,18 @@ export const selectReviewers = async (options) => {
       return null;
     }
   };
-  const root = git('rev-parse', '--show-toplevel').trim();
+  const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: options.repo ? resolve(options.repo) : process.cwd(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const gitRoot = (...argv) =>
     execFileSync('git', ['-c', 'core.quotePath=false', ...argv], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 });
   if (attempt(() => gitRoot('rev-parse', '--verify', '--quiet', `${options.base}^{commit}`)) === null)
     throw new RuleError(`the base ${options.base} is not a commit`);
-  const presets = JSON.parse(readFileSync(PRESETS, 'utf8'));
+  const presets = JSON.parse(readFileSync(PRESETS_FILE, 'utf8'));
 
   // The rules, from the base.
   const atBase = (path) => attempt(() => gitRoot('show', `${options.base}:${path}`));
   const reviewMd = sections(atBase('REVIEW.md') ?? '');
   const sensitive = bulletsUnder(reviewMd, 'sensitive paths').map((rule) => ({ rule, test: pathRule(rule) }));
-  const skipRules = (reviewMd.skip ?? []).map((bullet) => bullet.match(/`([^`]+)`/)?.[1] ?? bullet).map((rule) => ({ rule, test: pathRule(rule) }));
+  const skipRules = bulletsUnder(reviewMd, 'skip').map((rule) => ({ rule, test: pathRule(rule) }));
   let floor = 'quick';
   const cardinal = atBase('cardinal.json');
   if (cardinal !== null) {
@@ -238,7 +238,8 @@ export const selectReviewers = async (options) => {
   const paths = [...changed.keys()].sort();
   const generated = new Set();
   if (paths.length) {
-    const attrs = attempt(() => gitRoot('check-attr', 'linguist-generated', '--', ...paths)) ?? '';
+    const source = options.head ? [`--source=${options.head}`] : [];
+    const attrs = attempt(() => gitRoot('check-attr', ...source, 'linguist-generated', '--', ...paths)) ?? '';
     for (const line of attrs.split('\n')) {
       const match = line.match(/^(.*): linguist-generated: (set|true)$/);
       if (match) generated.add(match[1]);
@@ -261,7 +262,7 @@ export const selectReviewers = async (options) => {
   // Trust boundaries, per file.
   const manifests = new Map();
   const publishedPython = (() => {
-    const workflows = attempt(() => gitRoot('ls-files', '.github/workflows')) ?? '';
+    const workflows = attempt(() => (options.head ? gitRoot('ls-tree', '-r', '--name-only', options.head, '--', '.github/workflows') : gitRoot('ls-files', '.github/workflows'))) ?? '';
     return workflows.split('\n').filter(Boolean).some((path) => PUBLISH.test(readNew(path) ?? ''));
   })();
   const nearestManifest = (path) => {
@@ -284,7 +285,7 @@ export const selectReviewers = async (options) => {
       if (boundary.paths.some((pattern) => pattern.test(path)) || touched.some((line) => boundary.lines.some((pattern) => pattern.test(line))))
         found.push(`${boundary.kind}: ${path}`);
     }
-    const exportsSomething = lines.some((line) => /^\s*export\b|module\.exports|^(def|class)\s+[A-Za-z]|__all__/.test(line));
+    const exportsSomething = touched.some((line) => /^\s*export\b|module\.exports|^(def|class)\s+[A-Za-z]|__all__/.test(line));
     const manifest = exportsSomething ? nearestManifest(path) : null;
     if (manifest?.name === 'package.json') {
       let pkg = null;
@@ -294,7 +295,7 @@ export const selectReviewers = async (options) => {
         found.push(`published package exports (${manifest.file} does not parse): ${path}`);
       }
       if (pkg && pkg.private !== true && (pkg.exports !== undefined || pkg.publishConfig !== undefined)) found.push(`published package exports: ${path}`);
-    } else if (manifest?.name === 'pyproject.toml' && /^\[project\]/m.test(manifest.text) && publishedPython && /^(def|class)\s+[A-Za-z]|__all__/m.test(lines.join('\n')))
+    } else if (manifest?.name === 'pyproject.toml' && /^\[project\]/m.test(manifest.text) && publishedPython && /^(def|class)\s+[A-Za-z]|__all__/m.test(touched.join('\n')))
       found.push(`published package exports: ${path}`);
     return found;
   };
@@ -379,7 +380,7 @@ export const selectReviewers = async (options) => {
       process.stderr.write(`select-reviewers: ${item.source.plugin}'s stack module has no appliesTo export; ${item.id} never matches\n`);
       return false;
     }
-    return files.some((path) => module.appliesTo(dirname(join(root, path)), []));
+    return files.some((path) => module.appliesTo(dirname(join(root, path)), [].concat(item.trigger.requires ?? [])));
   };
   const matching = async (files) => {
     const lines = files.flatMap((path) => [...(added.get(path)?.values() ?? [])]);
@@ -389,7 +390,8 @@ export const selectReviewers = async (options) => {
       const byPath = (trigger.paths ?? []).some((glob) => files.some((path) => globToRegExp(glob).test(path)));
       const byAdded = (trigger.added ?? []).some((pattern) => lines.some((line) => new RegExp(pattern).test(line)));
       const bySurface = (trigger.surfaces ?? []).some((surface) => options.surfaces.includes(surface));
-      if (!(trigger.always === true || byPath || byAdded || bySurface)) continue;
+      const stackOnly = trigger.stack && !trigger.paths && !trigger.added && !trigger.surfaces && trigger.always === undefined;
+      if (!(stackOnly || trigger.always === true || byPath || byAdded || bySurface)) continue;
       if (trigger.stack && !(await stackHolds(item, files))) continue;
       found.push(item);
     }
@@ -422,7 +424,7 @@ export const selectReviewers = async (options) => {
     return { model, effort };
   };
   areas = expanded.map(({ found, ...area }) => {
-    const security = depth === 'deep' ? 'deep review' : area.boundary.length ? 'trust boundary' : options.surfaces.includes('security') ? 'surfaces: security' : null;
+    const security = preset.security === 'always' ? `${depth} review` : area.boundary.length ? 'trust boundary' : options.surfaces.includes('security') ? 'surfaces: security' : null;
     const roles = preset.finders.map((spec) => ({ role: 'finder', ...modelOf(spec) }));
     if (security) roles.push({ role: 'security-reviewer', ...modelOf(presets['security-reviewer']) });
     const listed = found
@@ -440,25 +442,23 @@ export const selectReviewers = async (options) => {
       'per-important': preset.voters.length,
       threshold: preset.threshold,
       models: preset.voters.map(modelOf),
-      shortcut: preset.voters.length > 1 ? 'found by 2 finders → 1 voter' : null,
+      shortcut: preset.voters.length > 1 ? 'found by 2 finders, or proposed pre-existing → 1 voter' : null,
     },
     skipped,
     'rules-from': options.base,
   };
 };
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  let options;
-  try {
-    options = parseArgs(process.argv.slice(2));
-  } catch (error) {
-    console.error(`select-reviewers: ${error.message}\n${USAGE}`);
-    process.exit(2);
-  }
-  try {
-    console.log(JSON.stringify(await selectReviewers(options), null, 2));
-  } catch (error) {
-    console.error(`select-reviewers: ${error instanceof RuleError ? error.message : String(error.stderr || error.message).trim()}`);
-    process.exit(1);
-  }
+let options;
+try {
+  options = parseArgs(process.argv.slice(2));
+} catch (error) {
+  console.error(`select-reviewers: ${error.message}\n${USAGE}`);
+  process.exit(2);
+}
+try {
+  console.log(JSON.stringify(await selectReviewers(options), null, 2));
+} catch (error) {
+  console.error(`select-reviewers: ${error instanceof RuleError ? error.message : String(error.stderr || error.message).trim()}`);
+  process.exit(1);
 }

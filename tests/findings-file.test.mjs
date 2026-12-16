@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +12,8 @@ const DIFF = [
   'diff --git a/server/orders.ts b/server/orders.ts',
   '--- a/server/orders.ts',
   '+++ b/server/orders.ts',
-  '@@ -40,0 +41,3 @@',
+  '@@ -40,1 +40,4 @@',
+  ' const sql = load();',
   '+const rows = await db.query(sql);',
   '+const total = sum(rows);',
   '+return total;',
@@ -73,7 +74,7 @@ const started = (depth = 'standard') => {
   return dir;
 };
 
-test('init creates the file with today\'s date, and finds it again at any date', () => {
+test('init creates the file, and finds it again at any date', () => {
   const dir = repo();
   const first = ok(dir, 'init', '--id', '42', '--base', 'origin/main');
   assert.equal(first.created, true);
@@ -127,13 +128,34 @@ test('a finding by one finder needs three voters, and two confirmations', () => 
   ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
   const { candidates } = ok(dir, 'candidates', '--id', '42', '--round', '1');
   assert.deepEqual(candidates.map(({ voters, threshold, models }) => [voters, threshold, models.length]), [[3, 2, 3]]);
-  const first = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-1', 'CONFIRMED'));
+  const first = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-1', 'REFUTED'));
   assert.deepEqual(first.pending, ['S-1']);
   assert.deepEqual(ok(dir, 'open', '--id', '42').findings, []);
-  const second = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-1', 'CONFIRMED', 'nit'), verifier(dir, 'S-1', 'CONFIRMED'));
+  const second = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-1', 'CONFIRMED', 'nit'), verifier(dir, 'S-1', 'CONFIRMED', 'nit'));
   assert.deepEqual(second.confirmed, ['S-1']);
-  assert.equal(data(dir).findings[0].tag, 'important');
-  assert.equal(ok(dir, 'open', '--id', '42', '--tag', 'important').findings.length, 1);
+  assert.equal(data(dir).findings[0].tag, 'nit');
+  assert.equal(ok(dir, 'open', '--id', '42', '--tag', 'nit').findings.length, 1);
+});
+
+test('a quick review gives every finding one voter and a threshold of 1', () => {
+  const dir = started('quick');
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
+  const { candidates } = ok(dir, 'candidates', '--id', '42', '--round', '1');
+  assert.deepEqual(candidates.map(({ voters, threshold }) => [voters, threshold]), [[1, 1]]);
+});
+
+test('the same class on the same path more than 3 lines apart is two findings', () => {
+  const dir = started();
+  const merged = ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]), finder(dir, [finding({ line: 50 })]));
+  assert.deepEqual(merged.added, ['S-1', 'S-2']);
+  const later = ok(dir, 'merge', '--id', '42', '--round', '2', finder(dir, [finding({ line: 60 })]));
+  assert.deepEqual(later.added, ['S-3']);
+});
+
+test('IDs take the initial of the area folder', () => {
+  const dir = started();
+  const web = step(dir, 'finder', { area: { name: 'React — web/', files: ['web/Cart.tsx'] } }, { verdict: 'FINDINGS', outputs: { findings: [finding({ path: 'web/Cart.tsx' })] } });
+  assert.deepEqual(ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]), web).added, ['S-1', 'W-1']);
 });
 
 test('two refutations drop a finding, an unclear vote counts as refuted, and it is never deleted', () => {
@@ -146,7 +168,7 @@ test('two refutations drop a finding, an unclear vote counts as refuted, and it 
   const [one] = data(dir).findings;
   assert.equal(one.state, 'dropped');
   assert.equal(one.dropped, 'refuted by the vote, 0–2');
-  assert.match(ok(dir, 'render', '--id', '42'), /REV-\d{8}-42\.md$/);
+  assert.match(readFileSync(ok(dir, 'render', '--id', '42'), 'utf8'), /^- \[~\] S-1 Important  server\/orders\.ts:41 — .* \(dropped: refuted by the vote, 0–2\)$/m);
 });
 
 test('a vote before candidates, or for an unknown finding, exits 1', () => {
@@ -176,12 +198,62 @@ test('a finding that matches a skipped one at the same tag is dropped and named;
   assert.equal(data(dir).findings[1].matches, 'S-1 (skipped at a lower tag)');
 });
 
+test('a finding that matches a skipped one at a lower tag is dropped', () => {
+  const dir = started();
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
+  ok(dir, 'answer', '--id', '42', 'S-1', '--verdict', 'intentional', '--reason', 'the table has ten rows');
+  const lower = ok(dir, 'merge', '--id', '42', '--round', '2', finder(dir, [finding({ hint: 'nit' })]));
+  assert.deepEqual(lower.dropped.map(({ reason }) => reason), ['matches skipped S-1']);
+});
+
 test('a repeat of a posted finding, or of an open one, is dropped and named', () => {
   const dir = started();
   ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding({ hint: 'nit' }), finding({ class: 'tests.cannot-fail', hint: 'nit', line: 42 })]));
   ok(dir, 'posted', '--id', '42', 'S-1', '--comment', 'https://example.com/shop/pull/42#c1');
-  const again = ok(dir, 'merge', '--id', '42', '--round', '2', finder(dir, [finding({ hint: 'nit', line: 99 }), finding({ class: 'tests.cannot-fail', hint: 'nit', line: 43 })]));
+  const again = ok(dir, 'merge', '--id', '42', '--round', '2', finder(dir, [finding({ hint: 'nit', line: 42 }), finding({ class: 'tests.cannot-fail', hint: 'nit', line: 43 })]));
   assert.deepEqual(again.dropped.map(({ reason }) => reason), ['repeat of posted S-1', 'repeat of open S-2']);
+});
+
+test('a posted finding that was fixed and comes back is a new finding that names it', () => {
+  const dir = started();
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding({ hint: 'nit' })]));
+  ok(dir, 'posted', '--id', '42', 'S-1', '--comment', 'https://example.com/shop/pull/42#c1');
+  ok(dir, 'answer', '--id', '42', 'S-1', '--verdict', 'fixed', '--reason', 'index added');
+  const back = ok(dir, 'merge', '--id', '42', '--round', '2', finder(dir, [finding({ hint: 'nit' })]));
+  assert.deepEqual(back.added, ['S-2']);
+  assert.equal(data(dir).findings[1]['fixed-before'], 'S-1');
+});
+
+test('a nit already handed out in a round is never dropped by a later merge of that round', () => {
+  const dir = started();
+  const nit = (n) => finding({ class: `code.nit-${n}`, hint: 'nit' });
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [nit(1), nit(2)]));
+  const later = ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [nit(3), nit(4)]));
+  assert.deepEqual(later.added, ['S-3']);
+  assert.deepEqual(data(dir).findings.map(({ id, state }) => `${id} ${state}`), ['S-1 open', 'S-2 open', 'S-3 open', 'S-4 dropped']);
+});
+
+test('a vote on a finding that already has its decision is ignored and named', () => {
+  const dir = started();
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]), finder(dir, [finding()]));
+  ok(dir, 'candidates', '--id', '42', '--round', '1');
+  ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-1', 'REFUTED'));
+  const late = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-1', 'CONFIRMED'));
+  assert.deepEqual(late.confirmed, []);
+  assert.equal(late.ignored.length, 1);
+  assert.equal(data(dir).findings[0].state, 'dropped');
+});
+
+test('the pre-existing proposal reads the whole change, not the diff of the round', () => {
+  const dir = tempDir('findings-file-change-');
+  sh(dir, 'git init -q -b main && git config user.email shop@example.com && git config user.name Shop && printf ".reviews/\\n.mochi/\\n" > .gitignore');
+  sh(dir, 'mkdir -p server && seq 1 50 > server/orders.ts && git add -A && git commit -q -m base && git switch -q -c feat/x');
+  sh(dir, 'printf "const rows = await db.query(sql);\\n" >> server/orders.ts && git commit -qam change');
+  mkdirSync(join(dir, '.mochi'), { recursive: true });
+  writeFileSync(join(dir, '.mochi/area.diff'), '');
+  ok(dir, 'init', '--id', '42', '--base', 'main');
+  ok(dir, 'merge', '--id', '42', '--round', '2', finder(dir, [finding({ line: 51 }), finding({ class: 'code.old', line: 7 })]));
+  assert.deepEqual(data(dir).findings.map(({ tag }) => tag), ['important', 'pre-existing']);
 });
 
 test('nits over the cap of 3 per round are dropped, the ones found by more finders kept', () => {
@@ -235,7 +307,23 @@ test("a builder's wrong on a finding the vote confirmed is flagged as a disagree
   assert.match(markdown, /⚠ disagreement: the builder says wrong, the vote confirmed 1–0/);
 });
 
-test('render writes the Markdown in the layout of today, with tags', () => {
+test("a builder's wrong on a nit, which has no vote, is no disagreement", () => {
+  const dir = started();
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding({ hint: 'nit' })]));
+  assert.equal(ok(dir, 'answer', '--id', '42', 'S-1', '--verdict', 'wrong', '--reason', 'the index exists').disagreement, false);
+});
+
+test('votes that turn findings into nits past the cap drop the extra ones', () => {
+  const dir = started();
+  const nits = [1, 2, 3].map((n) => finding({ class: `code.nit-${n}`, hint: 'nit' }));
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [...nits, finding({ class: 'code.bug', line: 43 })]), finder(dir, [finding({ class: 'code.bug', line: 43 })]));
+  ok(dir, 'candidates', '--id', '42', '--round', '1');
+  const voted = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-4', 'CONFIRMED', 'nit'));
+  assert.deepEqual(voted['over-nit-cap'], ['S-4']);
+  assert.equal(data(dir).findings[3].state, 'dropped');
+});
+
+test('render writes the Markdown layout, with tags', () => {
   const dir = started();
   ok(dir, 'area', '--id', '42', AREA, '--state', 'current');
   ok(dir, 'area', '--id', '42', 'React — web/', '--state', 'out');
@@ -243,6 +331,8 @@ test('render writes the Markdown in the layout of today, with tags', () => {
   ok(dir, 'candidates', '--id', '42', '--round', '1');
   ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-1', 'CONFIRMED'));
   ok(dir, 'answer', '--id', '42', 'S-2', '--verdict', 'fixed', '--reason', 'renamed');
+  ok(dir, 'merge', '--id', '42', '--round', '2', finder(dir, [finding({ class: 'security.owner-check', line: 42, claim: 'No owner check.', fix: null })], 'security-reviewer'), finder(dir, [finding({ class: 'code.copy', line: 43, hint: 'nit', claim: 'Copied logic.', fix: null })]));
+  ok(dir, 'answer', '--id', '42', 'S-4', '--verdict', 'not-worth-it', '--reason', 'one caller');
   const path = ok(dir, 'render', '--id', '42');
   assert.equal(
     readFileSync(path, 'utf8'),
@@ -254,6 +344,8 @@ test('render writes the Markdown in the layout of today, with tags', () => {
       '## TypeScript — server/',
       `- [ ] S-1 Important  server/orders.ts:41 — ${finding().claim} Fix: ${finding().fix}`,
       '- [x] S-2 Nit  server/orders.ts:42 — A name that says the opposite. (fixed)',
+      '- [ ] S-3 Important (security)  server/orders.ts:42 — No owner check. (awaiting the vote)',
+      '- [~] S-4 Nit  server/orders.ts:43 — Copied logic. (skipped: not-worth-it, builder — one caller)',
       '',
     ].join('\n'),
   );
@@ -282,6 +374,5 @@ test('a result that is not DONE adds nothing and is named', () => {
   const failed = step(dir, 'finder', { area: AREA }, { status: 'FAILED' });
   const merged = ok(dir, 'merge', '--id', '42', '--round', '1', failed);
   assert.deepEqual(merged.added, []);
-  assert.equal(merged['results-not-done'].length, 1);
-  assert.equal(existsSync(join(dir, '.reviews')), true);
+  assert.match(merged['results-not-done'][0], /: FAILED$/);
 });
