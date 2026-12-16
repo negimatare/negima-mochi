@@ -21,6 +21,22 @@ test('the kit passes every check', () => {
   for (const [name, check] of Object.entries(checks)) assert.deepEqual(check(ROOT), [], name);
 });
 
+test('a role whose frontmatter does not match roles.json is named', () => {
+  const dir = copy();
+  edit(dir, 'plugins/mochi/skills/committer/SKILL.md', (text) => text.replace('model: haiku', 'model: sonnet').replace('context: fork\n', ''));
+  assert.deepEqual(checks.roles(dir), [
+    'plugins/mochi/skills/committer/SKILL.md: context is not set; the committer runs forked.',
+    'plugins/mochi/skills/committer/SKILL.md: model is sonnet; roles.json gives haiku for the committer.',
+  ]);
+  edit(dir, 'plugins/mochi/roles.json', (text) => text.replace('"commit-*"', '"commits-*"').replace('"kind": "fixed"', '"kind": "routed"'));
+  assert.deepEqual(checks.roles(dir), [
+    'plugins/mochi/roles.json committer: a routed role has a ladder, not a fallback.',
+    'plugins/mochi/roles.json committer: no eval case of mochi matches commits-*.',
+    'plugins/mochi/skills/committer/SKILL.md: context is not set; the committer runs forked.',
+    'plugins/mochi/skills/committer/SKILL.md: model is sonnet; roles.json gives inherit for the committer.',
+  ]);
+});
+
 test('a plugin path that does not exist is named', () => {
   const dir = copy();
   edit(dir, 'plugins/mochi/agents/test-reviewer.md', (text) => text.replace('principles/code.md', 'principles/tests.md'));

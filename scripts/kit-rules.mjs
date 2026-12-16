@@ -8,6 +8,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { validate } from '../plugins/mochi/scripts/json-schema.mjs';
 
 const PLUGINS = ['mochi', 'mochi-react', 'mochi-python'];
 // An agent's name, for example 05-032-mendicant-bias or 117649-despondent-pyre.
@@ -260,6 +261,57 @@ export const checks = {
         }
       for (const file of list(root, `plugins/${plugin}/presets`).filter((name) => !name.startsWith('.')))
         if (!named.has(file)) problems.push(`plugins/${plugin}/presets/${file}: no skill of ${plugin} names it.`);
+    }
+    return problems.sort();
+  },
+
+  // CLAUDE.md: a role's model and effort live in its plugin's roles.json, and
+  // the frontmatter of its skill or agent matches it. A fixed role runs on its
+  // own model; a routed one inherits the session's, which a coordinator may
+  // change.
+  roles(root) {
+    const problems = [];
+    const schema = JSON.parse(read(root, 'plugins/mochi/contract/roles.schema.json'));
+    for (const plugin of PLUGINS) {
+      const path = `plugins/${plugin}/roles.json`;
+      if (!existsSync(join(root, path))) continue;
+      let manifest;
+      try {
+        manifest = JSON.parse(read(root, path));
+      } catch (error) {
+        problems.push(`${path}: not valid JSON (${error.message}).`);
+        continue;
+      }
+      const invalid = validate(manifest, schema);
+      if (invalid.length) {
+        problems.push(...invalid.map((problem) => `${path} ${problem}`));
+        continue;
+      }
+      const cases = caseDirs(root, plugin);
+      for (const [id, role] of Object.entries(manifest.roles)) {
+        const at = `${path} ${id}`;
+        const { agent, skill, context } = role['runs-as'];
+        if (Boolean(agent) === Boolean(skill)) problems.push(`${at}: runs-as names exactly one of agent and skill.`);
+        if (skill && context !== 'fork') problems.push(`${at}: a skill role runs with context fork, or its model does not apply.`);
+        if (role.kind === 'fixed' && role.ladder) problems.push(`${at}: a fixed role has a fallback, not a ladder.`);
+        if (role.kind === 'routed' && role.fallback) problems.push(`${at}: a routed role has a ladder, not a fallback.`);
+        const file = skill
+          ? `plugins/${plugin}/skills/${skill}/SKILL.md`
+          : agentFiles(root).find((candidate) => candidate.startsWith(`plugins/${plugin}/`) && frontmatterOf(read(root, candidate))?.name === agent);
+        if (!file || !existsSync(join(root, file))) {
+          problems.push(`${at}: no ${skill ? `skill ${skill}` : `agent ${agent}`} in ${plugin}.`);
+          continue;
+        }
+        const fields = frontmatterOf(read(root, file)) ?? {};
+        const model = role.kind === 'fixed' ? role.model : 'inherit';
+        if (fields.model !== model) problems.push(`${file}: model is ${fields.model ?? 'not set'}; roles.json gives ${model} for the ${id}.`);
+        if (role.kind === 'fixed' && fields.effort !== role.effort) problems.push(`${file}: effort is ${fields.effort ?? 'not set'}; roles.json gives ${role.effort} for the ${id}.`);
+        if (skill && fields.context !== 'fork') problems.push(`${file}: context is ${fields.context ?? 'not set'}; the ${id} runs forked.`);
+        for (const pattern of role.evals) {
+          const match = new RegExp(`^${pattern.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
+          if (!cases.some((name) => match.test(name))) problems.push(`${at}: no eval case of ${plugin} matches ${pattern}.`);
+        }
+      }
     }
     return problems.sort();
   },
