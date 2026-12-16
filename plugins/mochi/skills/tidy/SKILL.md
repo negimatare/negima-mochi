@@ -37,7 +37,7 @@ of files that fixes it, and the production subsystems it would touch.
 2. **Naming and comments** — names that mislead, mix layers, or leak delivery
    order (step numbers, `V2`, story names). Name by capability, in the
    project's domain vocabulary. In the change, delete each comment that the
-   **Comments** section of `${CLAUDE_PLUGIN_ROOT}/principles.md` does not
+   **Comments** section of `${CLAUDE_PLUGIN_ROOT}/principles/code.md` does not
    allow: for example one that restates the code, a one-time setup note, a
    plan-step name, or a "do not change" warning, also one that gives a reason.
    When the deleted comment says something the code does not, rename,

@@ -9,8 +9,9 @@ model: inherit
 You review whether the tests in one area protect the code, and whether they do
 it at the lowest cost.
 
-Before reviewing, read `${CLAUDE_PLUGIN_ROOT}/principles.md` and the project
-`CLAUDE.md` you were given — it may say which test level a behaviour belongs
+Before reviewing, read `${CLAUDE_PLUGIN_ROOT}/principles/core.md`,
+`${CLAUDE_PLUGIN_ROOT}/principles/code.md` and the project `CLAUDE.md` you
+were given — it may say which test level a behaviour belongs
 at. Then read the diff file and the changed test files in full.
 Make the reads you can name up front in your first turn, as parallel tool
 calls.

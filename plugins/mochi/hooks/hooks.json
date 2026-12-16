@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cat \"${CLAUDE_PLUGIN_ROOT}\"/principles.md"
+            "command": "cd \"${CLAUDE_PLUGIN_ROOT}\" && cat principles/core.md principles/code.md principles/writing.md workflow.md"
           }
         ]
       },

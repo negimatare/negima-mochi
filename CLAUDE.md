@@ -32,8 +32,6 @@ steps. When the mochi plugin is not loaded, follow
   gets only releases and hotfixes.
 - Examples, eval fixtures and skill text use a made-up domain, for example a
   shop. The repository is public: no names from a real codebase.
-- Keep the correctness, test, data and quick reviewers on `model: inherit`.
-  Pinned to Sonnet, they cost more in each eval case.
 - A pull request body fills `plugins/mochi/skills/pr/assets/pr-body.md`, not
   `.github/pull_request_template.md`.
 - A `CHANGELOG.md` release: a short intro, `### Update` only when users must

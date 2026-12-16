@@ -21,10 +21,16 @@ test('the kit passes every check', () => {
   for (const [name, check] of Object.entries(checks)) assert.deepEqual(check(ROOT), [], name);
 });
 
-test('a pinned model on an inherit reviewer is named', () => {
+test('a plugin path that does not exist is named', () => {
   const dir = copy();
-  edit(dir, 'plugins/mochi/agents/quick-reviewer.md', (text) => text.replace('model: inherit', 'model: sonnet'));
-  assert.deepEqual(checks.modelPins(dir), ['plugins/mochi/agents/quick-reviewer.md: model is sonnet; CLAUDE.md keeps this reviewer on inherit.']);
+  edit(dir, 'plugins/mochi/agents/test-reviewer.md', (text) => text.replace('principles/code.md', 'principles/tests.md'));
+  assert.deepEqual(checks.pluginPaths(dir), ['plugins/mochi/agents/test-reviewer.md: names ${CLAUDE_PLUGIN_ROOT}/principles/tests.md, which does not exist.']);
+});
+
+test('a plugin with no manifest still gets its paths checked', () => {
+  const dir = copy();
+  rmSync(join(dir, 'plugins/mochi/.claude-plugin/plugin.json'));
+  assert.deepEqual(checks.pluginPaths(dir), []);
 });
 
 test('a plugin version that differs from the others is named', () => {
