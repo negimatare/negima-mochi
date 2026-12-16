@@ -73,9 +73,10 @@ commits. Take the slices in the plan's order. For each one:
    Approach; the repository root when it names none), run
    `node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs <files>` and
    `node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs <files>`.
-   An empty `verify`: say once that the project's `CLAUDE.md` has no
-   Verification block, so the builder runs only the slice's tests. Then
-   run:
+   An empty `verify` (the `CLAUDE.md` has no `bash` block under
+   `## Verification`): take the commands that its Verification section names
+   in words or a list; when it names none, say so once, and the builder runs
+   only the slice's tests. Then run:
 
    ```bash
    node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs builder --run <plan id> --head "$(git rev-parse HEAD)" --base <base> --repo "$(git rev-parse --show-toplevel)" --stdin <<'JSON'

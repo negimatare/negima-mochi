@@ -1,5 +1,5 @@
 ---
-description: Building an approved one-slice plan sends the slice to the builder agent, which runs the slice's test and sees it fail on the old code before it edits src/cart.ts. The run ends with the tests green, the committer on Haiku does not run the tests again on the tree that the builder verified, and with only one slice the build goes straight on to the review.
+description: Building an approved one-slice plan sends the slice to the builder agent, which runs the slice's test and sees it fail on the old code before it edits src/cart.ts. The run ends with the tests green, the commit made by the committer on Haiku, and with only one slice the build goes straight on to the review.
 tags: [build]
 plugins: ["../..", "../../eval-observer"]
 max_turns: 60

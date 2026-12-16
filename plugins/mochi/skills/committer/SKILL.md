@@ -73,7 +73,9 @@ Stage each path of `scope` with `git add -- <path>`; never `git add -A`,
 `git add .` or `git commit -a`. A docs-only scope skips the verification.
 Otherwise run
 `node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs <each path of scope>`
-for the commands (its `verify`), then
+for the commands (its `verify`). When it gives none, run the commands that
+the `## Verification` section of the nearest `CLAUDE.md` names in words or
+a list. Then run
 `node ${CLAUDE_PLUGIN_ROOT}/scripts/tree-hash.mjs` as a command of its own:
 the tree that you are about to commit. A command that `verified` lists with
 exit 0 and that same `tree` already passed on this tree: do not run it
