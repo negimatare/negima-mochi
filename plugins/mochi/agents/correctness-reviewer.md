@@ -1,6 +1,6 @@
 ---
 name: 117649-despondent-pyre
-description: "Correctness reviewer: reviews one area of a change for logic errors, error handling, security at trust boundaries, single responsibility, and obvious performance traps. Language-agnostic. Read-only. Spawned by the mochi review and refactor skills."
+description: "Correctness reviewer: reviews one area of a change for logic errors, error handling, security at trust boundaries, single responsibility, and obvious performance traps. Language-agnostic. Read-only. Spawned by the mochi refactor skill; the review skill uses the finder role."
 tools: Read, Grep, Glob, Bash
 color: red
 model: inherit

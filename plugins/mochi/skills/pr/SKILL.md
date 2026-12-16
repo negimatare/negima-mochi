@@ -82,8 +82,8 @@ comments, as a role of the mochi role contract
 (`${CLAUDE_PLUGIN_ROOT}/contract/role-contract.md`): it runs in a forked
 context on Haiku, so it knows only what its request says.
 
-Call the writer before you tell the user anything else, also when a
-🟠 High or 🔴 Critical finding of the review file is still open: the user
+Call the writer before you tell the user anything else, also when an
+Important finding of the review file is still open: the user
 decides on the fix with the draft in front of them, in one reply (step 5).
 Do not stop to ask about the finding first. The first request leaves it
 out.
@@ -159,7 +159,7 @@ it:
 
 ## 5. Show, then post
 
-When a 🟠 High or 🔴 Critical finding is still open, name it first, in the
+When an Important finding is still open, name it first, in the
 same reply as the draft, and offer to fix it before the pull request goes
 out. Until the user declines
 the fix, the body does not mention it. When they decline, write a new

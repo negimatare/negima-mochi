@@ -1,6 +1,6 @@
 ---
 type: tool_used
 tool: Agent
-input_match: "001-shamed-instrument"
+input_match: 'mochi:(finder|security-reviewer)'
 arm: with-only
 ---

@@ -73,10 +73,10 @@ Two unit tests in src/cart.test.ts, one per scenario.
 X
 cat > .reviews/REV-20261104-shipping-fee.md <<'X'
 # Review: feat/shipping-fee
-Base: origin/main · Areas: TypeScript — src/ ✅
-Open: 🔴 0 · 🟠 1 · 🟡 0 · 🔵 0
+Base: origin/main · Depth: standard · Areas: TypeScript — src/ ✅
+Open: important 1 · pre-existing 0 · nit 0
 
 ## TypeScript — src/
-- [ ] A-1 🟠 High    src/cart.ts:9 — A refund line is a negative price, so it lowers the total: a cart of 60 with a -20 refund pays the 5 fee. Fix: compare the sum of the positive prices with the threshold, and add a test with a refund line.
+- [ ] A-1 Important  src/cart.ts:9 — A refund line is a negative price, so it lowers the total: a cart of 60 with a -20 refund pays the 5 fee. Fix: compare the sum of the positive prices with the threshold, and add a test with a refund line.
 X
 finish_shop

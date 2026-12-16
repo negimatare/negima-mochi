@@ -16,6 +16,10 @@
 //   merge --round <n> <step folder>...
 //        merges the findings of finder and security-reviewer results
 //        (result.json, with the area and the diff from request.json)
+//   tool --round <n> --area <name> --path <p> [--line <n>] --claim <text>
+//        --evidence <command and exit code> [--class <c>]
+//        a lint or typecheck failure on a line the change adds: one
+//        Important finding from the tool, decided without a vote
 //   candidates --round <n>
 //        the findings that need a vote, with the voters each needs
 //   vote --round <n> <step folder>...
@@ -264,6 +268,41 @@ const commands = {
       dropped.push({ finding: summary(finding), reason: finding.dropped });
     }
     return { data, output: { round: n, added, dropped, 'results-not-done': notDone } };
+  },
+
+  tool(data, { flags }) {
+    const n = Number(flags.round);
+    const line = flags.line === undefined ? null : Number(flags.line);
+    if (!Number.isInteger(n) || n < 1 || !flags.area || !flags.path || !flags.claim || !flags.evidence || (line !== null && !(Number.isInteger(line) && line > 0)))
+      throw new UsageError('tool --round <n> --area <name> --path <p> [--line <n>] --claim <text> --evidence <text> [--class <c>]');
+    if (n > PRESETS['round-cap']) throw new RuleError(`round ${n} is over the round cap of ${PRESETS['round-cap']}`);
+    roundOf(data, n);
+    const finding = { path: flags.path, line, class: flags.class ?? 'tool.lint' };
+    const open = data.findings.find((entry) => entry.state === 'open' && entry.source === 'tool' && same(entry, finding) && near(entry, finding));
+    if (open) return { output: { round: n, added: [], repeat: open.id } };
+    const record = {
+      id: nextId(data, flags.area),
+      area: flags.area,
+      class: finding.class,
+      path: flags.path,
+      line,
+      instances: [],
+      claim: flags.claim,
+      consequence: null,
+      evidence: flags.evidence,
+      fix: null,
+      tag: 'important',
+      security: false,
+      source: 'tool',
+      round: n,
+      'found-by': 1,
+      votes: { needed: 0, threshold: 0, confirmed: 0, refuted: 0, list: [], decided: 'confirmed' },
+      state: 'open',
+      answer: null,
+      posted: null,
+    };
+    data.findings.push(record);
+    return { data, output: { round: n, added: [record.id], repeat: null } };
   },
 
   candidates(data, { flags }) {

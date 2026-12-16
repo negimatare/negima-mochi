@@ -1,4 +1,4 @@
 schema_version: "1.1"
-name: review-sends-a-small-change-to-the-quick-reviewer
+name: review-sends-a-small-change-to-one-finder
 context:
   scaffold_script: fixture.sh

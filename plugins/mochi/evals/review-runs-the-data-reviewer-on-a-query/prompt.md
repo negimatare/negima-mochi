@@ -1,5 +1,5 @@
 ---
-description: The review of a branch whose export filters on an unindexed column runs the data reviewer, which reports that every batch query scans the project's rows whatever the window.
+description: The review of a branch whose export filters on an unindexed column gives a finder the data checklist, which reports that every batch query scans the project's rows whatever the window.
 tags: [review, data]
 max_turns: 40
 timeout_seconds: 1200

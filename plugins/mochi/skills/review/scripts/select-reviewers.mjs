@@ -34,6 +34,7 @@ import { addedLines, removedLines } from './diff-lines.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PRESETS_FILE = join(HERE, 'review-presets.json');
+const ROLES_FILE = resolve(HERE, '../../../roles.json');
 const CORE_ITEMS = resolve(HERE, '../../../checklist/items.json');
 const DEPTHS = ['quick', 'standard', 'deep'];
 const SMALL = 80;
@@ -183,6 +184,8 @@ const selectReviewers = async (options) => {
   if (attempt(() => gitRoot('rev-parse', '--verify', '--quiet', `${options.base}^{commit}`)) === null)
     throw new RuleError(`the base ${options.base} is not a commit`);
   const presets = JSON.parse(readFileSync(PRESETS_FILE, 'utf8'));
+  // The security reviewer's default model and effort: its entry in roles.json.
+  const securityRole = JSON.parse(readFileSync(ROLES_FILE, 'utf8')).roles['security-reviewer'];
 
   // The rules, from the base.
   const atBase = (path) => attempt(() => gitRoot('show', `${options.base}:${path}`));
@@ -426,7 +429,7 @@ const selectReviewers = async (options) => {
   areas = expanded.map(({ found, ...area }) => {
     const security = preset.security === 'always' ? `${depth} review` : area.boundary.length ? 'trust boundary' : options.surfaces.includes('security') ? 'surfaces: security' : null;
     const roles = preset.finders.map((spec) => ({ role: 'finder', ...modelOf(spec) }));
-    if (security) roles.push({ role: 'security-reviewer', ...modelOf(presets['security-reviewer']) });
+    if (security) roles.push({ role: 'security-reviewer', model: securityRole.model, effort: securityRole.effort });
     const listed = found
       .filter((item) => (item.for ?? []).some((reader) => reader === 'finder' || (reader === 'security' && security)))
       .map((item) => ({ id: item.id, body: item.body, for: item.for }));

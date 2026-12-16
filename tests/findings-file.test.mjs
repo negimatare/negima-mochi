@@ -405,3 +405,26 @@ test('a result that is not DONE adds nothing and is named', () => {
   assert.deepEqual(merged.added, []);
   assert.match(merged['results-not-done'][0], /: FAILED$/);
 });
+
+test('a tool finding is Important, needs no vote, and is not added twice', () => {
+  const dir = started();
+  const args = ['tool', '--id', '42', '--round', '1', '--area', AREA, '--path', 'server/orders.ts', '--line', '41', '--claim', 'eslint: shop/no-latin-abbreviations (1 problem)', '--evidence', 'npm run lint exit 1'];
+  const first = ok(dir, ...args);
+  assert.deepEqual(first.added, ['S-1']);
+  assert.equal(ok(dir, ...args).repeat, 'S-1');
+  const [tool] = data(dir).findings;
+  assert.equal(tool.tag, 'important');
+  assert.equal(tool.source, 'tool');
+  assert.deepEqual(ok(dir, 'candidates', '--id', '42', '--round', '1').candidates, []);
+  assert.deepEqual(ok(dir, 'open', '--id', '42', '--tag', 'important').findings.map((entry) => entry.id), ['S-1']);
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
+  assert.deepEqual(data(dir).findings.map((entry) => entry.id), ['S-1', 'S-2']);
+});
+
+test('a tool finding without its claim or evidence, or with a bad line, exits 2', () => {
+  const dir = started();
+  const base = ['tool', '--id', '42', '--round', '1', '--area', AREA, '--path', 'server/orders.ts'];
+  assert.equal(run(dir, ...base, '--claim', 'x').status, 2);
+  assert.equal(run(dir, ...base, '--claim', 'x', '--evidence', 'y', '--line', '0').status, 2);
+  assert.equal(run(dir, ...base, '--claim', 'x', '--evidence', 'y', '--line', '4a').status, 2);
+});

@@ -1,6 +1,6 @@
 ---
 type: tool_used
 tool: Agent
-min: 0
-max: 4
+input_match: 'api/'
+max: 0
 ---

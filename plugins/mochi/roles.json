@@ -26,6 +26,45 @@
       "inputs": ["template"],
       "verdicts": ["WRITTEN"],
       "evals": ["pr-*"]
+    },
+    "finder": {
+      "title": "Finder",
+      "runs-as": { "agent": "finder" },
+      "kind": "routed",
+      "model": "sonnet",
+      "effort": "high",
+      "ladder": ["sonnet/high", "opus/medium", "opus/high", "opus/xhigh"],
+      "access": "read-only",
+      "writes": ["its step folder"],
+      "inputs": ["area", "standards"],
+      "verdicts": ["FINDINGS", "NO-FINDINGS"],
+      "evals": ["review-*", "finder-*"]
+    },
+    "verifier": {
+      "title": "Verifier",
+      "runs-as": { "agent": "verifier" },
+      "kind": "routed",
+      "model": "sonnet",
+      "effort": "medium",
+      "ladder": ["sonnet/medium", "opus/medium", "opus/high"],
+      "access": "read-only",
+      "writes": ["its step folder"],
+      "inputs": ["finding", "claim"],
+      "verdicts": ["CONFIRMED", "REFUTED"],
+      "evals": ["review-*", "verifier-*"]
+    },
+    "security-reviewer": {
+      "title": "Security reviewer",
+      "runs-as": { "agent": "security-reviewer" },
+      "kind": "routed",
+      "model": "opus",
+      "effort": "high",
+      "ladder": ["opus/high", "opus/xhigh"],
+      "access": "read-only",
+      "writes": ["its step folder"],
+      "inputs": ["area", "standards"],
+      "verdicts": ["FINDINGS", "NO-FINDINGS"],
+      "evals": ["review-flags-*"]
     }
   }
 }

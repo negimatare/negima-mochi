@@ -1,6 +1,6 @@
 ---
 type: tool_used
 tool: Agent
-input_match: "117649-despondent-pyre"
+input_match: 'mochi:finder'
 arm: with-only
 ---

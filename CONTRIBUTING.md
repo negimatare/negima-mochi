@@ -27,21 +27,22 @@ The kit uses the Claude Code plugin layout and the
     conventions of a stack plugin set `user-invocable: false`. This keeps them
     out of the `/` menu.
 - **Reviewers are agents** in `agents/`. An agent uses
-  `${CLAUDE_PLUGIN_ROOT}` paths for the plugin files that it reads. The quick
-  reviewer applies sections of the correctness, test and hygiene reviewers. It
-  finds these sections by their headings: "You own", "Severity", "After tidy",
-  "Others own" and "Output". If you rename one of these headings, also edit
-  `agents/quick-reviewer.md`.
+  `${CLAUDE_PLUGIN_ROOT}` paths for the plugin files that it reads. A review
+  runs the `finder`, `verifier` and `security-reviewer` roles. The domain
+  reviewers' files (tests, hygiene, data, accessibility, the stack
+  reviewers) are checklists that a finder applies: it finds their sections
+  by the headings "You own", "Severity" and "After tidy". If you rename one
+  of these headings, also edit `agents/finder.md`.
 - **The colour of an agent shows its kind of work.** A role has the same colour in all
   plugins, so two reviewers of one step never have the same colour:
 
   | Colour | Role |
   |---|---|
   | Purple | Plan |
-  | Red | Correctness |
+  | Red | Correctness, the finder |
   | Green | Tests |
-  | Yellow | Hygiene |
-  | Orange | Data |
+  | Yellow | Hygiene, the verifier |
+  | Orange | Data, the security reviewer |
   | Cyan | Accessibility |
   | Blue | Stack conventions |
   | Pink | API contract |
@@ -53,8 +54,8 @@ The kit uses the Claude Code plugin layout and the
 
   | File | Read by |
   |---|---|
-  | `core.md` | every session, the bar-raiser and the generic reviewers |
-  | `code.md` | the bar-raiser and the generic reviewers |
+  | `core.md` | every session, the bar-raiser, the review roles and the generic reviewers |
+  | `code.md` | the bar-raiser, the finder, the security reviewer and the generic reviewers |
   | `writing.md` | a step that writes text that mochi owns |
 
   `workflow.md` at the plugin root is for the main session only: how it runs
