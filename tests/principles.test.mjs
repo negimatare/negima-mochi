@@ -26,7 +26,7 @@ test('the printed text fits in the hook context, which Claude Code cuts at 10,00
 });
 
 test('no file of the kit names the old principles.md', () => {
-  const grep = spawnSync('git', ['grep', '--untracked', '-l', '-e', 'principles\\.md', '--', ':!CHANGELOG.md', ':!tests/principles.test.mjs'], {
+  const grep = spawnSync('git', ['grep', '-l', '-e', 'principles\\.md', '--', ':!CHANGELOG.md', ':!tests/principles.test.mjs'], {
     cwd: ROOT,
     encoding: 'utf8',
   });

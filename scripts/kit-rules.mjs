@@ -267,19 +267,19 @@ export const checks = {
   // A plugin file that names `${CLAUDE_PLUGIN_ROOT}/<path>` reads it at run
   // time, so a stale or mistyped path fails only in a session. The root is
   // the nearest folder with a plugin manifest, which also covers the eval
-  // stubs.
+  // stubs, and at most the plugin's own folder.
   pluginPaths(root) {
-    const pluginRoot = (path) => {
+    const pluginRoot = (path, top) => {
       let dir = posix.dirname(path);
-      while (!existsSync(join(root, dir, '.claude-plugin/plugin.json'))) dir = posix.dirname(dir);
+      while (dir !== top && !existsSync(join(root, dir, '.claude-plugin/plugin.json'))) dir = posix.dirname(dir);
       return dir;
     };
-    return PLUGINS.flatMap((plugin) => markdownFiles(root, `plugins/${plugin}`))
-      .filter((path) => !path.includes('/evals/'))
-      .flatMap((path) =>
+    return PLUGINS.flatMap((plugin) => markdownFiles(root, `plugins/${plugin}`).map((path) => [path, `plugins/${plugin}`]))
+      .filter(([path]) => !path.includes('/evals/'))
+      .flatMap(([path, top]) =>
         [...read(root, path).matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([\w./-]+)/g)]
-          .map(([, target]) => target.replace(/[.]+$/, ''))
-          .filter((target) => !existsSync(join(root, pluginRoot(path), target)))
+          .map(([, target]) => target)
+          .filter((target) => !existsSync(join(root, pluginRoot(path, top), target)))
           .map((target) => `${path}: names \${CLAUDE_PLUGIN_ROOT}/${target}, which does not exist.`),
       )
       .sort();

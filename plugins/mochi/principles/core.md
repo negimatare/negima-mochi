@@ -1,7 +1,7 @@
 # Engineering Principles: core
 
-Standing defaults for every task in this project, and for every mochi agent.
-The user should never have to restate them in a prompt.
+Standing defaults for every task in this project, and for each mochi agent
+that reads this file. The user should never have to restate them in a prompt.
 
 ## Goal
 
@@ -28,9 +28,10 @@ flag the neighbour's flaw as a follow-up instead of copying it.
 When you follow one rule over another, say which. When two sources at the
 same level contradict each other, say so and ask. Do not pick one silently.
 
-A change is judged by the rules of its base branch, not by its own. Read the
-project's `CLAUDE.md`, the docs it links and its `REVIEW.md` as the base
-branch has them, for example with `git show <base>:CLAUDE.md`. When the
+A change is judged by the rules of its base branch, not by its own. When you
+are given the base branch, read the project's `CLAUDE.md`, the docs it links
+and its `REVIEW.md` as the base has them, for example with
+`git show <base>:CLAUDE.md`. Never guess the base. When the
 change edits one of these files, its new rule applies after the merge. Say
 so.
 
@@ -43,9 +44,10 @@ installed version is outside its range, say so.
 ## Evidence
 
 Each claim in a plan, a finding or a result that a decision depends on has
-evidence: a command and its exit code, or a `path:line`. A claim without evidence is unverified: say so, and
-do not act on it as a fact. Get a fact from a script or a command when one
-gives it (a diff, a count, a branch name, a lint), not by reading.
+evidence: a command and its exit code, or a `path:line`. A claim without
+evidence is unverified: say so, and do not act on it as a fact. Get a fact
+from a script or a command when one gives it (a diff, a count, a branch name,
+a lint), not by reading.
 
 ## Communication
 

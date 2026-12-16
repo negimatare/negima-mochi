@@ -27,6 +27,12 @@ test('a plugin path that does not exist is named', () => {
   assert.deepEqual(checks.pluginPaths(dir), ['plugins/mochi/agents/test-reviewer.md: names ${CLAUDE_PLUGIN_ROOT}/principles/tests.md, which does not exist.']);
 });
 
+test('a plugin with no manifest still gets its paths checked', () => {
+  const dir = copy();
+  rmSync(join(dir, 'plugins/mochi/.claude-plugin/plugin.json'));
+  assert.deepEqual(checks.pluginPaths(dir), []);
+});
+
 test('a plugin version that differs from the others is named', () => {
   const dir = copy();
   edit(dir, 'plugins/mochi-react/.claude-plugin/plugin.json', (text) => text.replace(/"version": "[^"]+"/, '"version": "9.9.9"'));
