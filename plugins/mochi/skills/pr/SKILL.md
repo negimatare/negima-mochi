@@ -82,10 +82,8 @@ comments, as a role of the mochi role contract
 (`${CLAUDE_PLUGIN_ROOT}/contract/role-contract.md`): it runs in a forked
 context on Haiku, so it knows only what its request says.
 
-Before the first request, when a 🟠 High or 🔴 Critical finding of the
-review file is still open, name it, and offer to fix it before the pull
-request goes out. Until the user declines the fix, the request does not
-name it. When they decline, give it in `known-gaps`.
+An open 🟠 High or 🔴 Critical finding of the review file does not stop
+the draft: the first request leaves it out, and step 5 offers to fix it.
 
 Run:
 
@@ -158,6 +156,11 @@ it:
 
 ## 5. Show, then post
 
+When a 🟠 High or 🔴 Critical finding is still open, name it first, and
+offer to fix it before the pull request goes out. Until the user declines
+the fix, the body does not mention it. When they decline, write a new
+request with it in `known-gaps`, and show the new body before you post.
+
 When the diff changes the UI (templates, components, widgets, HTML, CSS)
 and the user gave no images, offer in the reply to add a before and an
 after screenshot. When the project's `CLAUDE.md` has a `## Runtime check`
@@ -184,7 +187,9 @@ With that offer, and whenever the body has screenshots, tell the user to
 check that the images show no customer data.
 
 Show the title, the body word for word with its image references, and the
-candidate comments in the reply. Ask which candidates to post, and ask the
+candidate comments in the reply: print `title.txt` and `body.md` with `cat`,
+and copy the output into the reply as it is, never a summary or a shortened
+path. Ask which candidates to post, and ask the
 reason for each item of `outputs.drifts` whose `reason` is `null`; with
 the answers, write a new request. Post only after the user agrees. Without
 a working `gh`, give the path of `body.md` and the commands below, and stop

@@ -88,6 +88,12 @@ Write each paragraph and each list item on one line: GitHub shows each
 newline in a body as a line break. Add no other section: no risk, reading
 order, review asks, test plan or links. No manual test checklist.
 
+Never invent a reason, a user need or a number. A reason comes from the
+plan, the commits, `links` or `answers`. When none gives the reason for a
+decision, write the decision without one, and add
+`{ "text": "the reason for <the decision>", "reason": null }` to `drifts`:
+the coordinator asks the user.
+
 Never narrate how the change was produced (agents, review rounds, fix
 counts, earlier commits on the branch). Describe only the end state:
 nothing resolved, struck through, or "updated". Check every factual claim
