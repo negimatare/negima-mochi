@@ -1,0 +1,468 @@
+// Owns the findings file of a review. The JSON is the source of truth, and
+// the Markdown that a person reads is rendered from it, so no model keeps
+// the IDs, the counts or the skip matching by hand.
+//
+//   .reviews/REV-<YYYYMMDD>-<id>.json   written only by this script
+//   .reviews/REV-<YYYYMMDD>-<id>.md     rendered by `render`
+//
+//   node findings-file.mjs <command> --id <pr or slug> [--repo <path>] ...
+//
+//   init --base <ref> [--depth quick|standard|deep] [--title <text>] [--from <old id>]
+//        finds the file by its ID at any date (a resumed review), or creates
+//        it with today's date. --from renames the file of an earlier ID (the
+//        branch slug, before the pull request existed), keeping its date.
+//   area <name> --state pending|current|done|out
+//   merge --round <n> <step folder>...
+//        merges the findings of finder and security-reviewer results
+//        (result.json, with the area and the diff from request.json)
+//   candidates --round <n>
+//        the findings that need a vote, with the voters each needs
+//   vote --round <n> <step folder>...
+//        records verifier results (params.finding names the finding)
+//   answer <finding id> --verdict fixed|wrong|intentional|not-worth-it
+//        --reason <text> [--evidence <text>] [--by builder|user]
+//   open [--tag important|pre-existing|nit] [--area <name>]
+//   render
+//   comments --pr <n> [--ids <id,id>]
+//        the inline comments, one per finding, as JSON; the coordinator
+//        posts them after approval
+//   posted <finding id>... --comment <url>
+//
+// Each command prints JSON (render prints the Markdown path). A command that
+// breaks a rule exits 1 with the reason and changes nothing; wrong arguments
+// exit 2. The rules:
+// - IDs are the area's initial plus a number, and never change.
+// - A finding is never deleted: a refuted one becomes "dropped".
+// - Nits are capped per round (review-presets.json "nit-cap").
+// - The builder cannot close a security finding with "intentional" or
+//   "not-worth-it": that answer needs the user.
+// - A builder's "wrong" on a finding the vote confirmed is a disagreement.
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { addedLines } from './diff-lines.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const PRESETS = JSON.parse(readFileSync(join(HERE, 'review-presets.json'), 'utf8'));
+const TAGS = ['important', 'pre-existing', 'nit'];
+const RANK = { important: 3, 'pre-existing': 2, nit: 1 };
+const VERDICTS = ['fixed', 'wrong', 'intentional', 'not-worth-it'];
+const AREA_STATES = { pending: '', current: ' ▶', done: ' ✅', out: ' ⏸ (out of scope)' };
+const NEAR = 3;
+
+class RuleError extends Error {}
+class UsageError extends Error {}
+
+const today = () => {
+  const now = new Date();
+  return `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+};
+
+const parse = (argv) => {
+  const [command, ...rest] = argv;
+  const flags = {};
+  const positional = [];
+  for (let at = 0; at < rest.length; at++) {
+    if (rest[at].startsWith('--')) {
+      const value = rest[at + 1];
+      if (value === undefined || value.startsWith('--')) throw new UsageError(`${rest[at]} needs a value`);
+      flags[rest[at].slice(2)] = value;
+      at++;
+    } else positional.push(rest[at]);
+  }
+  if (!command) throw new UsageError('give a command');
+  if (!flags.id || !/^[A-Za-z0-9._-]+$/.test(flags.id)) throw new UsageError('--id <pr number or slug> is required (letters, digits, . _ -)');
+  return { command, flags, positional };
+};
+
+const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
+const save = (path, data) => {
+  const temporary = `${path}.${process.pid}.tmp`;
+  writeFileSync(temporary, `${JSON.stringify(data, null, 2)}\n`);
+  renameSync(temporary, path);
+};
+
+const repoRoot = (repo) => execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const findFile = (dir, id) => {
+  if (!existsSync(dir)) return null;
+  const pattern = new RegExp(`^REV-(\\d{8})-${id.replace(/\./g, '\\.')}\\.json$`);
+  const found = readdirSync(dir).filter((name) => pattern.test(name)).sort();
+  return found.length ? join(dir, found[found.length - 1]) : null;
+};
+
+// The lines a finding cites on its own path: its line and its instances.
+const citedLines = (finding) => {
+  const lines = new Set(finding.line ? [finding.line] : []);
+  for (const instance of finding.instances ?? []) {
+    const match = String(instance).match(/^(.*):(\d+)$/);
+    if (match && match[1] === finding.path) lines.add(Number(match[2]));
+  }
+  return [...lines];
+};
+const near = (a, b) => citedLines(a).some((line) => citedLines(b).some((other) => Math.abs(line - other) <= NEAR));
+const same = (a, b) => a.path === b.path && a.class === b.class;
+
+// The initial of the area's folder ("TypeScript — server/" gives S), else of
+// its name.
+const initial = (area) => ((area.split(' — ')[1] ?? '').match(/[A-Za-z]/)?.[0] ?? area.match(/[A-Za-z]/)?.[0] ?? 'X').toUpperCase();
+const nextId = (data, area) => {
+  const letter = initial(area);
+  const numbers = data.findings.map((finding) => finding.id.match(new RegExp(`^${letter}-(\\d+)$`))?.[1]).filter(Boolean).map(Number);
+  return `${letter}-${Math.max(0, ...numbers) + 1}`;
+};
+const roundOf = (data, n) => {
+  let round = data.rounds.find((entry) => entry.n === n);
+  if (!round) {
+    round = { n, dropped: [] };
+    data.rounds.push(round);
+    data.rounds.sort((a, b) => a.n - b.n);
+  }
+  return round;
+};
+const needsVote = (finding) => finding.tag !== 'nit';
+const awaitingVote = (finding) => finding.state === 'open' && needsVote(finding) && finding.votes?.decided !== 'confirmed';
+const summary = (finding) => `${finding.path}:${finding.line ?? '?'} ${finding.class}: ${finding.claim}`;
+
+// A step folder, or the result.json in it: the request is its sibling.
+const stepFiles = (given) => {
+  const folder = given.endsWith('.json') ? dirname(given) : given;
+  const request = join(folder, 'request.json');
+  const result = join(folder, 'result.json');
+  if (!existsSync(request) || !existsSync(result)) throw new RuleError(`${folder}: no request.json and result.json`);
+  return { folder: resolve(folder), request: readJson(request), result: readJson(result) };
+};
+
+// Keeps the first `cap` nits of the round, by found-by then order; the
+// others are dropped.
+const capNits = (data, n) => {
+  const cap = PRESETS['nit-cap'];
+  const nits = data.findings.filter((finding) => finding.round === n && finding.tag === 'nit' && finding.state === 'open');
+  const ordered = [...nits].sort((a, b) => b['found-by'] - a['found-by'] || data.findings.indexOf(a) - data.findings.indexOf(b));
+  const over = ordered.slice(cap);
+  for (const finding of over) {
+    finding.state = 'dropped';
+    finding.dropped = `over the nit cap of ${cap} for round ${n}`;
+  }
+  return over.map((finding) => finding.id);
+};
+
+const commands = {
+  init(data, { flags }, context) {
+    if (data) return { output: { file: context.file, created: false, moved: null, ignored: context.ignored } };
+    if (!flags.base) throw new UsageError('init needs --base <ref>');
+    if (flags.depth && !['quick', 'standard', 'deep'].includes(flags.depth)) throw new UsageError('--depth must be quick, standard or deep');
+    const fresh = { format: 1, id: flags.id, title: flags.title ?? null, base: flags.base, depth: flags.depth ?? 'standard', date: today(), areas: [], rounds: [], findings: [] };
+    return { data: fresh, output: { file: context.file, created: true, moved: null, ignored: context.ignored } };
+  },
+
+  area(data, { flags, positional }) {
+    const [name] = positional;
+    if (!name || !(flags.state in AREA_STATES)) throw new UsageError('area <name> --state pending|current|done|out');
+    const area = data.areas.find((entry) => entry.name === name);
+    if (area) area.state = flags.state;
+    else data.areas.push({ name, state: flags.state });
+    return { data, output: { areas: data.areas } };
+  },
+
+  merge(data, { flags, positional }) {
+    const n = Number(flags.round);
+    if (!Number.isInteger(n) || n < 1 || !positional.length) throw new UsageError('merge --round <n> <step folder>...');
+    if (n > PRESETS['round-cap']) throw new RuleError(`round ${n} is over the round cap of ${PRESETS['round-cap']}`);
+    const round = roundOf(data, n);
+    const incoming = [];
+    const skippedResults = [];
+    const diffs = new Map();
+    positional.forEach((given, source) => {
+      const { folder, request, result } = stepFiles(given);
+      if (!['finder', 'security-reviewer'].includes(request.role)) throw new RuleError(`${folder}: role ${request.role} is not a finder or the security reviewer`);
+      if (result.status !== 'DONE') {
+        skippedResults.push(`${folder}: ${result.status}`);
+        return;
+      }
+      const area = typeof request.params?.area === 'string' ? request.params.area : request.params?.area?.name;
+      if (!area) throw new RuleError(`${folder}: the request names no area`);
+      const diffPath = request.params?.diff ? (isAbsolute(request.params.diff) ? request.params.diff : resolve(request.repo ?? '.', request.params.diff)) : null;
+      if (diffPath && !diffs.has(diffPath)) diffs.set(diffPath, existsSync(diffPath) ? addedLines(readFileSync(diffPath, 'utf8')) : null);
+      for (const finding of result.outputs?.findings ?? []) {
+        if (!finding.path || !finding.class || !finding.claim) throw new RuleError(`${folder}: a finding needs path, class and claim`);
+        incoming.push({ ...finding, area, source, security: request.role === 'security-reviewer', added: diffPath ? diffs.get(diffPath) : null });
+      }
+    });
+
+    // Same path, same class, lines near each other: one finding.
+    const groups = [];
+    for (const finding of incoming) {
+      const group = groups.find((entry) => same(entry.first, finding) && near(entry.first, finding));
+      if (group) {
+        group.sources.add(finding.source);
+        group.first.instances = [...new Set([...(group.first.instances ?? []), ...(finding.instances ?? [])])];
+        if (finding.hint === 'important') group.first.hint = 'important';
+        group.first.security ||= finding.security;
+      } else groups.push({ first: { ...finding }, sources: new Set([finding.source]) });
+    }
+
+    const added = [];
+    const dropped = [];
+    for (const { first, sources } of groups) {
+      const cited = first.added?.get(first.path);
+      const tag =
+        first.hint === 'nit' ? 'nit' : first.added && first.line && !(cited && cited.has(first.line)) ? 'pre-existing' : 'important';
+      const earlier = data.findings.filter((finding) => same(finding, first));
+      const skipped = earlier.find((finding) => finding.state === 'skipped' && RANK[tag] <= RANK[finding.tag]);
+      const posted = earlier.find((finding) => finding.posted);
+      const open = earlier.find((finding) => finding.state === 'open' && near(finding, first));
+      const reason = skipped ? `matches skipped ${skipped.id}` : posted ? `repeat of posted ${posted.id}` : open ? `repeat of open ${open.id}` : null;
+      if (reason) {
+        dropped.push({ finding: summary(first), reason });
+        round.dropped.push({ finding: summary(first), reason });
+        continue;
+      }
+      const higher = earlier.find((finding) => finding.state === 'skipped');
+      const fixed = earlier.find((finding) => finding.state === 'fixed');
+      const record = {
+        id: nextId(data, first.area),
+        area: first.area,
+        class: first.class,
+        path: first.path,
+        line: first.line ?? null,
+        instances: first.instances ?? [],
+        claim: first.claim,
+        consequence: first.consequence ?? null,
+        evidence: first.evidence ?? null,
+        fix: first.fix ?? null,
+        tag,
+        security: first.security,
+        round: n,
+        'found-by': sources.size,
+        votes: null,
+        state: 'open',
+        answer: null,
+        posted: null,
+      };
+      if (higher) record.matches = `${higher.id} (skipped at a lower tag)`;
+      if (fixed) record.again = fixed.id;
+      data.findings.push(record);
+      added.push(record.id);
+    }
+    for (const id of capNits(data, n)) {
+      added.splice(added.indexOf(id), 1);
+      const finding = data.findings.find((entry) => entry.id === id);
+      dropped.push({ finding: summary(finding), reason: finding.dropped });
+    }
+    return { data, output: { round: n, added, dropped, 'results-not-done': skippedResults } };
+  },
+
+  candidates(data, { flags }) {
+    const n = Number(flags.round);
+    if (!Number.isInteger(n)) throw new UsageError('candidates --round <n>');
+    const preset = PRESETS[data.depth];
+    const pending = data.findings.filter((finding) => finding.round === n && awaitingVote(finding) && finding.votes?.decided !== 'refuted');
+    const important = pending.filter((finding) => finding.tag === 'important').length;
+    if (important > PRESETS.flood) return { output: { round: n, flood: true, important, limit: PRESETS.flood, candidates: [] } };
+    for (const finding of pending) {
+      if (finding.votes) continue;
+      // Found by two finders on their own, or proposed pre-existing: one voter.
+      const shortcut = (finding['found-by'] >= 2 || finding.tag === 'pre-existing') && preset.voters.length > 1;
+      finding.votes = { needed: shortcut ? 1 : preset.voters.length, threshold: shortcut ? 1 : preset.threshold, confirmed: 0, refuted: 0, list: [], decided: null };
+    }
+    return {
+      data,
+      output: {
+        round: n,
+        flood: false,
+        important,
+        limit: PRESETS.flood,
+        candidates: pending.map((finding) => ({
+          id: finding.id,
+          voters: finding.votes.needed,
+          threshold: finding.votes.threshold,
+          models: preset.voters.slice(0, finding.votes.needed),
+          finding: { id: finding.id, path: finding.path, line: finding.line, claim: finding.claim, evidence: finding.evidence },
+        })),
+      },
+    };
+  },
+
+  vote(data, { flags, positional }) {
+    const n = Number(flags.round);
+    if (!Number.isInteger(n) || !positional.length) throw new UsageError('vote --round <n> <step folder>...');
+    const touched = new Set();
+    for (const given of positional) {
+      const { folder, request, result } = stepFiles(given);
+      if (request.role !== 'verifier') throw new RuleError(`${folder}: role ${request.role} is not the verifier`);
+      const id = request.params?.finding;
+      const finding = data.findings.find((entry) => entry.id === id);
+      if (!finding) throw new RuleError(`${folder}: no finding ${id}`);
+      if (!finding.votes) throw new RuleError(`${id} is not a candidate: run candidates --round ${n} first`);
+      if (finding.votes.list.some((vote) => vote.step === folder)) continue;
+      const clear = result.status === 'DONE' && ['CONFIRMED', 'REFUTED'].includes(result.verdict);
+      const verdict = clear ? result.verdict : 'REFUTED';
+      const tag = TAGS.includes(result.outputs?.tag) ? result.outputs.tag : finding.tag;
+      finding.votes.list.push({ step: folder, verdict, tag, reason: clear ? (result.outputs?.reason ?? result.summary ?? null) : `unclear (${result.status}), counted as refuted` });
+      finding.votes[verdict === 'CONFIRMED' ? 'confirmed' : 'refuted']++;
+      touched.add(finding);
+    }
+    const confirmed = [];
+    const refuted = [];
+    const pending = [];
+    for (const finding of touched) {
+      const { votes } = finding;
+      if (votes.confirmed >= votes.threshold) {
+        votes.decided = 'confirmed';
+        const support = {};
+        for (const vote of votes.list.filter((entry) => entry.verdict === 'CONFIRMED')) support[vote.tag] = (support[vote.tag] ?? 0) + 1;
+        finding.tag = Object.keys(support).sort((a, b) => support[b] - support[a] || RANK[b] - RANK[a])[0];
+        confirmed.push(finding.id);
+      } else if (votes.refuted > votes.needed - votes.threshold) {
+        votes.decided = 'refuted';
+        finding.state = 'dropped';
+        finding.dropped = `refuted by the vote, ${votes.confirmed}–${votes.refuted}`;
+        refuted.push(finding.id);
+      } else pending.push(finding.id);
+    }
+    const capped = capNits(data, n);
+    return { data, output: { round: n, confirmed: confirmed.filter((id) => !capped.includes(id)), refuted, pending, 'over-nit-cap': capped } };
+  },
+
+  answer(data, { flags, positional }) {
+    const [id] = positional;
+    const finding = data.findings.find((entry) => entry.id === id);
+    if (!finding) throw new RuleError(`no finding ${id}`);
+    if (!VERDICTS.includes(flags.verdict) || !flags.reason) throw new UsageError('answer <id> --verdict fixed|wrong|intentional|not-worth-it --reason <text>');
+    const by = flags.by ?? 'builder';
+    if (!['builder', 'user'].includes(by)) throw new UsageError('--by must be builder or user');
+    if (finding.state === 'dropped') throw new RuleError(`${id} is dropped (${finding.dropped})`);
+    if (finding.security && by === 'builder' && ['intentional', 'not-worth-it'].includes(flags.verdict))
+      throw new RuleError(`${id} is a security finding: only the user can close it as ${flags.verdict} (--by user)`);
+    finding.answer = { verdict: flags.verdict, reason: flags.reason, evidence: flags.evidence ?? null, by };
+    finding.state = flags.verdict === 'fixed' ? 'fixed' : 'skipped';
+    finding.disagreement = by === 'builder' && flags.verdict === 'wrong' && finding.votes?.decided === 'confirmed';
+    return { data, output: { id, state: finding.state, disagreement: finding.disagreement } };
+  },
+
+  open(data, { flags }) {
+    if (flags.tag && !TAGS.includes(flags.tag)) throw new UsageError('--tag must be important, pre-existing or nit');
+    const findings = data.findings.filter(
+      (finding) => finding.state === 'open' && !awaitingVote(finding) && (!flags.tag || finding.tag === flags.tag) && (!flags.area || finding.area === flags.area),
+    );
+    return { output: { findings } };
+  },
+
+  render(data, _parsed, context) {
+    const open = data.findings.filter((finding) => finding.state === 'open' && !awaitingVote(finding));
+    const count = (tag) => open.filter((finding) => finding.tag === tag).length;
+    const areaNames = [...new Set([...data.areas.map((area) => area.name), ...data.findings.map((finding) => finding.area)])];
+    const stateOf = (name) => AREA_STATES[data.areas.find((area) => area.name === name)?.state ?? 'pending'];
+    const label = (finding) => `${finding.tag[0].toUpperCase()}${finding.tag.slice(1)}${finding.security ? ' (security)' : ''}`;
+    const line = (finding) => {
+      const box = finding.state === 'fixed' ? '[x]' : finding.state === 'open' ? '[ ]' : '[~]';
+      const where = `${finding.path}${finding.line ? `:${finding.line}` : ''}`;
+      let text = `- ${box} ${finding.id} ${label(finding)}  ${where} — ${finding.claim}${finding.fix ? ` Fix: ${finding.fix}` : ''}`;
+      if (finding.state === 'open' && awaitingVote(finding)) text += ' (awaiting the vote)';
+      if (finding.state === 'fixed') text += ` (fixed${finding.answer?.by === 'user' ? ': user' : ''})`;
+      if (finding.state === 'skipped') text += ` (skipped: ${finding.answer.verdict}, ${finding.answer.by} — ${finding.answer.reason})`;
+      if (finding.state === 'dropped') text += ` (dropped: ${finding.dropped})`;
+      if (finding.disagreement) text += ` ⚠ disagreement: the builder says wrong, the vote confirmed ${finding.votes.confirmed}–${finding.votes.refuted}`;
+      if (finding.posted) text += ` (posted: ${finding.posted})`;
+      return text;
+    };
+    const parts = [
+      `# Review: ${data.title ?? data.id}`,
+      `Base: ${data.base} · Depth: ${data.depth} · Areas: ${areaNames.map((name) => `${name}${stateOf(name)}`).join(', ') || 'none yet'}`,
+      `Open: important ${count('important')} · pre-existing ${count('pre-existing')} · nit ${count('nit')}`,
+    ];
+    for (const name of areaNames) {
+      const findings = data.findings.filter((finding) => finding.area === name);
+      if (findings.length) parts.push('', `## ${name}`, ...findings.map(line));
+    }
+    const target = context.file.replace(/\.json$/, '.md');
+    writeFileSync(target, `${parts.join('\n')}\n`);
+    return { output: target, plain: true };
+  },
+
+  comments(data, { flags }) {
+    if (!flags.pr) throw new UsageError('comments --pr <n> [--ids <id,id>]');
+    const ids = flags.ids ? flags.ids.split(',').map((id) => id.trim()) : null;
+    const unknown = (ids ?? []).filter((id) => !data.findings.some((finding) => finding.id === id));
+    if (unknown.length) throw new RuleError(`no finding ${unknown.join(', ')}`);
+    const chosen = data.findings.filter((finding) =>
+      ids ? ids.includes(finding.id) && finding.state === 'open' : finding.state === 'open' && !awaitingVote(finding) && !finding.posted,
+    );
+    const comments = chosen.map((finding) => ({
+      id: finding.id,
+      path: finding.path,
+      line: finding.line,
+      body: [
+        `**${finding.tag[0].toUpperCase()}${finding.tag.slice(1)}${finding.security ? ' (security)' : ''}**: ${finding.claim}`,
+        finding.consequence,
+        finding.evidence && `Evidence: ${finding.evidence}`,
+        finding.fix && `Fix: ${finding.fix}`,
+        `<sub>${finding.id}</sub>`,
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    }));
+    return { output: { pr: Number(flags.pr), comments } };
+  },
+
+  posted(data, { flags, positional }) {
+    if (!positional.length || !flags.comment) throw new UsageError('posted <finding id>... --comment <url>');
+    for (const id of positional) {
+      const finding = data.findings.find((entry) => entry.id === id);
+      if (!finding) throw new RuleError(`no finding ${id}`);
+      finding.posted = flags.comment;
+    }
+    return { data, output: { posted: positional } };
+  },
+};
+
+export const run = (argv, cwd = process.cwd()) => {
+  const parsed = parse(argv);
+  const handler = commands[parsed.command];
+  if (!handler) throw new UsageError(`unknown command ${parsed.command}`);
+  const root = repoRoot(parsed.flags.repo ? resolve(parsed.flags.repo) : cwd);
+  const dir = join(root, '.reviews');
+  let file = findFile(dir, parsed.flags.id);
+  let moved = null;
+  if (!file && parsed.command === 'init' && parsed.flags.from) {
+    const earlier = findFile(dir, parsed.flags.from);
+    if (earlier) {
+      file = earlier.replace(new RegExp(`-${parsed.flags.from.replace(/\./g, '\\.')}\\.json$`), `-${parsed.flags.id}.json`);
+      renameSync(earlier, file);
+      const markdown = earlier.replace(/\.json$/, '.md');
+      if (existsSync(markdown)) renameSync(markdown, file.replace(/\.json$/, '.md'));
+      const data = readJson(file);
+      data.id = parsed.flags.id;
+      save(file, data);
+      moved = parsed.flags.from;
+    }
+  }
+  if (!file && parsed.command !== 'init') throw new RuleError(`no findings file for ${parsed.flags.id}: run init first`);
+  const ignored = (() => {
+    try {
+      execFileSync('git', ['check-ignore', '-q', '.reviews/'], { cwd: root, stdio: 'ignore' });
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  const data = file ? readJson(file) : null;
+  const context = { file: file ?? join(dir, `REV-${today()}-${parsed.flags.id}.json`), ignored };
+  const { data: changed, output, plain } = handler(data, parsed, context);
+  if (changed) {
+    mkdirSync(dir, { recursive: true });
+    save(context.file, changed);
+  }
+  if (moved && output && typeof output === 'object') output.moved = moved;
+  return plain ? output : JSON.stringify(output, null, 2);
+};
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    console.log(run(process.argv.slice(2)));
+  } catch (error) {
+    console.error(`findings-file: ${error.message}`);
+    process.exit(error instanceof UsageError ? 2 : 1);
+  }
+}
