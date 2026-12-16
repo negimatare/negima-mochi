@@ -68,7 +68,7 @@ find. Collect links to the request (issue, thread) and confirm them.
 Then read what the branch already decided, when the files exist:
 
 - **The plan**: `.plans/<date>-<slug>.md` with any date, where `<slug>` is the
-  branch name after its `<type>/`, as the `commit` skill names it. Its
+  branch name after its `<type>/`, as the committer names it. Its
   rejected alternatives, the user's choices, and its accepted risks are
   **settled**. Its open questions are **open**.
 - **The review findings**: `/mochi:review`'s file for this branch,
@@ -110,9 +110,9 @@ links. An open decision is a candidate comment (step 4). Step 5 owns an open
 🟠 High or 🔴 Critical finding. Do not give a manual test checklist, in the
 body or in the reply.
 
-**Title**: the commit header that a squash merge will use — the same rules
-as the `commit` skill (Conventional Commits, imperative, lowercase, ticket ID
-suffix).
+**Title**: the commit header that a squash merge will use — the header
+rules of step 5 of `${CLAUDE_PLUGIN_ROOT}/skills/committer/SKILL.md`
+(Conventional Commits, imperative, lowercase, ticket ID suffix).
 
 Never narrate how the change was produced (agents, review rounds, fix
 counts, earlier commits on the branch). Describe only the end state — nothing resolved, struck through, or
@@ -203,7 +203,7 @@ attach the missing image with `gh pr edit <number> --attach`.
 Report the URL, and run `gh pr ready <number>` when the user says it is ready.
 At squash merge, the final commit message is the PR title, and the extended
 description is the body's Why plus any commit footer (`BREAKING CHANGE:`,
-`Refs:`), per the `commit` skill. It never gets the `🍁` line.
+`Refs:`), per the committer's message rules. It never gets the `🍁` line.
 
 When the change or the facts move later, regenerate the whole body and the
 picked comments from the new diff — do not patch one sentence and leave the

@@ -64,6 +64,13 @@ The kit uses the Claude Code plugin layout and the
   that it needs from their `${CLAUDE_PLUGIN_ROOT}` paths. The accessibility
   reviewer and the agents of the stack plugins read none of them. Put a new
   rule in the file of the readers that apply it.
+- **A role** is an agent or a forked skill that does one job for a
+  coordinator, by the role contract in `contract/role-contract.md` of the
+  mochi plugin: a `request.json` in, a `result.json` and a one-line reply
+  out, checked by `scripts/role-result-check.mjs`. The plugin's `roles.json`
+  gives each role's model and effort, and kit-rules checks that the
+  frontmatter matches. The `committer` skill is the first role; the
+  `commit` skill coordinates it.
 - **Hook scripts** are in the `scripts/` folder of the plugin, next to
   `hooks/`.
 - **Lint presets** are in the `presets/` folder of a stack plugin: the

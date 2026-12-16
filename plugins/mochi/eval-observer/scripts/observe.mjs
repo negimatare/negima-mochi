@@ -9,6 +9,9 @@
 //   status <porcelain line>          an uncommitted change
 //   tree <hash>                      the working tree without .plans/ and .reviews/
 //   tested yes|no                    a full passing npm test ran on this tree
+//   role-result <run>/<step> ok|<problem>
+//                                    each step folder in .mochi/runs/, checked
+//                                    by the role contract's role-result-check
 //
 // It also copies each file in .plans/ and .reviews/ to
 // .eval/working-files.txt, after a line `=== <path>`: a grader can then read
@@ -24,6 +27,13 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+
+// The mochi plugin's checker, next to this plugin in the kit. Without it, the
+// role-result lines say so.
+const checkStep = await import('../../scripts/role-result-check.mjs').then(
+  (module) => module.checkStep,
+  () => () => ({ problems: ['role-result-check.mjs not found'] }),
+);
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const SAFE = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', `--attr-source=${EMPTY_TREE}`];
@@ -74,6 +84,13 @@ const observe = (root) => {
   const trees = join(evalDir, 'test-trees.log');
   const passed = existsSync(trees) && readFileSync(trees, 'utf8').split('\n').includes(`pass ${tree}`);
   lines.push(`tested ${passed ? 'yes' : 'no'}`);
+  const runs = join(root, '.mochi/runs');
+  if (existsSync(runs))
+    for (const run of readdirSync(runs).sort())
+      for (const step of existsSync(join(runs, run)) && lstatSync(join(runs, run)).isDirectory() ? readdirSync(join(runs, run)).sort() : []) {
+        const { problems } = checkStep(join(runs, run, step));
+        lines.push(`role-result ${run}/${step} ${problems.length ? problems[0] : 'ok'}`);
+      }
   return lines;
 };
 

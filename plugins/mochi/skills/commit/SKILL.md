@@ -1,8 +1,8 @@
 ---
 name: commit
-description: Commit the current work — pull first, split unrelated changes into separate commits, stage by explicit path, verify, and write semantic messages that explain why. Pushes only when the caller asks, and then to a feature branch, never to the default branch. Use when the user asks to commit, and from the mochi workflows that commit their slices.
+description: Commit the current work — split unrelated changes into separate commits, choose the paths and the reason for each, and hand each one to the committer role, which stages by explicit path, verifies, and writes a checked semantic message. Pushes only when the caller asks, and then to a feature branch, never to the default branch. Use when the user asks to commit, and from the mochi workflows that commit their slices.
 argument-hint: "[optional: what to include, how to split, or \"push\"]"
-allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/message-lint.mjs *)
+allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs *)
 user-invocable: false
 ---
 
@@ -10,127 +10,85 @@ user-invocable: false
 
 The user's notes: `$ARGUMENTS`
 
+This skill coordinates. The `committer` skill does the commit itself, as a
+role of the mochi role contract
+(`${CLAUDE_PLUGIN_ROOT}/contract/role-contract.md`): it runs in a forked
+context on Haiku, so it knows only what its request says.
+
 ## 1. Look
 
 Run `git status`, `git diff`, `git diff --cached`, and `git log --oneline -10`
 (the repo's message style and scopes are a model to follow where they are
 sound). Nothing to commit: say so and stop.
 
-## 2. Pull first
-
-If the branch tracks a remote, `git pull --rebase --autostash` — reviewers may
-have pushed suggestions. On a conflict, stop and show it; do not resolve it by
-picking a side.
-
-## 3. Group
+## 2. Group
 
 One concern per commit: a change that can be accepted or reverted without the
-other is a separate commit. Propose the split when the work mixes concerns.
-A workflow committing one slice gets one commit for it, without a proposal.
+other is a separate group. A workflow that commits one slice gets one group,
+without a proposal. When the work mixes concerns, propose the groups, unless
+the user left the split to you: then take them and say so in one line.
 
-Stage by explicit path — never `git add -A` or `git commit -a`. Leave working
-state out: `.plans/`, `.reviews/`, scratch files, anything the user did not
-ask to include.
+Leave working state out of every group: `.plans/`, `.reviews/`, `.mochi/`,
+scratch files, anything the user did not ask to include.
 
-## 4. Verify
+## 3. Write a request for each group
 
-Run the project's verification commands from its `CLAUDE.md`, unless they
-already passed on exactly these changes in this session. Docs-only commits
-skip this.
+One group at a time, in order: each request names the head that the commit
+before it left. Run:
 
-## 5. Write the message
-
-[Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
-Changelogs may be generated from it, so the format is strict:
-
-```
-<type>(<scope>): <subject> [<TICKET-123>]
-
-<body>
-
-<footer>
+```bash
+node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs committer --run <id> --head "$(git rev-parse HEAD)" --base <base> --stdin <<'JSON'
+{ "params": { ... } }
+JSON
 ```
 
-- **type** (required): `feat`, `fix`, `perf`, `refactor`, `revert`, `test`,
-  `docs`, `style` (formatting only), `build` (build system, dependencies),
-  `ci`, or `chore` (anything else, for example `chore(deps)`). Add `!` after
-  the type or scope for a breaking change.
-- **scope** (optional): one only, kebab-case, as specific as possible — the
-  product, component, feature, or library affected.
-- **subject** (required): imperative present tense ("change", not "changed"),
-  lowercase first letter, no period, at most 72 characters counting type and
-  scope. Suffix the tracker ticket ID in brackets when the work has one (from
-  the branch, the commits, or the user). Suffix `[skip-changelog]` for a
-  change that must not reach the changelog.
-- **body** (optional): the motivation, contrasted with the previous behaviour.
-  Imperative present tense, wrapped at 72, several paragraphs when needed.
-  Not what the diff already shows.
-- **footer** (optional): `BREAKING CHANGE: <what breaks and how to migrate>`,
-  `DEPRECATED: <what>` then a blank line and the update path, and
-  references such as `Refs: #123` or `Closes: #123`. Add any trailer the
-  session's instructions require.
-- Never name a customer, other sensitive information, or an internal code name
-  of a system — describe what it does instead.
-- STE, by `${CLAUDE_PLUGIN_ROOT}/principles/writing.md`. The project's own
-  commit guideline wins wherever its `CLAUDE.md` names one.
+- `<id>`: the plan's file name without `.md` (`20261105-member-discount`),
+  else today's date and the branch name (`20261105-feat-member-discount`).
+  The same `<id>` for each group of this commit.
+- `<base>`: the default branch, from
+  `node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs`.
+- `params`:
+  - `scope`: the group's paths.
+  - `why`: the reason for the change. Take it from the caller (the plan or
+    its slice, the bug report, the finding), else from the user's request
+    and the diff. Say it in your reply. Ask the user only when nothing gives
+    a reason.
+  - `slice`: `{ "n", "title" }` when a workflow commits a slice.
+  - `ticket`: the tracker ID, from the branch, the commits or the user.
+  - `branch`: `{ "slug" }`, the plan's file name without its date, and
+    `"stacked-on": "<branch>"` when the caller says that the work is stacked
+    on that branch.
+  - `trailers`: each trailer that the session's instructions require, for
+    example a `Co-Authored-By` line, as one string each.
+  - `guideline`: the path of the project's commit guideline, when its
+    `CLAUDE.md` names one.
+  - `push`: `true` only when the caller asks to push.
+  - `pull`: `true` when the branch tracks a remote.
 
-Then check it with a script, which applies the format and wording rules the
-same way on each model:
+It prints the step folder. A non-zero exit names what the request lacks: fix
+it and run again.
 
-1. Write the message from Bash to `${TMPDIR:-/tmp}/commit-msg-<n>.txt`, where
-   `<n>` is the number of the commit in this run, with a quoted heredoc
-   (`<<'MSG'`) so that backticks and `$` stay as they are. The Write tool
-   and `mktemp` can be refused there. Never use `.git/COMMIT_EDITMSG`:
-   before the commit, it holds the last message.
-2. Run `node ${CLAUDE_SKILL_DIR}/scripts/message-lint.mjs <file>` as a
-   command of its own, not in a chain with the commit. Add `--guideline`
-   when the project's `CLAUDE.md` names its own commit guideline: then the
-   script checks only for vague and filler words.
-3. Exit 0 means the message passes. Otherwise each line that it prints is a
-   rule that the message breaks: rewrite the message, and run the script
-   again, at most two times. When it still fails, stop: show the last
-   message and the lines. Commit that message, or one that the user gives,
-   only when the user says so.
+## 4. Call the committer
 
-## 6. Branch, when the caller pushes
+Run the `committer` skill with the step folder as its argument. When it
+replies, run
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <step folder>`, and
+then read `result.json`, not the reply. A check that fails counts as
+`FAILED`.
 
-List the branches that nothing pushes to with
-`node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs --protected`: the
-default branch first, then the branch of `origin/HEAD`. Never assume
-`master` or `main`. If the caller asked to push and the current branch is
-one of them, create a feature branch with
-`git switch -c <type>/<slug>` before committing — `<type>` from the commit,
-`<slug>` from the plan file name without its date, else from the subject: a
-`feat` commit for `.plans/20261105-member-discount.md` goes on
-`feat/member-discount`. The type prefix
-is required. Uncommitted changes move with it. When the caller says the work
-is stacked on a branch and that branch is checked out, create the feature
-branch from it the same way, so that the base keeps only its own commits. On
-any other branch, stay.
+## 5. Act on the status
 
-## 7. Commit
+- `DONE`: say the summary in one line, and go to the next group. After the
+  last one, confirm with `git log --oneline -n <commits made>`.
+- `ESCALATE`, `needs-judgment`: the message check failed three times. The
+  scope is still staged, and the last draft is `message.txt` in the step
+  folder. Show the check's lines and the draft. When the user agrees, or
+  gives a new message (write it to that file from Bash, with a quoted
+  heredoc), run `git commit --cleanup=strip -F <step folder>/message.txt`.
+- `ESCALATE`, another kind: show the reason. For `needs-human`, the user
+  decides, for example on a rebase conflict or a failed push check; push
+  only when the user says so. Do not commit the later groups.
+- `NEEDS-INFO`: ask the user its questions, then write a new request.
+- `FAILED`, or a failed check: show the error and stop.
 
-Commit with `git commit --cleanup=strip -F <file>`, the file that passed
-the check: `strip` drops the comment lines that the script skips. If a hook
-fails, fix the cause, restage, and retry — never `--no-verify`.
-Confirm with `git log --oneline -n <commits made>`.
-
-## 8. Push, only when the caller asks
-
-Without a request to push, stop here and say the commits are ready to push.
-
-Otherwise, when the branch has an open pull request
-(`gh pr view <branch> --json state` gives `OPEN`, or the caller says so),
-run the **push checks** first: the verification commands, unless step 4 ran
-them, and the "Before a push to an open PR" list of the project's
-`CLAUDE.md`. A failure stops the push: name the command that failed, and
-push only when the user says so. A "no pull requests found" error means
-the branch has no open PR. When `gh` is missing or not logged in, and the
-caller gives no word, say one time that you cannot tell, and push without
-the list. When
-the `CLAUDE.md` has no such list, say so one time and suggest
-`/mochi:setup-project`.
-
-Then push the feature branch: `git push -u origin <branch>` the first
-time, `git push` after. Never push the default branch and never force: a
-rejected push goes back to the user. With no remote, say so and stop.
+Without a request to push, end by saying that the commits are ready to push.

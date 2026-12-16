@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { lint } from '../plugins/mochi/skills/commit/scripts/message-lint.mjs';
+import { lint } from '../plugins/mochi/skills/committer/scripts/message-lint.mjs';
 
-const SCRIPT = fileURLToPath(new URL('../plugins/mochi/skills/commit/scripts/message-lint.mjs', import.meta.url));
+const SCRIPT = fileURLToPath(new URL('../plugins/mochi/skills/committer/scripts/message-lint.mjs', import.meta.url));
 const run = (message, ...args) => {
   const file = join(mkdtempSync(join(tmpdir(), 'message-lint-')), 'COMMIT_MSG');
   writeFileSync(file, message);

@@ -231,6 +231,8 @@ decision.
 plugins/                one folder for each plugin: mochi, mochi-react, mochi-python
   mochi/principles/     the working principles, one file for each reader: core, code, writing
   mochi/workflow.md     how the main session runs the workflows
+  mochi/contract/       the role contract: its spec and its JSON schemas
+  mochi/roles.json      each role of the plugin, with its model and effort
   */skills/             one workflow or convention in each folder, as a SKILL.md
   */agents/             the reviewers
   */hooks/, */scripts/  hooks.json and its Node scripts: they load conventions, run lint and
