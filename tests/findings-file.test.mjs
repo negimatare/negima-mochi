@@ -256,6 +256,18 @@ test('the pre-existing proposal reads the whole change, not the diff of the roun
   assert.deepEqual(data(dir).findings.map(({ tag }) => tag), ['important', 'pre-existing']);
 });
 
+test('with a head at init, the whole change is <base>...<head>, also when another branch is checked out', () => {
+  const dir = tempDir('findings-file-head-');
+  sh(dir, 'git init -q -b main && git config user.email shop@example.com && git config user.name Shop && printf ".reviews/\\n.mochi/\\n" > .gitignore');
+  sh(dir, 'mkdir -p server && seq 1 50 > server/orders.ts && git add -A && git commit -q -m base && git switch -q -c feat/x');
+  sh(dir, 'printf "const rows = await db.query(sql);\\n" >> server/orders.ts && git commit -qam change && git switch -q main');
+  mkdirSync(join(dir, '.mochi'), { recursive: true });
+  writeFileSync(join(dir, '.mochi/area.diff'), '');
+  ok(dir, 'init', '--id', '42', '--base', 'main', '--head', 'feat/x');
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding({ line: 51 })]));
+  assert.equal(data(dir).findings[0].tag, 'important');
+});
+
 test('nits over the cap of 3 per round are dropped, the ones found by more finders kept', () => {
   const dir = started();
   const nits = [1, 2, 3, 4].map((n) => finding({ class: `code.nit-${n}`, line: 41, hint: 'nit' }));

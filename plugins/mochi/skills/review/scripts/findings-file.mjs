@@ -7,9 +7,10 @@
 //
 //   node findings-file.mjs <command> --id <pr or slug> [--repo <path>] ...
 //
-//   init --base <ref> [--depth quick|standard|deep] [--title <text>] [--from <old id>]
+//   init --base <ref> [--head <sha>] [--depth quick|standard|deep] [--title <text>] [--from <old id>]
 //        finds the file by its ID at any date (a resumed review), or creates
-//        it with today's date. --from renames the file of an earlier ID (the
+//        it with today's date. --head, as given to select-reviewers, when the
+//        change is not the working tree. --from renames the file of an earlier ID (the
 //        branch slug, before the pull request existed), keeping its date.
 //   area <name> --state pending|current|done|out
 //   merge --round <n> <step folder>...
@@ -153,7 +154,7 @@ const commands = {
     if (data) return { output: { file: context.file, created: false, moved: null, ignored: context.ignored } };
     if (!flags.base) throw new UsageError('init needs --base <ref>');
     if (flags.depth && !['quick', 'standard', 'deep'].includes(flags.depth)) throw new UsageError('--depth must be quick, standard or deep');
-    const fresh = { format: 1, id: flags.id, title: flags.title ?? null, base: flags.base, depth: flags.depth ?? 'standard', date: today(), areas: [], rounds: [], findings: [] };
+    const fresh = { format: 1, id: flags.id, title: flags.title ?? null, base: flags.base, head: flags.head ?? null, depth: flags.depth ?? 'standard', date: today(), areas: [], rounds: [], findings: [] };
     return { data: fresh, output: { file: context.file, created: true, moved: null, ignored: context.ignored } };
   },
 
@@ -173,7 +174,7 @@ const commands = {
     const round = roundOf(data, n);
     const incoming = [];
     const notDone = [];
-    const change = context.changeLines(data.base);
+    const change = context.changeLines(data.base, data.head ?? null);
     const diffs = new Map();
     positional.forEach((given, source) => {
       const { folder, request, result } = stepFiles(given);
@@ -450,11 +451,13 @@ const locked = (path, fn) => {
   }
 };
 
-// The added lines of the whole change against the base: the working tree
-// against the merge base, plus untracked files. Null when git cannot tell.
-const changeLines = (root) => (base) => {
+// The added lines of the whole change against the base: <base>...<head>,
+// or without a head the working tree against the merge base, plus untracked
+// files. Null when git cannot tell.
+const changeLines = (root) => (base, head) => {
   try {
     const git = (...argv) => execFileSync('git', ['-c', 'core.quotePath=false', ...argv], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 });
+    if (head) return addedLines(git('diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=0', `${base}...${head}`));
     const lines = addedLines(git('diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=0', git('merge-base', base, 'HEAD').trim()));
     for (const path of git('ls-files', '--others', '--exclude-standard', '-z').split('\0').filter(Boolean)) {
       const text = readFileSync(join(root, path), 'utf8').replace(/\n$/, '');
