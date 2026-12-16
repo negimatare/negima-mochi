@@ -23,3 +23,13 @@ export function packageDependsOn(packageDir, names) {
 export function isReactFluentPackage(packageDir) {
   return packageDependsOn(packageDir, ['react', '@fluentui/react-components']);
 }
+
+// Whether a convention applies to a file in `fromDir`: its package is React
+// + Fluent and depends on each of the convention's `requires`. The inject
+// hook calls it, and so does mochi's pick-standards.mjs, through the path
+// that register.mjs writes: every stack plugin exports it with this
+// signature.
+export function appliesTo(fromDir, requires = []) {
+  const packageDir = nearestPackageDir(fromDir);
+  return isReactFluentPackage(packageDir) && packageDependsOn(packageDir, requires);
+}

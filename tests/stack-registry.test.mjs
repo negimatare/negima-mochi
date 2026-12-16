@@ -1,0 +1,116 @@
+// The registry that each stack plugin writes for mochi's scripts, the stack
+// check that both share, and who gets a convention from the inject hook.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { ENV, sh, tempDir } from './eval-fixture.mjs';
+
+const PLUGINS = fileURLToPath(new URL('../plugins/', import.meta.url));
+const TMP = tempDir('registry-tmp-');
+let ids = 0;
+const id = () => `r${process.pid}-${(ids += 1)}`;
+
+const write = (path, text) => {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+};
+const run = (plugin, script, input, args = []) => {
+  const root = join(PLUGINS, plugin);
+  const result = spawnSync(process.execPath, [join(root, 'scripts', script), ...args], {
+    input: JSON.stringify(input),
+    encoding: 'utf8',
+    env: { ...ENV, TMPDIR: TMP, CLAUDE_PLUGIN_ROOT: root },
+  });
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+};
+
+// A React + Fluent package in web/, one with react-hook-form and zod in
+// forms/, and a package that is not React in api/.
+const repo = () => {
+  const dir = tempDir('registry-repo-');
+  sh(dir, 'git init -q -b main');
+  write(join(dir, 'web/package.json'), JSON.stringify({ dependencies: { react: '19', '@fluentui/react-components': '9' } }));
+  write(join(dir, 'forms/package.json'), JSON.stringify({ dependencies: { react: '19', '@fluentui/react-components': '9', 'react-hook-form': '7', zod: '4' } }));
+  write(join(dir, 'api/package.json'), JSON.stringify({ dependencies: { express: '5' } }));
+  write(join(dir, 'py/pyproject.toml'), '[project]\nname = "shipping"\ndependencies = ["fastapi", "SQLAlchemy"]\n');
+  return dir;
+};
+
+for (const file of ['skill-frontmatter.mjs', 'register.mjs'])
+  test(`both stack plugins keep the same ${file}`, () => {
+    assert.equal(readFileSync(join(PLUGINS, 'mochi-python/scripts', file), 'utf8'), readFileSync(join(PLUGINS, 'mochi-react/scripts', file), 'utf8'));
+  });
+
+test('register: each stack plugin writes its root, stack module and conventions, and the ignore file', () => {
+  const dir = repo();
+  for (const plugin of ['mochi-react', 'mochi-python']) {
+    const result = run(plugin, 'register.mjs', { hook_event_name: 'SessionStart', session_id: id(), cwd: join(dir, 'web') });
+    assert.deepEqual(result, { status: 0, stdout: '', stderr: '' });
+    const entry = JSON.parse(readFileSync(join(dir, `.mochi/registry/${plugin}.json`), 'utf8'));
+    assert.equal(entry.plugin, plugin);
+    assert.equal(entry.root, join(PLUGINS, plugin));
+    assert.equal(entry.stack, join(PLUGINS, plugin, 'scripts/stack.mjs'));
+    for (const convention of entry.conventions) {
+      assert.ok(existsSync(convention.file), convention.file);
+      assert.ok(convention.paths.length, convention.skill);
+    }
+  }
+  const react = JSON.parse(readFileSync(join(dir, '.mochi/registry/mochi-react.json'), 'utf8'));
+  assert.deepEqual(react.conventions.find((c) => c.skill === 'forms').requires, ['react-hook-form', 'zod']);
+  assert.deepEqual(react.conventions.find((c) => c.skill === 'testing').requires, []);
+  assert.equal(readFileSync(join(dir, '.mochi/.gitignore'), 'utf8'), '*\n');
+  assert.equal(sh(dir, 'git status --porcelain --ignored=no -- .mochi'), '', 'git ignores the registry');
+});
+
+test('register: outside a git repository it writes nothing and exits 0', () => {
+  const dir = tempDir('registry-nogit-');
+  assert.deepEqual(run('mochi-react', 'register.mjs', { hook_event_name: 'SessionStart', cwd: dir }), { status: 0, stdout: '', stderr: '' });
+  assert.ok(!existsSync(join(dir, '.mochi')));
+});
+
+test('appliesTo: the stack of the nearest package, and the packages a convention requires', async () => {
+  const dir = repo();
+  const react = await import(join(PLUGINS, 'mochi-react/scripts/stack.mjs'));
+  const python = await import(join(PLUGINS, 'mochi-python/scripts/stack.mjs'));
+  assert.equal(react.appliesTo(join(dir, 'web/src')), true);
+  assert.equal(react.appliesTo(join(dir, 'web/src'), ['react-hook-form', 'zod']), false);
+  assert.equal(react.appliesTo(join(dir, 'forms/src'), ['react-hook-form', 'zod']), true);
+  assert.equal(react.appliesTo(join(dir, 'api/src')), false);
+  assert.equal(python.appliesTo(join(dir, 'py/app'), ['sqlalchemy']), true);
+  assert.equal(python.appliesTo(join(dir, 'py/app'), ['celery']), false);
+  assert.equal(python.appliesTo(join(dir, 'web/src')), false);
+});
+
+const read = (plugin, skill, cwd, file, extra = {}) =>
+  run(plugin, 'inject-matching-skills.mjs', { hook_event_name: 'PostToolUse', session_id: 'one-session', cwd, tool_name: 'Read', tool_input: { file_path: file }, ...extra }, [skill]);
+const injected = (result) => result.stdout !== '' && JSON.parse(result.stdout).hookSpecificOutput.additionalContext.includes('skill applies to');
+
+test('inject: the main session and each subagent that is not a mochi role get a convention once each', () => {
+  const dir = repo();
+  const file = join(dir, 'web/src/a.test.ts');
+  const session = id();
+  const as = (extra) => read('mochi-react', 'testing', dir, file, { session_id: session, ...extra });
+  assert.ok(injected(as({})), 'the main session');
+  assert.ok(!injected(as({})), 'the main session, once');
+  assert.ok(injected(as({ agent_id: 'a1', agent_type: 'general-purpose' })), 'a subagent of the same session');
+  assert.ok(!injected(as({ agent_id: 'a1', agent_type: 'general-purpose' })), 'that subagent, once');
+  assert.ok(injected(as({ agent_id: 'a2', agent_type: 'Explore' })), 'another subagent');
+});
+
+test('inject: an agent of the kit gets no convention, the builder and the reviewers alike', () => {
+  const dir = repo();
+  const file = join(dir, 'web/src/a.test.ts');
+  for (const agent_type of ['mochi:builder', 'mochi:049-abject-testament', 'mochi-react:000-tragic-solitude', 'mochi-python:343-guilty-spark'])
+    assert.deepEqual(read('mochi-react', 'testing', dir, file, { session_id: id(), agent_id: id(), agent_type }), { status: 0, stdout: '', stderr: '' }, agent_type);
+  assert.ok(injected(read('mochi-react', 'testing', dir, file, { session_id: id(), agent_id: id(), agent_type: 'mochiko:helper' })), 'another plugin');
+});
+
+test('inject: a convention with required packages loads only where the package has them', () => {
+  const dir = repo();
+  assert.ok(!injected(read('mochi-react', 'forms', dir, join(dir, 'web/src/a.tsx'), { session_id: id() })));
+  assert.ok(injected(read('mochi-react', 'forms', dir, join(dir, 'forms/src/a.tsx'), { session_id: id() })));
+  assert.ok(injected(read('mochi-python', 'persistence', dir, join(dir, 'py/app/adapters/orders.py'), { session_id: id() })));
+});
