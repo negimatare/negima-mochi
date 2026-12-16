@@ -38,7 +38,7 @@ export const requestProblems = (request, roles) => {
 };
 
 // The problems of a result against its request and role; none when it is valid.
-export const resultProblems = (result, request, roles) => {
+const resultProblems = (result, request, roles) => {
   const problems = validate(result, schema('result')).map((problem) => `result.json ${problem}`);
   if (problems.length) return problems;
   for (const field of ['contract', 'role', 'step', 'head'])

@@ -1,6 +1,6 @@
 // A JSON Schema validator for the keywords that the mochi contract schemas
-// use, so that the scripts need no package. A schema with any other keyword
-// is an error, never a silent pass.
+// use, so that the scripts need no package. validate() throws on a schema
+// with any other keyword, so that a keyword is never skipped in silence.
 const ANNOTATIONS = new Set(['$schema', '$id', 'title', 'description', '$defs']);
 const KEYWORDS = new Set(['type', 'required', 'properties', 'additionalProperties', 'enum', 'const', 'items', 'minItems', 'minLength', 'pattern', '$ref']);
 
@@ -24,6 +24,10 @@ export const unknownKeywords = (schema, path = '#') => {
 
 // Each problem of value against schema, as "<path>: <problem>"; none when it is valid.
 export const validate = (value, schema, root = schema, path = '$') => {
+  if (path === '$') {
+    const unknown = unknownKeywords(root);
+    if (unknown.length) throw new Error(`the schema has keywords that the validator does not know: ${unknown.join(', ')}`);
+  }
   if (schema.$ref) {
     const name = schema.$ref.match(/^#\/\$defs\/([\w-]+)$/)?.[1];
     if (!name || !root.$defs?.[name]) throw new Error(`unsupported $ref ${schema.$ref}`);
@@ -45,9 +49,9 @@ export const validate = (value, schema, root = schema, path = '$') => {
     if (schema.items) value.forEach((item, index) => problems.push(...validate(item, schema.items, root, `${path}[${index}]`)));
   }
   if (typeOf(value) === 'object') {
-    for (const key of schema.required ?? []) if (!(key in value)) problems.push(`${path}: needs "${key}"`);
+    for (const key of schema.required ?? []) if (!Object.hasOwn(value, key)) problems.push(`${path}: needs "${key}"`);
     for (const [key, item] of Object.entries(value)) {
-      const sub = schema.properties?.[key] ?? schema.additionalProperties;
+      const sub = Object.hasOwn(schema.properties ?? {}, key) ? schema.properties[key] : schema.additionalProperties;
       if (sub === false) problems.push(`${path}: has an unknown field "${key}"`);
       else if (typeof sub === 'object') problems.push(...validate(item, sub, root, `${path}.${key}`));
     }

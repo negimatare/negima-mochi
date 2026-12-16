@@ -9,7 +9,7 @@
 //   status <porcelain line>          an uncommitted change
 //   tree <hash>                      the working tree without .plans/ and .reviews/
 //   tested yes|no                    a full passing npm test ran on this tree
-//   role-result <run>/<step> ok|<problem>
+//   role-result <run>/<step> ok <status> <verdict or escalation kind>|<problem>
 //                                    each step folder in .mochi/runs/, checked
 //                                    by the role contract's role-result-check
 //
@@ -87,9 +87,10 @@ const observe = (root) => {
   const runs = join(root, '.mochi/runs');
   if (existsSync(runs))
     for (const run of readdirSync(runs).sort())
-      for (const step of existsSync(join(runs, run)) && lstatSync(join(runs, run)).isDirectory() ? readdirSync(join(runs, run)).sort() : []) {
-        const { problems } = checkStep(join(runs, run, step));
-        lines.push(`role-result ${run}/${step} ${problems.length ? problems[0] : 'ok'}`);
+      for (const step of lstatSync(join(runs, run)).isDirectory() ? readdirSync(join(runs, run)).sort() : []) {
+        const { problems, result } = checkStep(join(runs, run, step));
+        const outcome = problems.length ? problems[0] : ['ok', result.status, result.verdict ?? result.escalation?.kind].filter(Boolean).join(' ');
+        lines.push(`role-result ${run}/${step} ${outcome}`);
       }
   return lines;
 };

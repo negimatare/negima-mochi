@@ -19,7 +19,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_ROLES, requestProblems } from './role-result-check.mjs';
 
-export const nextStep = (runDir, role) => {
+const nextStep = (runDir, role) => {
   const last = existsSync(runDir)
     ? Math.max(0, ...readdirSync(runDir).map((name) => Number(name.match(/^(\d{2})-/)?.[1] ?? 0)))
     : 0;
@@ -72,6 +72,10 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
       extra = JSON.parse(readFileSync(0, 'utf8'));
     } catch (error) {
       console.error(`role-step: standard input is not a JSON object (${error.message}).`);
+      process.exit(2);
+    }
+    if (typeof extra !== 'object' || extra === null || Array.isArray(extra)) {
+      console.error('role-step: standard input is not a JSON object.');
       process.exit(2);
     }
   }

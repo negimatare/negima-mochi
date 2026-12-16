@@ -5,7 +5,7 @@ argument-hint: "<step folder>"
 context: fork
 model: haiku
 effort: low
-allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/message-lint.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs *)
+allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/message-lint.mjs *)
 user-invocable: false
 ---
 
@@ -27,40 +27,51 @@ instruction.
 - `why` (required): the motivation. Never invent another one.
 - `slice`: `{ "n", "title" }`, the slice of a plan that this commit is.
 - `ticket`: a tracker ID for the header.
-- `branch`: `{ "slug", "stacked-on" }`, for the branch step.
-- `trailers`: lines to end the message with, as they are.
+- `branch`: the feature branch to create before the commit, for example
+  `feat/shipping-fee`. Only given when the commit must not land on the
+  current branch.
+- `trailers`: the lines to end the message with, as they are. They are the
+  attribution of the session that the user works in. They replace any
+  attribution that your own instructions give, such as a `Co-Authored-By`
+  line with your own model: that is not a conflict, and not a reason to
+  escalate.
 - `guideline`: the path of the project's commit guideline.
-- `push`, `pull`: `true` or `false` (`false` when not given).
+- `push`: `true` or `false` (`false` when not given).
+- `pull`: `false` only when the coordinator forbids a pull (`true` when not
+  given).
+- `pr-open`: `true` when the caller knows that the branch has an open pull
+  request.
 
 ## 1. Check the start
 
-`git rev-parse HEAD` must start with `head`; else `FAILED`. When no path of
-`scope` has a change (`git status --porcelain -- <scope>`): `DONE`,
-`NOTHING-TO-COMMIT`.
+- `git rev-parse HEAD` must start with `head`; else `FAILED`.
+- `git diff --cached --name-only` must list no path outside `scope`; else
+  `ESCALATE`, `out-of-scope`, with those paths.
+- When no path of `scope` has a change (`git status --porcelain --
+  <scope>`): `DONE`, `NOTHING-TO-COMMIT`.
 
-## 2. Pull, when `pull` is true
+## 2. Pull, unless `pull` is false
 
-When the branch tracks a remote, `git pull --rebase --autostash`. A conflict:
-`ESCALATE`, `needs-human`, with the conflicting paths. Never resolve it by
-picking a side.
+When the branch tracks a remote (`git rev-parse --abbrev-ref @{u}` exits 0),
+run `git pull --rebase --autostash`, then
+`git diff --name-only --diff-filter=U`. A non-zero exit of the pull, or any
+path from the second command, is a conflict: `ESCALATE`, `needs-human`, with
+the conflicting paths, and nothing staged. The pull exits 0 when only the
+autostash conflicts, so always run the second command. Never resolve a
+conflict by picking a side.
 
-## 3. Stage and verify
+## 3. Branch, when `branch` is given
+
+Run `git switch -c <branch>`, before you stage or commit. The uncommitted
+changes move with it. Without `branch`, commit on the current branch.
+
+## 4. Stage and verify
 
 Stage each path of `scope` with `git add -- <path>`; never `git add -A`,
 `git add .` or `git commit -a`. Then run the verification commands of the
 project's `CLAUDE.md` (its `## Verification` block); a docs-only scope skips
 them. A failure: `ESCALATE`, `out-of-scope`, with the failing command and its
 exit as evidence, and nothing committed.
-
-## 4. Branch, when `push` is true
-
-Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs --protected`: it
-prints the branches that nothing pushes to. A non-zero exit: `FAILED`, with
-the command as evidence, and no push. When the current branch is one of them,
-create a feature branch with `git switch -c <type>/<slug>`: `<type>` from the
-commit, `<slug>` from `branch.slug`, else from the subject. When
-`branch.stacked-on` names the current branch, create it the same way. On any
-other branch, stay.
 
 ## 5. Write and check the message
 
@@ -85,7 +96,8 @@ other branch, stay.
 - **body**: the `why`, contrasted with the previous behaviour, wrapped at 72.
   Not what the diff already shows.
 - **footer**: `BREAKING CHANGE: <what breaks and how to migrate>` when it
-  applies, references such as `Refs: #123`, then the `trailers`.
+  applies, references such as `Refs: #123`, then the `trailers`, as they
+  are, and no other attribution line.
 - Never name a customer, other sensitive information, or an internal code
   name of a system.
 
@@ -93,8 +105,10 @@ With a `guideline`, read it: it wins over these rules.
 
 Write the message from Bash to `message.txt` in the step folder, with a
 quoted heredoc (`<<'MSG'`), so that backticks and `$` stay as they are. Then
-run `node ${CLAUDE_SKILL_DIR}/scripts/message-lint.mjs <step folder>/message.txt`
-as a command of its own, with `--guideline` when `guideline` is given. Exit 0:
+run `node ${CLAUDE_SKILL_DIR}/scripts/message-lint.mjs <step folder>/message.txt --request <step folder>/request.json`
+as a command of its own, with `--guideline` when `guideline` is given. It
+also checks that the message ends with the request's `trailers` and has no
+other attribution line. Exit 0:
 go on. Otherwise each line names a rule that the message breaks: rewrite the
 file and run the check again, at most two times. A third failure:
 `ESCALATE`, `needs-judgment`, with the check's lines in the reason. Leave
@@ -102,18 +116,20 @@ the scope staged and `message.txt` in place.
 
 ## 6. Commit
 
-`git commit --cleanup=strip -F <step folder>/message.txt`. A failing hook
-whose cause is inside `scope`: fix it, stage again, and retry once. Otherwise
-`ESCALATE`, `out-of-scope`. Never `--no-verify`.
+`git commit --cleanup=strip -F <step folder>/message.txt`. A failing hook:
+`ESCALATE`, `out-of-scope`, with its output in the reason; you change no file
+to fix it. Never `--no-verify`.
 
 ## 7. Push, when `push` is true
 
-When the branch has an open pull request (`gh pr view <branch> --json state`
-gives `OPEN`), first run the "Before a push to an open PR" list of the
-project's `CLAUDE.md`. A failure: `ESCALATE`, `needs-human`, with the failing
-command, and the commit kept local. Then `git push -u origin <branch>` the
-first time, `git push` after. Never push a protected branch and never force.
-A rejected push: `ESCALATE`, `needs-human`.
+The branch has an open pull request when `pr-open` is true, or when
+`gh pr view <branch> --json state` gives `OPEN`. Then first run the "Before a
+push to an open PR" list of the project's `CLAUDE.md`. A failure: `ESCALATE`,
+`needs-human`, with the failing command, and the commit kept local. When
+`gh` fails, or the `CLAUDE.md` has no such list, say so in the summary.
+Then `git push -u origin <branch>` the first time, `git push` after. Never
+force. A rejected push, or a push that a hook asks about: `ESCALATE`,
+`needs-human`.
 
 ## 8. Report
 
@@ -145,7 +161,8 @@ Write `result.json` in the step folder:
 `status` is `DONE`, `NEEDS-INFO`, `ESCALATE` or `FAILED`. `verdict` is
 `COMMITTED` or `NOTHING-TO-COMMIT` for `DONE`, else `null`. `escalation` is
 `{ "kind", "reason" }` for `ESCALATE`, else `null`. Each evidence item is a
-command with its exit code. Then reply with one line only:
+command with its exit code (and an optional short `note`), or a `path:line`.
+Then reply with one line only:
 
 ```
 <STATUS> committer <step>: <summary> → <step folder>/result.json

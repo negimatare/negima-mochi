@@ -49,8 +49,9 @@ list in `CLAUDE.md`:
 - Before each push of `/mochi:pr`, and before a commit push to a branch
   with an open pull request, Claude runs the verification commands and this
   list. When a command fails, Claude does not push, and it names the
-  command. You can still tell Claude to push. Without `gh`, the commit step
-  cannot see the pull request: it says so, and pushes without the list.
+  command. You can still tell Claude to push. Without `gh`, the committer
+  cannot see the pull request, unless you say that it is open: Claude says
+  so, and pushes without the list.
 
 **Lint presets.** When a stack plugin ships a lint preset, setup proposes it
 first. For ESLint, it copies the preset beside your config and spreads it

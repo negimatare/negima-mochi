@@ -100,6 +100,25 @@ test('git comment lines, the diff below the scissors and the headers that git wr
     assert.deepEqual(lint(header), [], header);
 });
 
+test('with the request, the message ends with its trailers and has no other attribution', () => {
+  const trailers = ['Co-Authored-By: Shop Bot <bot@example.com>'];
+  const base = 'feat(cart): add the total\n\nThe total left out the fee.\n\n';
+  assert.deepEqual(lint(`${base}${trailers[0]}`, { trailers }), []);
+  assert.deepEqual(lint(`${base}Co-Authored-By: Other Bot <other@example.com>`, { trailers }), [
+    'trailer: add "Co-Authored-By: Shop Bot <bot@example.com>", as the request gives it.',
+    'trailer: remove "Co-Authored-By: Other Bot <other@example.com>"; the request gives the only attribution.',
+  ]);
+  assert.deepEqual(lint(`${base}🤖 Generated with [a tool](https://example.com)\n\n${trailers[0]}`, { trailers }), [
+    'trailer: remove "🤖 Generated with [a tool](https://example.com)"; the request gives the only attribution.',
+  ]);
+  assert.deepEqual(lint(`feat(api): add the client generated with the schema tool`, { trailers: [] }), []);
+  const dir = mkdtempSync(join(tmpdir(), 'message-lint-request-'));
+  writeFileSync(join(dir, 'request.json'), JSON.stringify({ params: { trailers } }));
+  assert.equal(run(`${base}${trailers[0]}`, '--request', join(dir, 'request.json')).status, 0);
+  assert.equal(run(base, '--request', join(dir, 'request.json')).status, 1);
+  assert.equal(run(base, '--request').status, 2);
+});
+
 test('the script also runs from a path below a symbolic link', () => {
   const dir = mkdtempSync(join(tmpdir(), 'message-lint-link-'));
   symlinkSync(dirname(SCRIPT), join(dir, 'scripts'));

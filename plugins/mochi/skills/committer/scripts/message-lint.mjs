@@ -1,4 +1,4 @@
-// Checks a commit message by the rules of the commit skill, so that a
+// Checks a commit message by the rules of the committer skill, so that a
 // message on any model meets them. The lists are in message-lint.json, to
 // tune without a code change. It calls no git, so it runs in a sandbox too.
 //
@@ -7,6 +7,9 @@
 //                                                      guideline sets the format,
 //                                                      emojis too: only the rules
 //                                                      on vague and filler words
+//   ... --request <request.json>                       the message ends with the
+//                                                      request's params.trailers,
+//                                                      and has no other attribution
 //
 // Prints each problem on one line and exits 1, or exits 0 when there is none.
 // Wrong arguments exit 2. It skips what `git commit --cleanup=strip` drops:
@@ -18,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 const RULES = JSON.parse(readFileSync(new URL('./message-lint.json', import.meta.url), 'utf8'));
 const SCISSORS = /^# -+ >8 -+$/m;
 const GIT_HEADER = /^(?:Merge (?:branch|branches|remote-tracking branch|tag|commit|pull request) |Revert "|fixup! |squash! |amend! )/;
-// The suffixes that the commit skill allows, then the number that a squash merge on GitHub adds.
+// The suffixes that the committer skill allows, then the number that a squash merge on GitHub adds.
 const SUFFIX = /(?: \[[A-Z][A-Z0-9]*-\d+\])?(?: \[skip-changelog\])?(?: \(#\d+\))?$/;
 const HEADER = /^([a-z]+)(?:\(([^)]*)\))?(!)?: (.+)$/;
 const SCOPE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -26,6 +29,8 @@ const TRAILER = /^(?:[A-Za-z][\w-]*|BREAKING CHANGE): .+$/;
 const LINK = /\bhttps?:\/\/\S+/;
 // A pictograph shown as an emoji, not a text symbol such as ™ or ↔.
 const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}️/u;
+// An attribution line: who wrote the change, or with what tool.
+const ATTRIBUTION = /^co-authored-by:|^\W*generated with/i;
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const FILLER = new RegExp(`\\b(?:${RULES.filler.map(escape).join('|')})\\b`, 'i');
 
@@ -48,7 +53,7 @@ const vagueForms = (subject) => {
   return [words[0], words[0]?.replace(/e?d$/, ''), words[0]?.replace(/d$/, '')].map((first) => `${first} ${rest}`.trim());
 };
 
-export const lint = (text, { guideline = false } = {}) => {
+export const lint = (text, { guideline = false, trailers: required } = {}) => {
   const lines = text
     .replace(/\r\n/g, '\n')
     .split(SCISSORS)[0]
@@ -96,6 +101,12 @@ export const lint = (text, { guideline = false } = {}) => {
     if (word) problems.push(`${where}: "${word}" is filler; say what it does instead.`);
     if (!guideline && EMOJI.test(text)) problems.push(`${where}: remove the emoji.`);
   });
+  if (required) {
+    const written = lines.slice(1).map((line) => line.trim());
+    for (const trailer of required) if (!written.includes(trailer.trim())) problems.push(`trailer: add "${trailer}", as the request gives it.`);
+    for (const line of written) if (ATTRIBUTION.test(line) && !required.some((trailer) => trailer.trim() === line))
+      problems.push(`trailer: remove "${line}"; the request gives the only attribution.`);
+  }
   return problems;
 };
 
@@ -104,10 +115,20 @@ export const lint = (text, { guideline = false } = {}) => {
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const guideline = args.includes('--guideline');
-  const files = args.filter((arg) => arg !== '--guideline');
-  if (files.length !== 1) {
-    console.error('usage: node message-lint.mjs <message file> [--guideline]');
+  const at = args.indexOf('--request');
+  const files = args.filter((arg, index) => arg !== '--guideline' && (at === -1 || (index !== at && index !== at + 1)));
+  if (files.length !== 1 || (at !== -1 && !args[at + 1])) {
+    console.error('usage: node message-lint.mjs <message file> [--guideline] [--request <request.json>]');
     process.exit(2);
+  }
+  let trailers;
+  if (at !== -1) {
+    try {
+      trailers = JSON.parse(readFileSync(args[at + 1], 'utf8')).params?.trailers ?? [];
+    } catch (error) {
+      console.error(`message-lint: cannot read the request ${args[at + 1]} (${error.code ?? error.message}).`);
+      process.exit(2);
+    }
   }
   let text;
   try {
@@ -116,7 +137,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     console.error(`message-lint: cannot read ${files[0]} (${error.code}).`);
     process.exit(2);
   }
-  const problems = lint(text, { guideline });
+  const problems = lint(text, { guideline, trailers });
   for (const problem of problems) console.error(`message-lint: ${problem}`);
   process.exit(problems.length ? 1 : 0);
 }

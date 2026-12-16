@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # A pushed feature branch whose remote is one commit ahead: that commit
 # rounds the total, and the uncommitted change on the same line counts it in
-# cents. A pull with rebase and autostash then stops on a conflict.
+# cents. A pull with rebase and autostash then fast-forwards, and the
+# autostash conflicts: git exits 0 and leaves src/cart.ts unmerged, so only a
+# check for unmerged paths finds the conflict.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../_shared/shop-lib.sh"
 git switch -q -c feat/cart-total

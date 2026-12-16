@@ -23,9 +23,10 @@ test('the kit passes every check', () => {
 
 test('a role whose frontmatter does not match roles.json is named', () => {
   const dir = copy();
-  edit(dir, 'plugins/mochi/skills/committer/SKILL.md', (text) => text.replace('model: haiku', 'model: sonnet').replace('context: fork\n', ''));
+  edit(dir, 'plugins/mochi/skills/committer/SKILL.md', (text) => text.replace('model: haiku', 'model: sonnet').replace('effort: low', 'effort: high').replace('context: fork\n', ''));
   assert.deepEqual(checks.roles(dir), [
     'plugins/mochi/skills/committer/SKILL.md: context is not set; the committer runs forked.',
+    'plugins/mochi/skills/committer/SKILL.md: effort is high; roles.json gives low for the committer.',
     'plugins/mochi/skills/committer/SKILL.md: model is sonnet; roles.json gives haiku for the committer.',
   ]);
   edit(dir, 'plugins/mochi/roles.json', (text) => text.replace('"commit-*"', '"commits-*"').replace('"kind": "fixed"', '"kind": "routed"'));
@@ -35,6 +36,25 @@ test('a role whose frontmatter does not match roles.json is named', () => {
     'plugins/mochi/skills/committer/SKILL.md: context is not set; the committer runs forked.',
     'plugins/mochi/skills/committer/SKILL.md: model is sonnet; roles.json gives inherit for the committer.',
   ]);
+});
+
+test('a roles.json that breaks its schema or names no runnable role is named', () => {
+  const dir = copy();
+  const roles = (change) => {
+    const manifest = JSON.parse(readFileSync(join(ROOT, 'plugins/mochi/roles.json'), 'utf8'));
+    change(manifest.roles.committer, manifest);
+    writeFileSync(join(dir, 'plugins/mochi/roles.json'), JSON.stringify(manifest));
+    return checks.roles(dir);
+  };
+  assert.deepEqual(roles((role) => delete role.effort), ['plugins/mochi/roles.json $.roles.committer: needs "effort"']);
+  assert.deepEqual(roles((role) => (role['runs-as'] = { skill: 'committer' })), ['plugins/mochi/roles.json committer: a skill role runs with context fork, or its model does not apply.']);
+  assert.deepEqual(roles((role) => (role['runs-as'] = { skill: 'committer', agent: '117649-despondent-pyre', context: 'fork' })), ['plugins/mochi/roles.json committer: runs-as names exactly one of agent and skill.']);
+  assert.deepEqual(roles((role) => (role.ladder = ['sonnet/high'])), ['plugins/mochi/roles.json committer: a fixed role has a fallback, not a ladder.']);
+  assert.deepEqual(roles((role) => (role['runs-as'].skill = 'comitter')), ['plugins/mochi/roles.json committer: no skill comitter in mochi.']);
+  const reviewer = { title: 'Correctness reviewer', 'runs-as': { agent: '117649-despondent-pyre' }, kind: 'routed', model: 'sonnet', effort: 'high', ladder: ['opus/high'], access: 'read-only', writes: [], inputs: [], verdicts: ['FINDINGS'], evals: ['correctness-*'] };
+  assert.deepEqual(roles((_, manifest) => (manifest.roles.reviewer = reviewer)), []);
+  writeFileSync(join(dir, 'plugins/mochi/roles.json'), '{');
+  assert.match(checks.roles(dir)[0], /^plugins\/mochi\/roles\.json: not valid JSON/);
 });
 
 test('a plugin path that does not exist is named', () => {

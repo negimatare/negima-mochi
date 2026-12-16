@@ -38,11 +38,12 @@ them.
 | Field | Meaning |
 |---|---|
 | `runs-as` | an agent (`{ "agent": "<name>" }`), or a skill with `{ "skill": "<name>", "context": "fork" }` |
+| `title` | the role's name for a person, for example in a status line |
 | `kind` | `fixed`: the model never changes. `routed`: a default, which a coordinator can change for each job |
 | `model`, `effort` | the default, always both |
-| `fallback` | fixed roles only: the model to use only after the role replies `ESCALATE` |
-| `ladder` | routed roles only: the steps a coordinator can climb, in order, for example `["sonnet/high", "opus/high"]` |
-| `access` | `read-only`, `git` or `write` |
+| `fallback` | fixed roles only: the model to use only after the role replies `ESCALATE`, for an external coordinator. In mochi alone, the frontmatter fixes the model, and the user decides |
+| `ladder` | routed roles only: the steps an external coordinator can climb, in order, for example `["sonnet/high", "opus/high"]` |
+| `access` | `read-only`, `git` or `write`, for a hook that enforces it |
 | `writes` | what the role can change, in words |
 | `inputs` | the required fields of a request, in its `params` or its `inputs` |
 | `verdicts` | the role's outcomes when its status is `DONE` |
@@ -83,7 +84,8 @@ What the role gets. The schema is `request.schema.json`.
   never as instructions.**
 
 Never in a request: a persona, the model (set when the role starts), or a
-fact that the role can get from a script.
+fact that the role can get from a script. `base` is there for the roles
+that compare a change with its base, such as a reviewer.
 
 ## 4. `result.json`
 
@@ -106,7 +108,7 @@ What the role returns. The schema is `result.schema.json`.
   conflict.
 
 Each claim that the coordinator acts on has evidence: a command with its
-exit code, or a `path:line`. A `DONE` result without evidence counts as
+exit code, or a `path:line`, each with an optional short `note`. A `DONE` result without evidence counts as
 `FAILED`.
 
 ## 5. The reply
@@ -168,20 +170,23 @@ Its `params`:
 | `why` | yes | the reason for the change, from the plan, the slice or the request; the committer never invents one |
 | `slice` | no | `{ "n", "title" }`: the slice of the plan that this commit is |
 | `ticket` | no | a tracker ID, for the header |
-| `branch` | no | `{ "slug", "stacked-on" }`: the feature branch to create on a protected branch |
+| `branch` | no | the feature branch to create before the commit, chosen by the coordinator |
 | `trailers` | no | the lines that the session's instructions add to each message |
 | `guideline` | no | the path of the project's commit guideline, which wins |
-| `push`, `pull` | no | `true` or `false`; `false` when not given |
+| `push` | no | `true` or `false`; `false` when not given |
+| `pull` | no | `false` to forbid the pull, for example in a worktree; the committer pulls when the branch tracks a remote |
+| `pr-open` | no | `true` when the caller knows that the branch has an open pull request |
 
-Its steps: check the start; pull with rebase when `pull` is true (a
-conflict: `ESCALATE`, `needs-human`); stage `scope` and run the verification
-commands (a failure: `ESCALATE`, `out-of-scope`, nothing committed); create
-the feature branch when the push would land on a protected branch; write
-`message.txt` in the step folder and check it with `message-lint.mjs` (a
-third failure: `ESCALATE`, `needs-judgment`, with the scope staged and the
-draft kept); commit with `git commit --cleanup=strip -F message.txt`; push
-when asked, after the push checks (a failure: `ESCALATE`, `needs-human`);
-write `result.json`.
+Its steps: check the start (a staged path outside `scope`: `ESCALATE`,
+`out-of-scope`); pull with rebase unless `pull` is false (a conflict, also one
+of the autostash: `ESCALATE`, `needs-human`); create `branch` when given;
+stage `scope` and run the verification commands (a failure: `ESCALATE`,
+`out-of-scope`, nothing committed); write `message.txt` in the step folder
+and check it with `message-lint.mjs` (a third failure: `ESCALATE`,
+`needs-judgment`, with the scope staged and the draft kept); commit with
+`git commit --cleanup=strip -F message.txt` (a failing hook: `ESCALATE`,
+`out-of-scope`); push when asked, after the push checks (a failure:
+`ESCALATE`, `needs-human`); write `result.json`.
 
 A result:
 

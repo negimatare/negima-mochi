@@ -81,7 +81,7 @@
     "mochi-python:api-contract-reviewer -> mochi-python:openapi": {},
     "mochi-react:performance -> dependencies": { "when": "adding the virtualizer package" },
     "ask-before-adding-dependency -> dependencies": { "note": "points the install at it" },
-    "guard-git -> commit": { "note": "enforces its staging and push rules" },
+    "guard-git -> committer": { "note": "enforces its staging and push rules" },
     "guard-git -> pr": { "note": "enforces its push rules" },
     "mochi-react:inject-matching-skills -> @mochi-react": { "note": "injects each one, up front or when its paths match" },
     "mochi-python:inject-matching-skills -> @mochi-python": { "note": "injects each one, up front or when its paths match" },

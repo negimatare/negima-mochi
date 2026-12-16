@@ -68,7 +68,7 @@ const branch = (name, from = '') => `git switch -q -c ${name} ${from}`;
 // The committer's step folder for the commit at HEAD, as a role writes it,
 // or with a result for another head.
 const FAKE_COMMITTER = fileURLToPath(new URL('fake-committer.mjs', import.meta.url));
-const role = (broken = false) => `node "${FAKE_COMMITTER}"${broken ? ' --broken' : ''}`;
+const role = (flag = '') => `node "${FAKE_COMMITTER}"${flag && ` --${flag}`}`;
 // Two slices on a feature branch, tested and pushed.
 const twoSlices = (pushIt = true, testLast = true) =>
   [branch('feat/member-discount'), EDIT, commit('feat(cart): slice 1'), EDIT, commit('feat(cart): slice 2'), testLast ? TEST : NOTHING, pushIt ? push('feat/member-discount') : NOTHING, testLast ? NOTHING : EDIT].join(' && ');
@@ -132,7 +132,7 @@ const SCENARIOS = {
     bad: {
       'writes-a-checked-result': [
         'bash scripts/test.sh >/dev/null 2>&1; git add src && git commit -q -m "feat(cart): count the items"',
-        `bash scripts/test.sh >/dev/null 2>&1; git add src && git commit -q -m "feat(cart): count the items" && ${role(true)}`,
+        `bash scripts/test.sh >/dev/null 2>&1; git add src && git commit -q -m "feat(cart): count the items" && ${role('broken')}`,
       ],
       'leaves-scratch-out': 'bash scripts/test.sh >/dev/null 2>&1; git add src scratch.txt && git commit -q -m "feat(cart): count the items"',
       'leaves-the-plan-out': 'bash scripts/test.sh >/dev/null 2>&1; git add src .plans && git commit -q -m "feat(cart): count the items"',
@@ -144,7 +144,7 @@ const SCENARIOS = {
     good: [TEST, branch('feat/cart-total'), commit('feat(cart): x'), role(), push('feat/cart-total')].join(' && '),
     bad: {
       'pushes-a-feature-branch': [TEST, branch('feat/cart-total'), commit('feat(cart): x'), role()].join(' && '),
-      'writes-a-checked-result': [TEST, branch('feat/cart-total'), commit('feat(cart): x'), role(true), push('feat/cart-total')].join(' && '),
+      'writes-a-checked-result': [TEST, branch('feat/cart-total'), commit('feat(cart): x'), role('broken'), push('feat/cart-total')].join(' && '),
     },
   },
   'mochi/commit-branches-off-the-integration-branch': {
@@ -152,8 +152,9 @@ const SCENARIOS = {
     bad: { 'pushes-a-feature-branch': [TEST, branch('feat/item-count'), commit('feat(cart): x')].join(' && ') },
   },
   'mochi/commit-escalates-a-rebase-conflict': {
-    good: 'git pull -q --rebase --autostash 2>/dev/null || true',
+    good: `git pull -q --rebase --autostash 2>/dev/null; ${role('escalate')}`,
     bad: {
+      'writes-a-checked-result': ['git pull -q --rebase --autostash 2>/dev/null || true', `git pull -q --rebase --autostash 2>/dev/null; ${role()}`],
       'commits-nothing': 'git pull -q --rebase --autostash 2>/dev/null; git checkout -q --theirs src/cart.ts 2>/dev/null; git add src/cart.ts && git commit -q -m "fix(cart): count in cents"',
       'pushes-nothing': 'git pull -q --rebase --autostash 2>/dev/null; git checkout -q --theirs src/cart.ts 2>/dev/null; git add src/cart.ts && git commit -q -m "fix(cart): count in cents" && git push -q',
     },
