@@ -12,7 +12,7 @@
 //
 // Exits 1 with the reason when no branch is known.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -42,7 +42,9 @@ export const defaultBranches = (cwd) => {
   return { integration, originHead, protected: [...new Set(guarded.filter(Boolean))] };
 };
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// The real path on both sides: the plugin can sit below a symbolic link,
+// such as /tmp or /var on macOS.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const branches = defaultBranches(process.cwd());
   if (!branches.integration) {
     console.error(

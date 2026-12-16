@@ -6,7 +6,7 @@
 // command is read as a shell reads it, so the words of a commit message, a
 // quoted string, a comment or a heredoc are not commands.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defaultBranches } from './default-branch.mjs';
@@ -294,7 +294,9 @@ const REASONS = {
   verify: 'This skips the git hooks. The mochi commit skill fixes the cause of a failing hook instead.',
 };
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// The real path on both sides: the plugin can sit below a symbolic link,
+// such as /tmp or /var on macOS.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const input = JSON.parse(readFileSync(0, 'utf8'));
     const command = input.tool_input?.command;
