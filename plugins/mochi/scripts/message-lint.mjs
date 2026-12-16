@@ -133,21 +133,44 @@ export const lintTitle = (text, { ticket } = {}) => {
 };
 
 const KIT_TEMPLATE = fileURLToPath(new URL('../skills/pr/assets/pr-body.md', import.meta.url));
-const HEADING = /^#{1,3} +(.+?)\s*#*$/;
+// One quantifier each, so that no line can make them backtrack.
+const HEADING = /^#{1,3} +\S/;
 const LIST = /^\s*(?:[-*+]|\d+[.)])\s/;
 const TABLE = /^\s*\|/;
 const RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
 const FENCE = /^\s*(?:```|~~~)/;
 // Prose in angle brackets, as the kit's template writes a placeholder; not
 // an HTML tag such as <details>, and not a comment.
-const HTML_TAG = /^<\/?[a-z][a-z0-9-]*(?:\s+[a-z-]+(?:=(?:"[^"]*"|'[^']*'|[^\s>]+))?)*\s*\/?>$/;
 const PLACEHOLDER = /^<(?!!--)[^>]+>$/;
+// The text of a heading, without its # marks before and after.
+const headingText = (line) => line.trim().replace(/^#+/, '').replace(/#+$/, '').trim();
+// An HTML tag such as <details> or <img src="x" alt="the cart">: a name,
+// then each attribute read by a sticky regex in a loop, instead of one
+// regex with a repeated group that could backtrack.
+const TAG_NAME = /[a-z][a-z0-9-]*/y;
+const ATTRIBUTE = /\s+[a-z-]+(?:=(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?/y;
+const isHtmlTag = (line) => {
+  if (!line.startsWith('<') || !line.endsWith('>')) return false;
+  let inner = line.slice(1, -1);
+  if (inner.startsWith('/')) inner = inner.slice(1);
+  if (inner.endsWith('/')) inner = inner.slice(0, -1);
+  inner = inner.trimEnd();
+  TAG_NAME.lastIndex = 0;
+  if (!TAG_NAME.test(inner)) return false;
+  let at = TAG_NAME.lastIndex;
+  while (at < inner.length) {
+    ATTRIBUTE.lastIndex = at;
+    if (!ATTRIBUTE.test(inner)) return false;
+    at = ATTRIBUTE.lastIndex;
+  }
+  return true;
+};
 const headingsOf = (lines) => {
   const found = [];
   let fenced = false;
   for (const line of lines) {
     if (FENCE.test(line)) fenced = !fenced;
-    else if (!fenced && HEADING.test(line)) found.push(line.match(HEADING)[1].trim());
+    else if (!fenced && HEADING.test(line)) found.push(headingText(line));
   }
   return found;
 };
@@ -155,8 +178,8 @@ const headingsOf = (lines) => {
 // text of a link is still prose.
 const bodyProse = (line) =>
   prose(line)
-    .replace(/!\[[^\]]*\]\((?:<[^>]*>|[^)]*)\)/g, '')
-    .replace(/\[([^\]]*)\]\((?:<[^>]*>|[^)]*)\)/g, '$1')
+    .replace(/!\[[^\]]*\]\((?:<[^>]*>|[^<)][^)]*)?\)/g, '')
+    .replace(/\[([^\]]*)\]\((?:<[^>]*>|[^<)][^)]*)?\)/g, '$1')
     .replace(/\bhttps?:\/\/\S+/g, '');
 
 // A pull request body: the wording rules of a commit body, the sections of
@@ -179,7 +202,7 @@ export const lintBody = (text, { template = KIT_TEMPLATE, images = false } = {})
     if (!allowed.has(heading)) problems.push(`section: remove "${heading}"; the template has no such section.`);
     else if (heading === 'Screenshots' && !images) problems.push('section: remove "Screenshots"; the request gives no images.');
   }
-  const placeholders = new Set(templateLines.map((line) => line.trim()).filter((line) => PLACEHOLDER.test(line) && !HTML_TAG.test(line)));
+  const placeholders = new Set(templateLines.map((line) => line.trim()).filter((line) => PLACEHOLDER.test(line) && !isHtmlTag(line)));
   // The template's own lines, such as a heading or a checklist item, are the
   // project's wording, not the writer's.
   const given = new Set(templateLines.map((line) => line.trim()).filter(Boolean));

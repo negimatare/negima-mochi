@@ -247,3 +247,24 @@ test('a relative template is read from the request repository, and a missing one
   assert.equal(missing.status, 2);
   assert.match(missing.stderr, /cannot read the template .*missing\.md/);
 });
+
+test('a long line built to make a regex backtrack is checked fast', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'message-lint-redos-'));
+  const template = join(dir, 'pull_request_template.md');
+  const attack = `<a -=${'"" -='.repeat(5000)}`;
+  const heading = `## ${' '.repeat(20000)}x${' '.repeat(20000)}#`;
+  const link = `[a](${'<'.repeat(20000)}`;
+  writeFileSync(template, `## Summary\n\n${attack}\n\n${heading}\n`);
+  const start = process.hrtime.bigint();
+  lintBody(`## Summary\n\n${attack}\n\n${link}\n\n${heading}\n\n---\n\n${FOOTER}\n`, { template });
+  lintTitle(`feat(cart): ${'a'.repeat(50000)}`);
+  assert.ok(Number(process.hrtime.bigint() - start) / 1e6 < 500, 'the checks took longer than 500 ms');
+});
+
+test('HTML tags and headings with closing marks are read as before', () => {
+  const template = join(mkdtempSync(join(tmpdir(), 'message-lint-tags-')), 'pull_request_template.md');
+  writeFileSync(template, '## Summary ##\n\n<details open>\n<img src="x.png" alt="the cart">\n<What changes, in one sentence.>\n');
+  const body = `## Summary\n\nThe cart counts its items directly.\n\n<details open>\n<img src="x.png" alt="the cart">\n\n---\n\n${FOOTER}\n`;
+  assert.deepEqual(lintBody(body, { template }), []);
+  assert.match(lintBody(body.replace('directly.', 'directly.\n\n<What changes, in one sentence.>'), { template }).join('\n'), /replace the template's placeholder/);
+});
