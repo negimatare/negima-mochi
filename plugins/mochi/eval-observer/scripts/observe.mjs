@@ -30,6 +30,8 @@ import { join } from 'node:path';
 
 // The mochi plugin's checker, next to this plugin in the kit. Without it, the
 // role-result lines say so.
+// The tree as a role reports it with its result: the same function.
+const { treeHash } = await import('../../scripts/tree-hash.mjs');
 const checkStep = await import('../../scripts/role-result-check.mjs').then(
   (module) => module.checkStep,
   () => () => ({ problems: ['role-result-check.mjs not found'] }),
@@ -73,13 +75,7 @@ const observe = (root) => {
   if (tipsOf('fixture-refs')) commits('local', tipsOf('fixture-refs'));
   if (tipsOf('fixture-origin-refs') && existsSync(remote)) commits('origin', tipsOf('fixture-origin-refs'), remote);
   for (const line of git(['status', '--porcelain', '--untracked-files=all']).split('\n').filter(Boolean)) lines.push(`status ${line}`);
-  const index = join(evalDir, 'observer.index');
-  rmSync(index, { force: true });
-  const env = { ...process.env, GIT_INDEX_FILE: index };
-  git(['add', '-A'], { env });
-  git(['rm', '-r', '-q', '--cached', '--ignore-unmatch', '.plans', '.reviews'], { env });
-  const tree = git(['write-tree'], { env });
-  rmSync(index, { force: true });
+  const tree = treeHash({ root, git, indexDir: evalDir });
   lines.push(`tree ${tree}`);
   const trees = join(evalDir, 'test-trees.log');
   const passed = existsSync(trees) && readFileSync(trees, 'utf8').split('\n').includes(`pass ${tree}`);

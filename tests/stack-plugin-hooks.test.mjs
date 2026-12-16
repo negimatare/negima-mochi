@@ -172,14 +172,14 @@ test('python: a check that does not finish is reported once, and the next is not
   assert.equal(stop('mochi-python', dir, id, { MOCHI_VERIFY_DEADLINE_SECONDS: '2' }).status, 0);
 });
 
-// The two plugins install apart, so each keeps its own copy of the module
-// that reads the CLAUDE.md verification block. The copies are the same bytes,
-// so the module cases run against one of them.
+// The plugins install apart, so each keeps its own copy of the module that
+// reads the CLAUDE.md verification block. The copies are the same bytes, so
+// the module cases run against one of them.
 const moduleOf = (plugin) => join(PLUGINS, plugin, 'scripts', 'claude-md.mjs');
 const { verificationCommands } = await import(moduleOf('mochi-react'));
 
-test('both stack plugins keep the same CLAUDE.md module', () => {
-  assert.equal(readFileSync(moduleOf('mochi-python'), 'utf8'), readFileSync(moduleOf('mochi-react'), 'utf8'));
+test('the three plugins keep the same CLAUDE.md module', () => {
+  for (const plugin of ['mochi', 'mochi-python']) assert.equal(readFileSync(moduleOf(plugin), 'utf8'), readFileSync(moduleOf('mochi-react'), 'utf8'), plugin);
 });
 
 test('CLAUDE.md: the commands of the Verification block only, without comments and with continued lines', () => {
