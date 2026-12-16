@@ -5,7 +5,7 @@ argument-hint: "<step folder>"
 context: fork
 model: haiku
 effort: low
-allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/message-lint.mjs *)
+allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/message-lint.mjs *)
 user-invocable: false
 ---
 
@@ -105,7 +105,7 @@ With a `guideline`, read it: it wins over these rules.
 
 Write the message from Bash to `message.txt` in the step folder, with a
 quoted heredoc (`<<'MSG'`), so that backticks and `$` stay as they are. Then
-run `node ${CLAUDE_SKILL_DIR}/scripts/message-lint.mjs <step folder>/message.txt --request <step folder>/request.json`
+run `node ${CLAUDE_PLUGIN_ROOT}/scripts/message-lint.mjs <step folder>/message.txt --request <step folder>/request.json`
 as a command of its own, with `--guideline` when `guideline` is given. It
 also checks that the message ends with the request's `trailers` and has no
 other attribution line. Exit 0:

@@ -13,6 +13,19 @@
       "inputs": ["scope", "why"],
       "verdicts": ["COMMITTED", "NOTHING-TO-COMMIT"],
       "evals": ["commit-*"]
+    },
+    "pr-writer": {
+      "title": "PR writer",
+      "runs-as": { "skill": "pr-writer", "context": "fork" },
+      "kind": "fixed",
+      "model": "haiku",
+      "effort": "medium",
+      "fallback": { "model": "sonnet", "effort": "medium" },
+      "access": "read-only",
+      "writes": ["its step folder"],
+      "inputs": ["template"],
+      "verdicts": ["WRITTEN"],
+      "evals": ["pr-*"]
     }
   }
 }

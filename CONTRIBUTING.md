@@ -69,10 +69,13 @@ The kit uses the Claude Code plugin layout and the
   mochi plugin: a `request.json` in, a `result.json` and a one-line reply
   out, checked by `scripts/role-result-check.mjs`. The plugin's `roles.json`
   gives each role's model and effort, and kit-rules checks that the
-  frontmatter matches. The `committer` skill is the first role; the
-  `commit` skill coordinates it.
+  frontmatter matches. A fixed role, on one model, is a forked skill: the
+  `committer`, which the `commit` skill coordinates, and the `pr-writer`,
+  which the `pr` skill coordinates. A routed role, whose model a
+  coordinator can change, is an agent.
 - **Hook scripts** are in the `scripts/` folder of the plugin, next to
-  `hooks/`, with the scripts of the role contract.
+  `hooks/`, with the scripts of the role contract and `message-lint.mjs`,
+  which more than one skill runs.
 - **Lint presets** are in the `presets/` folder of a stack plugin: the
   rules of its skills that a linter enforces, as a config that
   `/mochi:setup-project` copies or merges into a project. A skill of the

@@ -1,7 +1,7 @@
 {
   "order": {
     "command": ["setup-project", "build", "fix-bug", "refactor", "review", "pr", "split"],
-    "shared": ["plan", "tidy", "commit", "committer", "dependencies"],
+    "shared": ["plan", "tidy", "commit", "committer", "pr-writer", "dependencies"],
     "agent": ["bar-raiser", "quick-reviewer", "correctness-reviewer", "test-reviewer", "hygiene-reviewer", "data-reviewer", "markup-a11y-reviewer", "mochi-react:conventions-reviewer", "mochi-react:a11y-reviewer", "mochi-python:conventions-reviewer", "mochi-python:api-contract-reviewer"],
     "hook": ["ask-before-adding-dependency", "guard-git", "mochi-react:inject-matching-skills", "mochi-python:inject-matching-skills"]
   },
@@ -16,6 +16,7 @@
     "tidy": { "sub": "Clean up the change" },
     "commit": { "sub": "Group the changes, write each request" },
     "committer": { "sub": "Stage, verify, message, commit (Haiku)" },
+    "pr-writer": { "sub": "Title, body, candidate comments (Haiku)" },
     "dependencies": { "sub": "Vet a package first" },
     "bar-raiser": { "title": "bar-raiser", "sub": "Challenges the plan" },
     "quick-reviewer": { "sub": "Small change, one pass" },
@@ -42,7 +43,8 @@
     "build -> tidy": { "note": "each slice" },
     "build -> commit": { "note": "each slice and the review fixes" },
     "commit -> committer": { "note": "one forked call for each group" },
-    "pr -> committer": { "note": "its message rules for the title" },
+    "pr -> pr-writer": { "note": "one forked call for each draft" },
+    "pr-writer -> committer": { "note": "its header rules for the title" },
     "build -> review": { "note": "after the slices, for a build of the plan" },
     "fix-bug -> tidy": { "when": "the fix left duplication" },
     "fix-bug -> commit": { "note": "the fix" },

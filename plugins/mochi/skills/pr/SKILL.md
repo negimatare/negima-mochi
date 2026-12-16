@@ -1,8 +1,8 @@
 ---
 name: pr
-description: Open a pull request for the current branch — a body written from the final diff for a busy reviewer (a TL;DR and a Why that names each drift from the plan, and before and after screenshots for a UI change), plus one-line candidate self-review comments that the user picks from. Shows the draft before posting and creates the PR as a draft. Also restacks a pull request stacked on another one after its base moves or merges, through gh stack when it is set up.
+description: Open a pull request for the current branch — a title and a body that the PR writer role writes on Haiku from the final diff for a busy reviewer, and checks with a script (a TL;DR and a Why that names each drift from the plan, and before and after screenshots for a UI change), plus one-line candidate self-review comments that the user picks from. Shows the draft before posting and creates the PR as a draft. Also restacks a pull request stacked on another one after its base moves or merges, through gh stack when it is set up.
 argument-hint: "[optional: base branch, tracker ID, links]"
-allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/stack-check.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/pushed.mjs *)
+allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/stack-check.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/pushed.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *)
 disable-model-invocation: true
 ---
 
@@ -55,91 +55,100 @@ The user's notes: `$ARGUMENTS`
   base from the argument or the default branch, and
   write the draft. Only posting needs `gh`.
 
-When the repo has a `.github/pull_request_template.md`, use its sections: a
-project rule wins over the sections of step 3.
+The writer fills the template of `params.template` (step 3): a template
+that the project names wins over the kit's.
 
 ## 2. Gather
 
-Read `git log <base>..HEAD` and `git diff <base>...HEAD` — the **final diff**,
-not your memory of the session. Take the tracker ID from the branch, the
-commits, or the arguments; ask only when the work plausibly has one you cannot
-find. Collect links to the request (issue, thread) and confirm them.
+Read `git log --oneline <base>..HEAD` and `git diff --stat <base>...HEAD`:
+the writer reads the full diff, so you need only the commits and the files.
+Take the tracker ID from the branch, the commits, or the arguments; ask only
+when the work plausibly has one you cannot find. Collect links to the
+request (issue, thread) and confirm them.
 
-Then read what the branch already decided, when the files exist:
+Then find what the branch already decided, when the files exist:
 
 - **The plan**: `.plans/<date>-<slug>.md` with any date, where `<slug>` is the
-  branch name after its `<type>/`, as the committer names it. Its
-  rejected alternatives, the user's choices, and its accepted risks are
-  **settled**. Its open questions are **open**.
+  branch name after its `<type>/`, as the committer names it.
 - **The review findings**: `/mochi:review`'s file for this branch,
   `.reviews/REV-<YYYYMMDD>-<id>.md`, where `<id>` is the pull request number
   or, before there is one, the same `<slug>`. A finding not marked done is
   still open.
 
-## 3. Write the body
+## 3. Call the PR writer
 
-For a reviewer who arrives from a notification, the body has two sections,
-and a Screenshots table after them when there are images (step 5). Without a
-repo template, fill `${CLAUDE_SKILL_DIR}/assets/pr-body.md`, and keep its
-headings and its footer. With a repo template, fill the repo template, and
-add only the footer of `pr-body.md`:
+The `pr-writer` skill writes the title, the body and the candidate
+comments, as a role of the mochi role contract
+(`${CLAUDE_PLUGIN_ROOT}/contract/role-contract.md`): it runs in a forked
+context on Haiku, so it knows only what its request says.
 
-- **TL;DR** — one or two sentences: what changes for whom. Add the link to
-  the request, when there is one.
-- **Why** — one paragraph for each decision and its reason, with the
-  alternative that lost. The diff shows *what*; do not restate it. A settled
-  decision goes here, with the plan's reason. When the code departs from the
-  plan, say so, and give the reason from the commits or the plan. A drift
-  is, for example, a different module, a different design, or a step that
-  the code does not do. When neither gives a reason, ask the user in step 5.
-- **Screenshots** — only when the user gives, or step 5 makes, a before
-  and an after image: a table after the Why, with a Before column and an
-  After column.
-  Each image reference uses the absolute path of its image, in `<...>` when
-  the path has a space: `![Before](</path/to/before.png>)`. In a
-  regenerated body, keep the image URLs from `gh pr view --json body`.
-  Without images, remove the section.
-- **Footer** — the rule and the `🍁 Generated with` line of `pr-body.md`,
-  at the end of each body. It replaces any other "Generated with" line.
+Call the writer before you tell the user anything else, also when a
+🟠 High or 🔴 Critical finding of the review file is still open: the user
+decides on the fix with the draft in front of them, in one reply (step 5).
+Do not stop to ask about the finding first. The first request leaves it
+out.
 
-Write each paragraph and each list item of the body on one line: GitHub
-shows each newline in a body as a line break.
+Run:
 
-Add no other section: no risk, reading order, review asks, test plan or
-links. An open decision is a candidate comment (step 4). Step 5 owns an open
-🟠 High or 🔴 Critical finding. Do not give a manual test checklist, in the
-body or in the reply.
+```bash
+node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs pr-writer --run <id> --head "$(git rev-parse HEAD)" --base <base> --repo "$(git rev-parse --show-toplevel)" --stdin <<'JSON'
+{ "inputs": { ... }, "params": { ... } }
+JSON
+```
 
-**Title**: the commit header that a squash merge will use — the header
-rules of step 5 of `${CLAUDE_PLUGIN_ROOT}/skills/committer/SKILL.md`
-(Conventional Commits, imperative, lowercase, ticket ID suffix).
+- `<id>`: the plan's file name without `.md`, else today's date and the
+  branch name (`20261105-feat-member-discount`).
+- `inputs`: `plan`, the path of step 2's plan, when it exists. The writer
+  never gets the review file: you deal with its open findings.
+- `params`:
+  - `template`: the template that the project's `CLAUDE.md` names, else
+    the repo's `.github/pull_request_template.md`, else
+    `${CLAUDE_SKILL_DIR}/assets/pr-body.md`.
+  - `ticket` and `links`: from step 2.
+  - `images`: `{ "before", "after" }`, the absolute paths of the
+    screenshots that the user gives or step 5 makes. When the user already
+    gave them, or asked for them, make them (step 5) before the first
+    request. In a regenerated body, the image URLs from
+    `gh pr view --json body`.
+  - `answers`: the user's reasons for drifts, each as `{ "drift", "reason" }`.
+  - `known-gaps`: each open finding that the user decided not to fix, one
+    line each.
 
-Never narrate how the change was produced (agents, review rounds, fix
-counts, earlier commits on the branch). Describe only the end state — nothing resolved, struck through, or
-"updated". Check every factual claim ("no existing test changed") against the
-diff before using it.
+It prints the step folder. A non-zero exit names what the request lacks:
+fix it and run again. Run the `pr-writer` skill with the step folder as its
+argument. When it replies, run
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <step folder>`, and
+then read `result.json`, not the reply. A check that fails counts as
+`FAILED`.
 
-### Language
+- `DONE`: `outputs.title` and `outputs.body` are the paths of `title.txt`
+  and `body.md`: show these files and post these files, never a copy.
+  `outputs.candidates` and `outputs.drifts` go to step 4 and step 5.
+- `ESCALATE`, `needs-judgment`: the check of the title or the body failed
+  three times. `title.txt` and `body.md` are in the step folder. Show the
+  check's lines and the draft. Post these files only after the user agrees
+  or edits them (write the edit to the file from Bash, with a quoted
+  heredoc).
+- `ESCALATE` of another kind, or `NEEDS-INFO`: show the reason or ask the
+  questions, then write a new request.
+- `FAILED`, or a failed check: show the error and stop.
 
-Write the body and the comments by
-`${CLAUDE_PLUGIN_ROOT}/principles/writing.md`: STE, in a UK English tone.
+Each new input (images, answers, a known gap) and each later change of the
+branch is a new request: the writer writes the whole body again, never one
+patched sentence.
 
 ## 4. Offer candidate comments
 
 The author fixes the review findings before the pull request, so most pull
 requests need no self-review comment. Do not write the comments out. List
-each candidate in one line, with its path and line:
+each candidate of `outputs.candidates` in one line, with its path and line;
+leave out one that only repeats an open review finding: a reviewer can do
+nothing with "this PR or a follow-up?".
+With no candidate, say so in one line.
 
-- A decision that is still open: an open question of the plan, or a choice
-  that the diff makes with low confidence and that nothing settled.
-- A drift from the plan that a reviewer sees at one line.
-
-Never a settled decision, and never an open review finding: a reviewer can
-do nothing with "this PR or a follow-up?". Product or UX questions belong
-elsewhere. With no candidate, say so in one line.
-
-When the user picks a candidate, write it out at its line, and show it
-before you post it:
+When the user picks a candidate, write it out at its line, by
+`${CLAUDE_PLUGIN_ROOT}/principles/writing.md`, and show it before you post
+it:
 
 - The first sentence is the ask: "Design decision for your opinion: …" or
   "Exception to the description: …".
@@ -150,10 +159,11 @@ before you post it:
 
 ## 5. Show, then post
 
-When a 🟠 High or 🔴 Critical finding is still open, name it first, and
-offer to fix it before the pull request goes out. Until the user declines
-the fix, the body does not mention it. When they decline, add one line to
-the Why that names the known gap, and show the body again before you post.
+When a 🟠 High or 🔴 Critical finding is still open, name it first, in the
+same reply as the draft, and offer to fix it before the pull request goes
+out. Until the user declines
+the fix, the body does not mention it. When they decline, write a new
+request with it in `known-gaps`, and show the new body before you post.
 
 When the diff changes the UI (templates, components, widgets, HTML, CSS)
 and the user gave no images, offer in the reply to add a before and an
@@ -174,20 +184,23 @@ command, offer to make them with it, and after a yes:
    otherwise ask before installing anything, and with a no, give only the
    After image. Remove the copy after, also when the command fails. Never
    switch the checkout to the base for it.
-3. Put the screen that the diff changes, from each folder, in the
-   Screenshots table, and show the body again.
+3. Write a new request with the screen that the diff changes, from each
+   folder, in `images`, and show the new body.
 
 With that offer, and whenever the body has screenshots, tell the user to
 check that the images show no customer data.
 
 Show the title, the body word for word with its image references, and the
-candidate comments in the reply. Ask which candidates to post, and ask the
-reason for each drift that the commits and the plan do not give. Post only
-after the user agrees. Without a working `gh`, also save the body to a file,
-give its path and the commands below, and stop there:
+candidate comments in the reply: print `title.txt` and `body.md` with `cat`,
+and copy the output into the reply as it is, never a summary or a shortened
+path. Ask which candidates to post, and ask the
+reason for each item of `outputs.drifts` whose `reason` is `null`; with
+the answers, write a new request. Post only after the user agrees. Without
+a working `gh`, give the path of `body.md` and the commands below, and stop
+there:
 
 ```bash
-gh pr create --draft --base <base> --title "<title>" --body-file <file> \
+gh pr create --draft --base <base> --title "$(cat <step folder>/title.txt)" --body-file <step folder>/body.md \
   --attach '<before path>#Before' --attach '<after path>#After'
 gh api --method POST repos/{owner}/{repo}/pulls/<number>/reviews --input <review.json>
 ```
@@ -204,10 +217,6 @@ Report the URL, and run `gh pr ready <number>` when the user says it is ready.
 At squash merge, the final commit message is the PR title, and the extended
 description is the body's Why plus any commit footer (`BREAKING CHANGE:`,
 `Refs:`), per the committer's message rules. It never gets the `🍁` line.
-
-When the change or the facts move later, regenerate the whole body and the
-picked comments from the new diff — do not patch one sentence and leave the
-rest stale.
 
 After a stacked pull request is created, and before any part of the stack
 merges, put the branch in a local stack when `gh stack --version` and
@@ -288,7 +297,7 @@ When the check fails, restack this branch with git:
 After either path:
 
 - Base merged: `gh pr edit --base <default>` (GitHub may have done it
-  already). Then regenerate the body and the posted self-review comments
+  already). Then write a new request to the writer (step 3) and regenerate the posted self-review comments
   from the new diff, and show them as step 5 does.
 - After the git steps, name the pull requests stacked on this one
   (`gh pr list --base <branch>`): each needs `/mochi:pr` on its branch to
