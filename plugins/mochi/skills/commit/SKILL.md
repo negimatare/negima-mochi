@@ -2,6 +2,7 @@
 name: commit
 description: Commit the current work — pull first, split unrelated changes into separate commits, stage by explicit path, verify, and write semantic messages that explain why. Pushes only when the caller asks, and then to a feature branch, never to the default branch. Use when the user asks to commit, and from the mochi workflows that commit their slices.
 argument-hint: "[optional: what to include, how to split, or \"push\"]"
+allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/message-lint.mjs *)
 user-invocable: false
 ---
 
@@ -73,6 +74,21 @@ Changelogs may be generated from it, so the format is strict:
 - STE, by `${CLAUDE_PLUGIN_ROOT}/principles/writing.md`. The project's own
   commit guideline wins wherever its `CLAUDE.md` names one.
 
+Then check it with a script, which applies these rules the same way on each
+model:
+
+1. Write the message to a new file from Bash: take a path from `mktemp`, and
+   write with a quoted heredoc (`<<'MSG'`), so that backticks and `$` stay
+   as they are. Never use `.git/COMMIT_EDITMSG`: before the commit, it holds
+   the last message.
+2. Run `node ${CLAUDE_SKILL_DIR}/scripts/message-lint.mjs <file>`. Add
+   `--guideline` when the project's `CLAUDE.md` names its own commit
+   guideline: then the script checks only for vague and filler words.
+3. Each line that it prints is a rule that the message breaks. Rewrite the
+   message, and run the script again, at most two times. When it still
+   fails, stop: show the last message and the lines. Commit that message,
+   or one that the user gives, only when the user says so.
+
 ## 6. Branch, when the caller pushes
 
 List the branches that nothing pushes to with
@@ -91,7 +107,8 @@ any other branch, stay.
 
 ## 7. Commit
 
-If a hook fails, fix the cause, restage, and retry — never `--no-verify`.
+Commit with `git commit -F <file>`, the file that passed the check. If a
+hook fails, fix the cause, restage, and retry — never `--no-verify`.
 Confirm with `git log --oneline -n <commits made>`.
 
 ## 8. Push, only when the caller asks
