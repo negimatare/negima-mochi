@@ -134,12 +134,12 @@ Write `result.json` in the step folder:
   "head": "<head from the request>",
   "status": "DONE",
   "verdict": "WRITTEN",
-  "summary": "title and body for feat/item-count, 1 candidate comment",
+  "summary": "title and body for feat/shipping-fee, 1 candidate comment",
   "outputs": {
     "title": "<step folder>/title.txt",
     "body": "<step folder>/body.md",
-    "candidates": [{ "path": "src/cart.ts", "line": 12, "kind": "decision", "text": "the count has no cache: is the list always short?" }],
-    "drifts": [{ "text": "the count lives in cart.ts, not in a new module", "reason": null }]
+    "candidates": [{ "path": "src/checkout/fee.ts", "line": 12, "kind": "decision", "text": "<one line>" }],
+    "drifts": [{ "text": "<the drift, as the body names it>", "reason": null }]
   },
   "evidence": [
     { "command": "node .../message-lint.mjs --title .../title.txt --request .../request.json", "exit": 0 },
