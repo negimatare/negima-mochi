@@ -87,7 +87,9 @@ Then run `/mochi:setup-project` one time. This command writes a short
 `CLAUDE.md` with the commands that your project really uses for verification,
 and the commands of your pull request CI to run before a push. It also makes
 sure that each command works. With a stack plugin, it adds that plugin's lint
-preset to your ESLint or Ruff config, after you agree.
+preset to your ESLint or Ruff config, after you agree. It also drafts a
+`REVIEW.md`: the paths where each change gets the deepest review, and the
+files a review skips.
 
 | Plugin | Contents |
 |---|---|
@@ -104,7 +106,7 @@ only local commands. It uses only the tools that your project has installed.
 
 | Command | Use it to | It stops for you to |
 |---|---|---|
-| `/mochi:setup-project [folder]` | Prepare a project or a package | Approve its `CLAUDE.md` |
+| `/mochi:setup-project [folder]` | Prepare a project or a package | Approve its `CLAUDE.md` and `REVIEW.md` |
 | `/mochi:build <request or plan>` | Build a feature or a change | Approve the plan, select where to review, then select the review findings |
 | `/mochi:refactor <area> [goal]` | Improve code without a change in behaviour | Select the candidates, then approve each plan |
 | `/mochi:fix-bug <report>` | Fix a bug, test first | Confirm the cause and the fix |
