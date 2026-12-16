@@ -126,7 +126,8 @@ git apply -R --binary <step folder>/changes.patch
 ```
 
 The patch keeps your work, and the tree is back at `head`. Say so in the
-summary.
+summary. When `tree-hash.mjs` says that it wrote no patch, the tree is
+already at `head`: skip the `git apply`, and give no patch.
 
 ## 5. Report
 

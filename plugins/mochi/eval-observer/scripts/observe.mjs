@@ -31,10 +31,18 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+// The tree as a role reports it with its result: the same function, from
+// the mochi plugin next to this plugin in the kit. Without it, observe()
+// throws, and the error file says why.
+const treeHash = await import('../../scripts/tree-hash.mjs').then(
+  (module) => module.treeHash,
+  (error) => () => {
+    throw new Error(`tree-hash.mjs could not load: ${error.message}`);
+  },
+);
+
 // The mochi plugin's checker, next to this plugin in the kit. Without it, the
 // role-result lines say so.
-// The tree as a role reports it with its result: the same function.
-const { treeHash } = await import('../../scripts/tree-hash.mjs');
 const checkStep = await import('../../scripts/role-result-check.mjs').then(
   (module) => module.checkStep,
   () => () => ({ problems: ['role-result-check.mjs not found'] }),

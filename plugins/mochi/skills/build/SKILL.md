@@ -66,7 +66,7 @@ above.
 
 The `builder` agent changes the code, one slice at a time, as a role of the
 mochi role contract (`${CLAUDE_PLUGIN_ROOT}/contract/role-contract.md`,
-section 9): it starts with only what its request names, and it never
+section 10): it starts with only what its request names, and it never
 commits. Take the slices in the plan's order. For each one:
 
 1. **Request.** For the files that the plan names for the slice (its

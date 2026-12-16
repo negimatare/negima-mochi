@@ -176,7 +176,7 @@ Its `params`:
 | `push` | no | `true` or `false`; `false` when not given |
 | `pull` | no | `false` to forbid the pull, for example in a worktree; the committer pulls when the branch tracks a remote |
 | `pr-open` | no | `true` when the caller knows that the branch has an open pull request |
-| `verified` | no | the checks that already passed, each `{ "command", "exit", "tree" }`; the committer does not run one again on a tree with the same hash (section 9) |
+| `verified` | no | the checks that already passed, each `{ "command", "exit", "tree" }`; the committer does not run one again on a tree with the same hash (section 10) |
 
 Its steps: check the start (a staged path outside `scope`: `ESCALATE`,
 `out-of-scope`); pull with rebase unless `pull` is false (a conflict, also one
@@ -327,5 +327,8 @@ and `findings` in fix mode (`[{ "id", "verdict", "reason", "evidence",
 The committer's `verified` param takes the builder's verification: each
 command with its exit and the builder's `tree`. The committer runs
 `scripts/tree-hash.mjs` after it stages, and skips a command that
-`verified` covers for the same hash. A tidy that changed the tree gives
-another hash, so the committer verifies again.
+`verified` covers for the same hash. The hash is of the whole working tree,
+not of the commit's scope: a matching hash means that nothing changed since
+the check, which is what the committer's own run on the working tree always
+checked. A tidy that changed the tree gives another hash, so the committer
+verifies again.

@@ -9,8 +9,10 @@
 //
 // Prints the tree hash and exits 0. With --patch, it also writes the binary
 // diff of that tree against HEAD, new files included, which
-// `git apply -R --binary <file>` takes back out of the working tree. Outside
-// a git repository it exits 1. Wrong arguments exit 2.
+// `git apply -R --binary <file>` takes back out of the working tree; when
+// that tree is HEAD's, it writes no file and says so on stderr, since git
+// refuses an empty patch. Outside a git repository it exits 1. Wrong
+// arguments exit 2.
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -25,6 +27,9 @@ const plainGit = (root) => (args, options = {}) =>
 // observer passes its own, with the settings that start a command off. The
 // temporary index goes in `indexDir`, which git must ignore: the eval
 // sandbox refuses writes in $TMPDIR.
+//
+// With `patch`, it returns { tree, patched }: patched is false when the tree
+// is HEAD's and no patch was written.
 export function treeHash({ root, git = plainGit(root), indexDir = join(root, '.mochi'), patch } = {}) {
   mkdirSync(indexDir, { recursive: true });
   // .mochi/ holds the runs of the roles: git ignores it, as role-step.mjs
@@ -47,8 +52,10 @@ export function treeHash({ root, git = plainGit(root), indexDir = join(root, '.m
     git(['add', '-A'], { env });
     git(['rm', '-r', '-q', '--cached', '--ignore-unmatch', ...WORKING_STATE], { env });
     const tree = git(['write-tree'], { env });
-    if (patch) writeFileSync(patch, `${git(['diff', '--cached', '--binary', '--no-color', '--no-ext-diff', 'HEAD'], { env })}\n`);
-    return tree;
+    if (!patch) return tree;
+    const diff = git(['diff', '--cached', '--binary', '--no-color', '--no-ext-diff', 'HEAD'], { env });
+    if (diff) writeFileSync(patch, `${diff}\n`);
+    return { tree, patched: diff !== '' };
   } finally {
     rmSync(index, { force: true });
   }
@@ -73,5 +80,10 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     process.exit(1);
   }
   const patch = value('--patch') && resolve(value('--patch'));
-  console.log(treeHash({ root, patch }));
+  if (!patch) console.log(treeHash({ root }));
+  else {
+    const { tree, patched } = treeHash({ root, patch });
+    if (!patched) console.error(`tree-hash: the tree is HEAD's, so there is no change to save; ${value('--patch')} not written.`);
+    console.log(tree);
+  }
 }

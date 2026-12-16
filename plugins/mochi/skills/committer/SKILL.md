@@ -77,9 +77,10 @@ for the commands (its `verify`). When it gives none, run the commands that
 the `## Verification` section of the nearest `CLAUDE.md` names in words or
 a list. Then run
 `node ${CLAUDE_PLUGIN_ROOT}/scripts/tree-hash.mjs` as a command of its own:
-the tree that you are about to commit. A command that `verified` lists with
-exit 0 and that same `tree` already passed on this tree: do not run it
-again, and give it in your evidence with the note `verified on <tree>`.
+the tree of the whole working tree, as your own run of the commands sees
+it. A command that `verified` lists with exit 0 and that same `tree` already
+passed on this working tree: do not run it again, and give it in your
+evidence with the note `verified on <tree>`.
 Run each other command. A failure: `ESCALATE`, `out-of-scope`, with the
 failing command and its exit as evidence, and nothing committed.
 

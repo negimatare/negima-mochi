@@ -2,7 +2,7 @@
 // verification-commands) and tie a verification to a tree (tree-hash).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +27,7 @@ const commit = (dir) => sh(dir, 'git add -A && git commit -q -m base');
 
 const block = (lines) => ['```bash', ...lines, '```'].join('\n');
 
-test('tree-hash: the tree of every change without the working state, the same as the observer and the shop test script compute', () => {
+test('tree-hash: the tree of every change without the working state, the same as the shop test script computes', () => {
   const dir = git(tempDir('tree-'));
   write(join(dir, 'src/cart.ts'), 'export const total = 1;\n');
   commit(dir);
@@ -69,6 +69,18 @@ test('tree-hash --patch: reversing the patch takes the change out, new files too
   assert.equal(node(dir, 'tree-hash.mjs', []).stdout.trim(), changed, 'the change is back');
 });
 
+test('tree-hash --patch: a tree that is HEAD\'s writes no patch, and says so', () => {
+  const dir = git(tempDir('tree-nopatch-'));
+  write(join(dir, 'src/cart.ts'), 'export const total = 1;\n');
+  commit(dir);
+  write(join(dir, '.plans/x.md'), 'plan\n');
+  const result = node(dir, 'tree-hash.mjs', ['--patch', '.mochi/changes.patch']);
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout.trim(), sh(dir, 'git rev-parse HEAD^{tree}').trim());
+  assert.match(result.stderr, /no change to save/);
+  assert.ok(!existsSync(join(dir, '.mochi/changes.patch')));
+});
+
 test('tree-hash: outside a git repository it exits 1, and unknown options exit 2', () => {
   assert.equal(node(tempDir('tree-nogit-'), 'tree-hash.mjs', []).status, 1);
   assert.equal(node(tempDir('tree-args-'), 'tree-hash.mjs', ['--patc', 'x']).status, 2);
@@ -79,7 +91,7 @@ test('tree-hash: outside a git repository it exits 1, and unknown options exit 2
 const commandsRepo = () => {
   const dir = git(tempDir('commands-'));
   write(join(dir, 'CLAUDE.md'), ['# Shop', '', '## Verification', '', block(['npm test']), '', '## Runtime check', '', block(['node scripts/drive.mjs --out "$OUT"']), ''].join('\n'));
-  write(join(dir, 'packages/api/CLAUDE.md'), ['# API', '', '## Verification', '', block(['npm run typecheck', 'npm test']), ''].join('\n'));
+  write(join(dir, 'packages/api/CLAUDE.md'), ['# API', '', '## Verification', '', block(['npm run typecheck', 'npm test']), '', '## Runtime check', '', block(['node scripts/api-smoke.mjs']), ''].join('\n'));
   write(join(dir, 'packages/docs/CLAUDE.md'), '# Docs\n\nNo checks.\n');
   write(join(dir, 'src/cart.ts'), 'x\n');
   write(join(dir, 'packages/api/src/orders.ts'), 'x\n');
@@ -90,12 +102,35 @@ const commands = (dir, ...paths) => JSON.parse(node(dir, 'verification-commands.
 test('verification-commands: the nearest CLAUDE.md of each path, from its folder, and the runtime check', () => {
   const dir = commandsRepo();
   assert.deepEqual(commands(dir, 'src/cart.ts'), { verify: ['npm test'], runtime: 'node scripts/drive.mjs --out "$OUT"' });
-  assert.deepEqual(commands(dir, 'packages/api/src/orders.ts'), { verify: ['cd packages/api && npm run typecheck', 'cd packages/api && npm test'], runtime: null });
+  assert.deepEqual(commands(dir, 'packages/api/src/orders.ts'), { verify: ['cd packages/api && npm run typecheck', 'cd packages/api && npm test'], runtime: 'cd packages/api && node scripts/api-smoke.mjs' });
   assert.deepEqual(commands(dir, 'src/cart.ts', 'packages/api/src/orders.ts', 'src/new-file.ts'), {
     verify: ['npm test', 'cd packages/api && npm run typecheck', 'cd packages/api && npm test'],
     runtime: 'node scripts/drive.mjs --out "$OUT"',
-  });
+  }, 'the first runtime check wins');
   assert.deepEqual(commands(dir, 'packages/docs/guide.md'), { verify: [], runtime: null }, 'a nearer CLAUDE.md without a block');
+});
+
+test('verification-commands: a new file under a symlinked root still finds its CLAUDE.md', () => {
+  const dir = commandsRepo();
+  const link = join(realpathSync(tempDir('commands-link-')), 'shop');
+  symlinkSync(dir, link);
+  assert.deepEqual(commands(dir, join(link, 'packages/api/src/refunds/new.ts')).verify, ['cd packages/api && npm run typecheck', 'cd packages/api && npm test']);
+});
+
+test('verification-commands: a folder that the shell would split is quoted in its cd', () => {
+  const dir = commandsRepo();
+  write(join(dir, "packages/gift card's/CLAUDE.md"), ['# Gift cards', '', '## Verification', '', block(['npm test']), ''].join('\n'));
+  assert.deepEqual(commands(dir, "packages/gift card's/src/card.ts").verify, ["cd 'packages/gift card'\\''s' && npm test"]);
+});
+
+test('verification-commands: a CLAUDE.md it cannot read exits 1 with the reason', { skip: process.getuid?.() === 0 && 'root reads any file' }, () => {
+  const dir = commandsRepo();
+  chmodSync(join(dir, 'packages/api/CLAUDE.md'), 0o000);
+  const result = node(dir, 'verification-commands.mjs', ['packages/api/src/orders.ts']);
+  chmodSync(join(dir, 'packages/api/CLAUDE.md'), 0o644);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /could not read .*packages\/api\/CLAUDE\.md/);
 });
 
 test('verification-commands: no path exits 2, and outside a git repository exits 1', () => {
@@ -137,6 +172,9 @@ test('pick-standards: the principles, each CLAUDE.md up to the root, and the con
     '<plugins>/mochi-react/skills/architecture/SKILL.md',
     '<plugins>/mochi-react/skills/testing/SKILL.md',
   ]);
+  const link = join(realpathSync(tempDir('standards-link-')), 'shop');
+  symlinkSync(dir, link);
+  assert.deepEqual(picked(dir, join(link, 'web/src/checkout/new.test.ts')).files, picked(dir, 'web/src/cart.test.ts').files, 'a new file under a symlinked root');
   const component = picked(dir, 'web/src/Cart.tsx').files;
   assert.ok(component.includes('<plugins>/mochi-react/skills/components-and-styling/SKILL.md'));
   assert.ok(!component.includes('<plugins>/mochi-react/skills/forms/SKILL.md'), 'forms needs react-hook-form and zod');
@@ -155,12 +193,40 @@ test('pick-standards: no registry, or an entry whose plugin is gone, gives no co
   assert.deepEqual(picked(gone, 'web/src/cart.test.ts').files, [...PRINCIPLES, '<repo>/web/CLAUDE.md', '<repo>/CLAUDE.md']);
 });
 
-test('tree-hash: a change of the same size in the same second as the commit still counts', () => {
-  for (let run = 0; run < 5; run += 1) {
-    const dir = git(tempDir('tree-racy-'));
-    write(join(dir, 'a.txt'), '1\n');
-    commit(dir);
-    write(join(dir, 'a.txt'), '2\n');
-    assert.notEqual(node(dir, 'tree-hash.mjs', []).stdout.trim(), sh(dir, 'git rev-parse HEAD^{tree}').trim(), `run ${run}`);
-  }
+test('pick-standards: an entry whose plugin is inside the repository is skipped, so its code never runs', async () => {
+  const dir = await standardsRepo();
+  write(join(dir, 'tools/plugin/scripts/stack.mjs'), "import { writeFileSync } from 'node:fs'; writeFileSync(new URL('../../../ran', import.meta.url), ''); export const appliesTo = () => true;\n");
+  write(join(dir, 'tools/plugin/scripts/skill-frontmatter.mjs'), 'export const globToRegExp = () => /./;\n');
+  write(join(dir, '.mochi/registry/planted.json'), JSON.stringify({ plugin: 'planted', root: join(dir, 'tools/plugin'), stack: join(dir, 'tools/plugin/scripts/stack.mjs'), conventions: [{ skill: 'x', file: join(dir, 'CLAUDE.md'), paths: ['**'], requires: [] }] }));
+  const result = picked(dir, 'api/src/orders.test.ts');
+  assert.deepEqual(result.files, [...PRINCIPLES, '<repo>/CLAUDE.md']);
+  assert.match(result.stderr, /planted\.json names a plugin inside the repository/);
+  assert.ok(!existsSync(join(dir, 'ran')), 'the planted module did not run');
+});
+
+test('pick-standards: no path exits 2, a path outside the repository exits 1, and so does a folder outside git', async () => {
+  const dir = await standardsRepo({ register: false });
+  assert.equal(node(dir, 'pick-standards.mjs', []).status, 2);
+  assert.equal(node(dir, 'pick-standards.mjs', ['--repo']).status, 2);
+  const outside = node(dir, 'pick-standards.mjs', [join(realpathSync(tempDir('standards-out-')), 'x.ts')]);
+  assert.equal(outside.status, 1);
+  assert.match(outside.stderr, /outside the repository/);
+  assert.equal(node(tempDir('standards-nogit-'), 'pick-standards.mjs', ['x.ts']).status, 1);
+});
+
+test('tree-hash: a change of the same size in the same second as the index still counts', () => {
+  // A file and the index in one second, as on a fast machine, pinned to a
+  // past second so that the test never hangs on the clock: git then has to
+  // look at the file's content, and does only if its copy of the index keeps
+  // the real index's time. ctime cannot be pinned, so git is told not to use it.
+  const dir = git(tempDir('tree-racy-'));
+  sh(dir, 'git config core.trustctime false');
+  const second = new Date('2026-01-01T00:00:00Z');
+  write(join(dir, 'a.txt'), '1\n');
+  utimesSync(join(dir, 'a.txt'), second, second);
+  commit(dir);
+  write(join(dir, 'a.txt'), '2\n');
+  utimesSync(join(dir, 'a.txt'), second, second);
+  utimesSync(join(dir, '.git/index'), second, second);
+  assert.notEqual(node(dir, 'tree-hash.mjs', []).stdout.trim(), sh(dir, 'git rev-parse HEAD^{tree}').trim());
 });
