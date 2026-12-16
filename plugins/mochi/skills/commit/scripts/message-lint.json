@@ -10,6 +10,8 @@
     "fix bugs",
     "fix issue",
     "fix issues",
+    "fix typo",
+    "fix typos",
     "changes",
     "change",
     "misc",
@@ -41,10 +43,10 @@
     "this pull request"
   ],
   "imperativeExceptions": [
-    "bed", "bleed", "breed", "embed", "exceed", "feed", "heed", "need", "proceed", "red", "seed", "shed", "shred", "speed", "succeed", "weed",
-    "bring", "ping", "ring", "sing", "spring", "sting", "string", "swing", "thing", "wing"
+    "bed", "bleed", "breed", "embed", "exceed", "feed", "heed", "need", "proceed", "reseed", "seed", "shed", "shred", "speed", "succeed", "weed",
+    "bring", "ping", "ring", "sing", "spring", "sting", "string", "swing", "wing"
   ],
   "pastIrregular": [
-    "began", "broke", "broken", "built", "chose", "chosen", "did", "done", "found", "gave", "given", "got", "kept", "left", "made", "ran", "taken", "took", "was", "went", "were", "wrote", "written"
+    "began", "broke", "broken", "built", "chose", "chosen", "did", "done", "found", "gave", "given", "got", "kept", "made", "ran", "taken", "took", "was", "went", "were", "wrote", "written"
   ]
 }

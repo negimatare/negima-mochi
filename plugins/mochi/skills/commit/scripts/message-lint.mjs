@@ -9,29 +9,44 @@
 //                                                      on vague and filler words
 //
 // Prints each problem on one line and exits 1, or exits 0 when there is none.
-// Wrong arguments exit 2. It also works as a commit-msg hook, which gets the
-// message file before git drops its comment lines and the diff below the
-// scissors line of `git commit -v`: neither is checked. Nor is a merge,
-// revert, fixup or squash header that git writes.
-import { readFileSync } from 'node:fs';
+// Wrong arguments exit 2. It skips what `git commit --cleanup=strip` drops:
+// comment lines, and the diff below the scissors line of `git commit -v`. It
+// also skips a merge, revert, fixup, squash or amend header that git writes.
+import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const RULES = JSON.parse(readFileSync(new URL('./message-lint.json', import.meta.url), 'utf8'));
 const SCISSORS = /^# -+ >8 -+$/m;
-const GIT_HEADER = /^(Merge |Revert "|fixup! |squash! |amend! )/;
+const GIT_HEADER = /^(?:Merge (?:branch|branches|remote-tracking branch|tag|commit|pull request) |Revert "|fixup! |squash! |amend! )/;
 // The suffixes that the commit skill allows, then the number that a squash merge on GitHub adds.
 const SUFFIX = /(?: \[[A-Z][A-Z0-9]*-\d+\])?(?: \[skip-changelog\])?(?: \(#\d+\))?$/;
 const HEADER = /^([a-z]+)(?:\(([^)]*)\))?(!)?: (.+)$/;
 const SCOPE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const TRAILER = /^[A-Za-z][\w-]*: .+$/;
+const TRAILER = /^(?:[A-Za-z][\w-]*|BREAKING CHANGE): .+$/;
 const LINK = /\bhttps?:\/\/\S+/;
-const EMOJI = /\p{Extended_Pictographic}/u;
+// A pictograph shown as an emoji, not a text symbol such as ™ or ↔.
+const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}️/u;
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const FILLER = new RegExp(`\\b(?:${RULES.filler.map(escape).join('|')})\\b`, 'i');
 
-// The text that a reader sees: no comment lines, which git drops, and no
-// code in backticks, whose words are names, not wording.
+// Code in backticks holds names, not wording.
 const prose = (line) => line.replace(/`[^`]*`/g, '``');
+
+// The trailers are the last paragraph of the body when each of its lines is
+// one, as git reads them.
+const trailerLines = (lines) => {
+  let start = lines.length;
+  while (start > 1 && lines[start - 1].trim()) start -= 1;
+  const block = lines.slice(start);
+  return start > 1 && block.length && block.every((line) => TRAILER.test(line)) ? new Set(block.map((_, i) => start + i)) : new Set();
+};
+
+// "Updated files" and "fixed the bugs" are as vague as "update files" and "fix bugs".
+const vagueForms = (subject) => {
+  const words = subject.toLowerCase().replace(/[^a-z ]/g, '').split(/\s+/).filter((word) => word && !['the', 'a', 'an', 'some'].includes(word));
+  const rest = words.slice(1).join(' ');
+  return [words[0], words[0]?.replace(/e?d$/, ''), words[0]?.replace(/d$/, '')].map((first) => `${first} ${rest}`.trim());
+};
 
 export const lint = (text, { guideline = false } = {}) => {
   const lines = text
@@ -43,11 +58,11 @@ export const lint = (text, { guideline = false } = {}) => {
   const header = lines[0] ?? '';
   if (!header.trim()) return ['header: the message is empty.'];
   if (GIT_HEADER.test(header)) return [];
-  const body = lines.slice(1);
+  const trailers = trailerLines(lines);
   const problems = [];
 
   const parsed = header.replace(SUFFIX, '').match(HEADER);
-  const subject = parsed ? parsed[4] : header;
+  const subject = parsed ? parsed[4] : header.replace(SUFFIX, '');
   if (!guideline) {
     if (!parsed) problems.push('header: write it as <type>(<scope>): <subject>, as Conventional Commits.');
     else {
@@ -63,21 +78,18 @@ export const lint = (text, { guideline = false } = {}) => {
     if (/^[a-z]+(?:ed|ing)$/.test(first) && !RULES.imperativeExceptions.includes(first))
       problems.push(`subject: "${first}" is not the imperative; write the verb as an instruction ("add", not "added" or "adding").`);
     else if (RULES.pastIrregular.includes(first)) problems.push(`subject: "${first}" is not the imperative; write the verb as an instruction.`);
-    if (body.length && body[0].trim()) problems.push('body: leave one blank line after the header.');
-    body.forEach((line, index) => {
-      if (line.length > RULES.maxBodyLine && !LINK.test(line) && !TRAILER.test(line) && /\s/.test(line.trim()))
-        problems.push(`body line ${index + 2}: ${line.length} characters; wrap at ${RULES.maxBodyLine}.`);
+    if (lines.length > 1 && lines[1].trim()) problems.push('body: leave one blank line after the header.');
+    lines.forEach((line, index) => {
+      if (index && line.length > RULES.maxBodyLine && !LINK.test(line) && !trailers.has(index) && /\s/.test(line.trim()))
+        problems.push(`body line ${index + 1}: ${line.length} characters; wrap at ${RULES.maxBodyLine}.`);
     });
   }
 
-  // "Updated files" and "fixed bugs" are as vague as their imperatives.
-  const normalised = subject.toLowerCase().replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim();
-  const forms = [normalised, normalised.replace(/^(\w+?)e?d\b/, '$1'), normalised.replace(/^(\w+?)d\b/, '$1')];
-  if (forms.some((form) => RULES.vagueSubjects.includes(form))) problems.push(`subject: "${subject}" is too vague; say what changes and where.`);
-  // A trailer or a line with a link is a reference, such as the
-  // attribution line that a session adds, not wording.
-  [header, ...body].forEach((line, index) => {
-    if (index > 0 && (TRAILER.test(line) || LINK.test(line))) return;
+  if (vagueForms(subject).some((form) => RULES.vagueSubjects.includes(form))) problems.push(`subject: "${subject}" is too vague; say what changes and where.`);
+  // A trailer or a line with a link is a reference, such as the attribution
+  // line that a session adds, not wording.
+  lines.forEach((line, index) => {
+    if (trailers.has(index) || (index && LINK.test(line))) return;
     const where = index ? `body line ${index + 1}` : 'header';
     const text = prose(line);
     const word = text.match(FILLER)?.[0];
@@ -87,7 +99,9 @@ export const lint = (text, { guideline = false } = {}) => {
   return problems;
 };
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// The real path on both sides: the plugin can sit below a symbolic link,
+// such as /tmp or /var on macOS.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const guideline = args.includes('--guideline');
   const files = args.filter((arg) => arg !== '--guideline');

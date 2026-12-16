@@ -423,8 +423,9 @@ command restacks the branch when the part below changes or merges, as
   and adds files by explicit path. Then it runs the verification commands. It
   writes a Conventional Commits message that gives the reason for the change,
   in STE. A commit guideline in your `CLAUDE.md` wins.
-- A script checks each message before the commit: the format, an imperative
-  verb, and no vague subject ("fix bug"), filler word ("leverage") or emoji.
+- A script checks each message before the commit: the format, no past or
+  `-ing` verb first, and no vague subject ("fix bug"), filler word
+  ("leverage") or emoji.
   Claude rewrites a message that fails, at most two times. Then it stops and
   shows you the problems. With a commit guideline in your `CLAUDE.md`, the
   script checks only for vague and filler words.
