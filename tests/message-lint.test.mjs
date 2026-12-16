@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { lint } from '../plugins/mochi/skills/committer/scripts/message-lint.mjs';
+import { lint, lintBody, lintTitle } from '../plugins/mochi/scripts/message-lint.mjs';
 
-const SCRIPT = fileURLToPath(new URL('../plugins/mochi/skills/committer/scripts/message-lint.mjs', import.meta.url));
+const SCRIPT = fileURLToPath(new URL('../plugins/mochi/scripts/message-lint.mjs', import.meta.url));
 const run = (message, ...args) => {
   const file = join(mkdtempSync(join(tmpdir(), 'message-lint-')), 'COMMIT_MSG');
   writeFileSync(file, message);
@@ -140,4 +140,82 @@ test('a bad message exits 1 with one line per problem, and wrong arguments exit 
   assert.deepEqual(lint(''), ['header: the message is empty.']);
   assert.equal(spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8' }).status, 2);
   assert.equal(spawnSync(process.execPath, [SCRIPT, '/no/such/file'], { encoding: 'utf8' }).status, 2);
+});
+
+const FOOTER = '🍁 Generated with Negima Mochi powered by [Claude Code](https://claude.com/claude-code)';
+const BODY = `## TL;DR
+
+The cart counts its items with \`prices.length\`, so each cart shows the right count. See [the request](https://example.com/issues/12).
+
+## Why
+
+A cache keyed by the prices gave one count for two carts with the same prices, and the length needs no cache. A memoised count lost: the list is short.
+
+- The \`robust\` flag keeps its name.
+- The old \`leverage()\` helper is gone.
+
+\`\`\`ts
+// a robust cache, seamless ✨
+\`\`\`
+
+---
+
+${FOOTER}
+`;
+
+test('a pull request title follows the header rules on one line, with the ticket of the request', () => {
+  assert.deepEqual(lintTitle('feat(cart): count the items directly\n'), []);
+  assert.deepEqual(lintTitle('feat(cart): count the items directly [SHOP-12]', { ticket: 'SHOP-12' }), []);
+  assert.match(lintTitle('feat(cart): count the items directly', { ticket: 'SHOP-12' })[0], /add " \[SHOP-12\]"/);
+  assert.match(lintTitle('Updated files.')[0], /^title: write it as/);
+  assert.match(lintTitle('feat(cart): count the items\nsecond line').at(-1), /one line/);
+  assert.deepEqual(lintTitle(''), ['title: the title is empty.']);
+});
+
+test('a pull request body by the rules passes: code, links and the footer are not wording', () => {
+  assert.deepEqual(lintBody(BODY), []);
+});
+
+test('each body rule names its problem', () => {
+  const cases = [
+    [BODY.replace('The cart counts', 'This PR counts'), /body line 3: "This PR" is filler/],
+    [BODY.replace('A memoised count lost', 'A comprehensive count lost'), /"comprehensive" is filler/],
+    [BODY.replace('the list is short.', 'the list is short. ✨'), /body line 7: remove the emoji/],
+    [BODY.replace('so each cart', 'so each\ncart'), /body line 4: it goes on with the paragraph of line 3/],
+    [BODY.replace('## Why', '## Reasons'), /add the "Why" section/],
+    [BODY.replace('## Why', '## Why\n\nText.\n\n## Test plan'), /remove "Test plan"/],
+    [BODY.replace(FOOTER, '🤖 Generated with [Claude Code](https://claude.com/claude-code)'), /remove "🤖 Generated with/],
+    [`${BODY}\nCo-Authored-By: Shop Bot <bot@example.com>\n`, /footer: end the body with/],
+    [BODY.replace('A cache keyed', '<One paragraph for each decision: the reason, and the alternative that lost. Each drift from the plan, with its reason.>\n\nA cache keyed'), /replace the template's placeholder/],
+  ];
+  for (const [body, problem] of cases) assert.ok(lintBody(body).some((line) => problem.test(line)), `${problem}: ${lintBody(body)}`);
+});
+
+test('the Screenshots section comes only with images', () => {
+  const shots = BODY.replace('---', '## Screenshots\n\n| Before | After |\n|---|---|\n| ![Before](</tmp/a b/before.png>) | ![After](</tmp/a b/after.png>) |\n\n---');
+  assert.deepEqual(lintBody(shots, { images: true }), []);
+  assert.match(lintBody(shots).join('\n'), /remove "Screenshots"; the request gives no images/);
+  assert.match(lintBody(BODY, { images: true }).join('\n'), /add the "Screenshots" section/);
+});
+
+test('with a repo template, the body has its sections and the kit footer', () => {
+  const templateText = '## Summary\n\n## Testing\n';
+  const body = `## Summary\n\nThe cart counts its items directly.\n\n## Testing\n\nThe cart tests cover the count.\n\n---\n\n${FOOTER}\n`;
+  assert.deepEqual(lintBody(body, { template: '/repo/.github/pull_request_template.md', templateText }), []);
+  assert.match(lintBody(body.replace('## Testing', '## Tests'), { template: '/repo/t.md', templateText }).join('\n'), /add the "Testing" section/);
+});
+
+test('the title and body modes on the command line, with the request', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'message-lint-pr-'));
+  writeFileSync(join(dir, 'title.txt'), 'feat(cart): count the items directly\n');
+  writeFileSync(join(dir, 'body.md'), BODY);
+  writeFileSync(join(dir, 'request.json'), JSON.stringify({ params: { ticket: 'SHOP-12' } }));
+  const node = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
+  assert.equal(node('--title', join(dir, 'title.txt')).status, 0);
+  assert.equal(node('--title', join(dir, 'title.txt'), '--request', join(dir, 'request.json')).status, 1);
+  assert.equal(node('--body', join(dir, 'body.md'), '--request', join(dir, 'request.json')).status, 0);
+  writeFileSync(join(dir, 'missing.json'), JSON.stringify({ params: { template: join(dir, 'no-such-template.md') } }));
+  assert.equal(node('--body', join(dir, 'body.md'), '--request', join(dir, 'missing.json')).status, 2);
+  assert.equal(node('--title', '--body', join(dir, 'body.md')).status, 2);
+  assert.equal(node('--body', join(dir, 'body.md'), '--guideline').status, 2);
 });

@@ -1,6 +1,7 @@
-// Checks a commit message by the rules of the committer skill, so that a
-// message on any model meets them. The lists are in message-lint.json, to
-// tune without a code change. It calls no git, so it runs in a sandbox too.
+// Checks a commit message, a pull request title or a pull request body by
+// the rules of the committer and pr-writer skills, so that a message on any
+// model meets them. The lists are in message-lint.json, to tune without a
+// code change. It calls no git, so it runs in a sandbox too.
 //
 //   node message-lint.mjs <message file>               all the rules
 //   node message-lint.mjs <message file> --guideline   the project's own commit
@@ -10,6 +11,15 @@
 //   ... --request <request.json>                       the message ends with the
 //                                                      request's params.trailers,
 //                                                      and has no other attribution
+//   node message-lint.mjs --title <file> [--request <request.json>]
+//                                                      a pull request title: one
+//                                                      line, the header rules, and
+//                                                      the request's params.ticket
+//   node message-lint.mjs --body <file> [--request <request.json>]
+//                                                      a pull request body: the
+//                                                      wording rules, the sections of
+//                                                      params.template, and the kit's
+//                                                      footer as the only attribution
 //
 // Prints each problem on one line and exits 1, or exits 0 when there is none.
 // Wrong arguments exit 2. It skips what `git commit --cleanup=strip` drops:
@@ -110,21 +120,109 @@ export const lint = (text, { guideline = false, trailers: required } = {}) => {
   return problems;
 };
 
+// A pull request title is the header of the squash commit: one line, by the
+// header rules. With a ticket, the title names it.
+export const lintTitle = (text, { ticket } = {}) => {
+  const lines = text.replace(/\r\n/g, '\n').split('\n').filter((line) => line.trim());
+  if (!lines.length) return ['title: the title is empty.'];
+  const problems = lint(lines[0]).map((problem) => problem.replace(/^header:/, 'title:'));
+  if (lines.length > 1) problems.push('title: write the title on one line.');
+  if (ticket && !lines[0].includes(`[${ticket}]`)) problems.push(`title: add " [${ticket}]" at the end, as the request gives it.`);
+  return problems;
+};
+
+const KIT_TEMPLATE = fileURLToPath(new URL('../skills/pr/assets/pr-body.md', import.meta.url));
+const HEADING = /^#{1,3} +(.+?)\s*#*$/;
+const LIST = /^\s*(?:[-*+]|\d+[.)])\s/;
+const TABLE = /^\s*\|/;
+const RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+const FENCE = /^\s*(?:```|~~~)/;
+const PLACEHOLDER = /^<[^>]+>$/;
+const headingsOf = (lines) => {
+  const found = [];
+  let fenced = false;
+  for (const line of lines) {
+    if (FENCE.test(line)) fenced = !fenced;
+    else if (!fenced && HEADING.test(line)) found.push(line.match(HEADING)[1].trim());
+  }
+  return found;
+};
+// Links, images and code hold names and paths, not wording.
+const bodyProse = (line) =>
+  prose(line)
+    .replace(/!\[[^\]]*\]\((?:<[^>]*>|[^)]*)\)/g, '')
+    .replace(/\[([^\]]*)\]\((?:<[^>]*>|[^)]*)\)/g, '$1')
+    .replace(/\bhttps?:\/\/\S+/g, '');
+
+// A pull request body: the wording rules of a commit body, the sections of
+// its template, each paragraph on one line (GitHub shows each newline), and
+// the 🍁 footer of the kit's pr-body.md as its last line and its only
+// attribution, whichever template the body fills.
+export const lintBody = (text, { template = KIT_TEMPLATE, images = false, templateText } = {}) => {
+  const footer = readFileSync(KIT_TEMPLATE, 'utf8').split('\n').filter((line) => ATTRIBUTION.test(line.trim())).at(-1)?.trim();
+  const templateLines = (templateText ?? readFileSync(template, 'utf8')).split('\n');
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  while (lines.length && !lines.at(-1).trim()) lines.pop();
+  if (!lines.some((line) => line.trim())) return ['body: the body is empty.'];
+  const problems = [];
+
+  // The template's sections, and Screenshots only with images.
+  const allowed = new Set(headingsOf(templateLines));
+  const written = headingsOf(lines);
+  for (const heading of allowed) if (heading !== 'Screenshots' && !written.includes(heading)) problems.push(`section: add the "${heading}" section of the template.`);
+  if (images && allowed.has('Screenshots') && !written.includes('Screenshots')) problems.push('section: add the "Screenshots" section of the template.');
+  for (const heading of written) {
+    if (!allowed.has(heading)) problems.push(`section: remove "${heading}"; the template has no such section.`);
+    else if (heading === 'Screenshots' && !images) problems.push('section: remove "Screenshots"; the request gives no images.');
+  }
+  const placeholders = new Set(templateLines.map((line) => line.trim()).filter((line) => PLACEHOLDER.test(line)));
+
+  let fenced = false;
+  let previous = '';
+  lines.forEach((line, index) => {
+    const where = `body line ${index + 1}`;
+    const trimmed = line.trim();
+    if (FENCE.test(line)) {
+      fenced = !fenced;
+      previous = '';
+      return;
+    }
+    if (fenced) return;
+    if (placeholders.has(trimmed)) problems.push(`${where}: replace the template's placeholder with the text.`);
+    if (ATTRIBUTION.test(trimmed)) {
+      if (trimmed !== footer) problems.push(`${where}: remove "${trimmed}"; the body's only attribution is the kit's footer.`);
+      previous = '';
+      return;
+    }
+    const plain = trimmed && !HEADING.test(trimmed) && !TABLE.test(line) && !RULE.test(line) && !LIST.test(line);
+    if (plain && previous) problems.push(`${where}: it goes on with the paragraph of line ${index}; write each paragraph on one line.`);
+    previous = plain || LIST.test(line) ? trimmed : '';
+    const words = bodyProse(line);
+    const word = words.match(FILLER)?.[0];
+    if (word) problems.push(`${where}: "${word}" is filler; say what it does instead.`);
+    if (EMOJI.test(words)) problems.push(`${where}: remove the emoji.`);
+  });
+  if (footer && lines.at(-1).trim() !== footer) problems.push(`footer: end the body with "${footer}".`);
+  return problems;
+};
+
 // The real path on both sides: the plugin can sit below a symbolic link,
 // such as /tmp or /var on macOS.
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
+  const flags = ['--guideline', '--title', '--body'];
+  const mode = args.includes('--title') ? 'title' : args.includes('--body') ? 'body' : 'commit';
   const guideline = args.includes('--guideline');
   const at = args.indexOf('--request');
-  const files = args.filter((arg, index) => arg !== '--guideline' && (at === -1 || (index !== at && index !== at + 1)));
-  if (files.length !== 1 || (at !== -1 && !args[at + 1])) {
-    console.error('usage: node message-lint.mjs <message file> [--guideline] [--request <request.json>]');
+  const files = args.filter((arg, index) => !flags.includes(arg) && (at === -1 || (index !== at && index !== at + 1)));
+  if (files.length !== 1 || (at !== -1 && !args[at + 1]) || (args.includes('--title') && args.includes('--body')) || (guideline && mode !== 'commit')) {
+    console.error('usage: node message-lint.mjs <message file> [--guideline] [--request <request.json>]\n       node message-lint.mjs --title|--body <file> [--request <request.json>]');
     process.exit(2);
   }
-  let trailers;
+  let params = {};
   if (at !== -1) {
     try {
-      trailers = JSON.parse(readFileSync(args[at + 1], 'utf8')).params?.trailers ?? [];
+      params = JSON.parse(readFileSync(args[at + 1], 'utf8')).params ?? {};
     } catch (error) {
       console.error(`message-lint: cannot read the request ${args[at + 1]} (${error.code ?? error.message}).`);
       process.exit(2);
@@ -137,7 +235,18 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     console.error(`message-lint: cannot read ${files[0]} (${error.code}).`);
     process.exit(2);
   }
-  const problems = lint(text, { guideline, trailers });
+  let problems;
+  try {
+    problems =
+      mode === 'title'
+        ? lintTitle(text, { ticket: params.ticket })
+        : mode === 'body'
+          ? lintBody(text, { template: params.template ?? KIT_TEMPLATE, images: Boolean(params.images) })
+          : lint(text, { guideline, trailers: at === -1 ? undefined : (params.trailers ?? []) });
+  } catch (error) {
+    console.error(`message-lint: cannot read the template ${params.template} (${error.code ?? error.message}).`);
+    process.exit(2);
+  }
   for (const problem of problems) console.error(`message-lint: ${problem}`);
   process.exit(problems.length ? 1 : 0);
 }
