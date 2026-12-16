@@ -1,0 +1,84 @@
+// Creates the step folder of a role and writes its request.json, the first
+// step of a call by the role contract (contract/role-contract.md). The
+// facts come from the arguments, never from a guess: the coordinator gives
+// the head and the base, and the script counts the steps.
+//
+//   node role-step.mjs <role> --run <id> --head <sha> --base <ref> [--repo <path>] [--stdin]
+//
+// The folder is <repo>/.mochi/runs/<id>/<nn>-<role>/, with <nn> one more than
+// the last step of the run. <repo> is the current folder by default. With
+// --stdin, it reads a JSON object with "inputs", "params" and "quoted" from
+// standard input, for example from a quoted heredoc. It writes
+// .mochi/.gitignore with "*" when it is missing, so that no project needs a
+// change to keep the runs out of a commit.
+//
+// Prints the step folder and exits 0. A request that breaks the contract
+// exits 1 with each problem and creates nothing. Wrong arguments exit 2.
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DEFAULT_ROLES, requestProblems } from './role-result-check.mjs';
+
+export const nextStep = (runDir, role) => {
+  const last = existsSync(runDir)
+    ? Math.max(0, ...readdirSync(runDir).map((name) => Number(name.match(/^(\d{2})-/)?.[1] ?? 0)))
+    : 0;
+  return `${String(last + 1).padStart(2, '0')}-${role}`;
+};
+
+export const createStep = ({ role, run, head, base, repo, extra = {} }, rolesPath = DEFAULT_ROLES) => {
+  const unknown = Object.keys(extra).filter((key) => !['inputs', 'params', 'quoted'].includes(key));
+  if (unknown.length) return { problems: [`standard input: unknown field ${unknown.map((key) => `"${key}"`).join(', ')}; give inputs, params and quoted.`] };
+  const roles = JSON.parse(readFileSync(rolesPath, 'utf8'));
+  const root = resolve(repo);
+  const runDir = join(root, '.mochi/runs', run ?? '');
+  const request = {
+    contract: 1,
+    role,
+    step: nextStep(runDir, role),
+    run,
+    repo: root,
+    base,
+    head,
+    inputs: { prior: [], ...extra.inputs },
+    params: { ...extra.params },
+    quoted: extra.quoted ?? [],
+  };
+  const problems = requestProblems(request, roles);
+  if (problems.length) return { problems };
+  const folder = join(runDir, request.step);
+  mkdirSync(folder, { recursive: true });
+  const ignore = join(root, '.mochi/.gitignore');
+  if (!existsSync(ignore)) writeFileSync(ignore, '*\n');
+  writeFileSync(join(folder, 'request.json'), `${JSON.stringify(request, null, 2)}\n`);
+  return { problems: [], folder };
+};
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const value = (flag) => {
+    const at = args.indexOf(flag);
+    return at === -1 ? undefined : args[at + 1];
+  };
+  const role = args[0];
+  const [run, head, base] = ['--run', '--head', '--base'].map(value);
+  if (!role || role.startsWith('--') || !run || !head || !base) {
+    console.error('usage: node role-step.mjs <role> --run <id> --head <sha> --base <ref> [--repo <path>] [--stdin]');
+    process.exit(2);
+  }
+  let extra = {};
+  if (args.includes('--stdin')) {
+    try {
+      extra = JSON.parse(readFileSync(0, 'utf8'));
+    } catch (error) {
+      console.error(`role-step: standard input is not a JSON object (${error.message}).`);
+      process.exit(2);
+    }
+  }
+  const { problems, folder } = createStep({ role, run, head, base, repo: value('--repo') ?? process.cwd(), extra });
+  if (problems.length) {
+    for (const problem of problems) console.error(`role-step: ${problem}`);
+    process.exit(1);
+  }
+  console.log(folder);
+}
