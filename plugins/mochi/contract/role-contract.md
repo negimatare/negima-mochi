@@ -224,3 +224,44 @@ Why the committer is safe on Haiku:
   commit.
 - **Evals on its own model:** the `commit-*` cases run with the committer on
   Haiku.
+
+## 9. The PR writer
+
+The `pr-writer` skill is a fixed role: forked, on Haiku at medium effort.
+The `pr` skill is its coordinator in the main session: it checks the
+branch, finds the plan and the review file, deals with an open High
+finding, writes the request, shows the draft, asks the user, and posts.
+The writer writes the title, the body and the candidate comments.
+
+Its `params`:
+
+| Field | Required | Meaning |
+|---|---|---|
+| `template` | yes | the template to fill: the one the project's `CLAUDE.md` names, else the repository's `.github/pull_request_template.md`, else the kit's `skills/pr/assets/pr-body.md` |
+| `ticket` | no | a tracker ID, for the title |
+| `links` | no | the links to the request |
+| `images` | no | `{ "before", "after" }`: the screenshots' paths, or the image URLs of a posted body |
+| `answers` | no | the user's reasons for drifts, each `{ "drift", "reason" }` |
+| `known-gaps` | no | open findings that the user decided not to fix |
+
+Its `inputs`: `plan`, when the branch has one. It never gets the review
+file: the coordinator deals with the open findings, and a decided gap
+comes as `known-gaps`.
+
+Its steps: check the start; read the final diff, the plan and the review
+file; write `title.txt` and `body.md` in the step folder; check them with
+`message-lint.mjs --title` and `--body` (a third failure: `ESCALATE`,
+`needs-judgment`, with the drafts kept); list the candidate comments;
+write `result.json`. Its `outputs`: `title` and `body` (the paths of
+`title.txt` and `body.md`, which the coordinator shows and posts as they
+are), `candidates` (`{ path, line, kind, text }`) and `drifts`
+(`{ text, reason }`, with `reason: null` when nothing gives one: the
+coordinator asks the user).
+
+`message-lint.mjs --body` checks the wording of the prose (outside code,
+links and images), the `#` headings of the request's template
+(`Screenshots` only with `images`), that each paragraph is one line, and
+that the body ends with the 🍁 footer of the kit's `pr-body.md`, with any
+template, which is its only attribution line: a forked skill would
+otherwise add its own session's.
+

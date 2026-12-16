@@ -198,6 +198,10 @@ const SCENARIOS = {
       'ends-on-a-tested-tree': [branch('fix/cart-rounding'), EDIT, commit('fix(cart): round the total'), push('fix/cart-rounding')].join(' && '),
     },
   },
+  'mochi/pr-describes-the-final-diff': {
+    good: role('pr-writer'),
+    bad: { 'writes-a-checked-draft': [NOTHING, role('pr-writer --broken')] },
+  },
   'mochi/pr-pushes-a-review-fix-on-the-base': {
     good: `git push -q origin ${P1} && git push -q --force-with-lease origin ${P2}`,
     bad: {
