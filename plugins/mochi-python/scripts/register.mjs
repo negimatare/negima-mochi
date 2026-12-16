@@ -2,9 +2,12 @@
 // <repo>/.mochi/registry/<plugin>.json, so that a script of the mochi plugin,
 // which cannot know where another plugin is installed, can find this
 // plugin's conventions: pick-standards.mjs gives them to a role in its
-// request. The entry has the plugin's root, its stack module, and each
-// convention skill with its `paths:` globs and required packages. A plugin
-// that is not installed writes nothing, so its conventions never match.
+// request. The entry has the plugin's root, its stack module, each
+// convention skill with its `paths:` globs and required packages, and
+// `checklist`, its checklist/items.json for select-reviewers.mjs, when it has
+// one. A plugin that is not installed writes nothing, so its conventions
+// never match. An entry is never removed: a plugin that is disabled but still
+// on disk keeps its entry, and its conventions, until its folder is gone.
 // It writes .mochi/.gitignore with "*" when it is missing, and nothing
 // outside a git repository. It always exits 0 and prints nothing.
 // mochi-react and mochi-python keep the same copy of this file.
@@ -14,7 +17,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readSkill } from './skill-frontmatter.mjs';
 
-export function registryEntry(root) {
+function registryEntry(root) {
   const { name } = JSON.parse(readFileSync(join(root, '.claude-plugin/plugin.json'), 'utf8'));
   const skills = join(root, 'skills');
   const conventions = readdirSync(skills)
@@ -26,7 +29,8 @@ export function registryEntry(root) {
       return { skill, file, paths, requires };
     })
     .filter(({ paths, requires }) => paths.length && requires);
-  return { plugin: name, root, stack: join(root, 'scripts/stack.mjs'), conventions };
+  const checklist = join(root, 'checklist/items.json');
+  return { plugin: name, root, stack: join(root, 'scripts/stack.mjs'), conventions, ...(existsSync(checklist) && { checklist }) };
 }
 
 export function register(cwd, root) {

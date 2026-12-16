@@ -21,6 +21,9 @@ const run = (plugin, script, input, args = []) => {
   const root = join(PLUGINS, plugin);
   const result = spawnSync(process.execPath, [join(root, 'scripts', script), ...args], {
     input: JSON.stringify(input),
+    // The hook's own folder, as Claude Code starts it: a hook that ignored
+    // input.cwd would write into the kit, not into the test's folder.
+    cwd: input.cwd ?? TMP,
     encoding: 'utf8',
     env: { ...ENV, TMPDIR: TMP, CLAUDE_PLUGIN_ROOT: root },
   });
@@ -63,6 +66,19 @@ test('register: each stack plugin writes its root, stack module and conventions,
   assert.deepEqual(react.conventions.find((c) => c.skill === 'testing').requires, []);
   assert.equal(readFileSync(join(dir, '.mochi/.gitignore'), 'utf8'), '*\n');
   assert.equal(sh(dir, 'git status --porcelain --ignored=no -- .mochi'), '', 'git ignores the registry');
+  assert.equal(react.checklist, undefined, 'no checklist/items.json, no checklist');
+});
+
+test('register: a plugin with checklist/items.json names it, for select-reviewers', async () => {
+  const dir = repo();
+  const plugin = join(tempDir('registry-plugin-'), 'shop-stack');
+  write(join(plugin, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'shop-stack' }));
+  write(join(plugin, 'skills/orders/SKILL.md'), '---\nname: orders\npaths:\n  - "src/orders/**"\n---\n# Orders\n');
+  write(join(plugin, 'checklist/items.json'), '{ "items": [] }\n');
+  const { register } = await import(join(PLUGINS, 'mochi-react/scripts/register.mjs'));
+  const entry = JSON.parse(readFileSync(register(dir, plugin), 'utf8'));
+  assert.equal(entry.checklist, join(plugin, 'checklist/items.json'));
+  assert.deepEqual(entry.conventions.map((c) => c.skill), ['orders']);
 });
 
 test('register: outside a git repository it writes nothing and exits 0', () => {
