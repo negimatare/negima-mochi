@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { defaultBranches } from '../plugins/mochi/scripts/default-branch.mjs';
@@ -18,6 +18,13 @@ const repo = (claude) => {
 };
 const run = (cwd, ...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8', env: ENV });
 const integration = (claude) => defaultBranches(repo(claude)).integration;
+
+test('the script also runs from a plugin folder below a symbolic link', () => {
+  const link = join(tempDir('default-branch-link-'), 'scripts');
+  symlinkSync(dirname(SCRIPT), link);
+  const result = spawnSync(process.execPath, [join(link, 'default-branch.mjs')], { cwd: repo(), encoding: 'utf8', env: ENV });
+  assert.equal(result.stdout, 'main\n', result.stderr);
+});
 
 test('the line of the root CLAUDE.md names the integration branch, also from a sub folder', () => {
   const dir = repo('# Shop\n\n- Branch off it.\n\nIntegration branch: `develop`\n');

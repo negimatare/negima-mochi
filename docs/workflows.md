@@ -49,8 +49,9 @@ list in `CLAUDE.md`:
 - Before each push of `/mochi:pr`, and before a commit push to a branch
   with an open pull request, Claude runs the verification commands and this
   list. When a command fails, Claude does not push, and it names the
-  command. You can still tell Claude to push. Without `gh`, the commit step
-  cannot see the pull request: it says so, and pushes without the list.
+  command. You can still tell Claude to push. Without `gh`, the committer
+  cannot see the pull request, unless you say that it is open: Claude says
+  so, and pushes without the list.
 
 **Lint presets.** When a stack plugin ships a lint preset, setup proposes it
 first. For ESLint, it copies the preset beside your config and spreads it
@@ -419,16 +420,23 @@ command restacks the branch when the part below changes or merges, as
 
 ## Branches and commits
 
-- Build and fix-bug commit through one internal step. This step pulls first
-  and adds files by explicit path. Then it runs the verification commands. It
-  writes a Conventional Commits message that gives the reason for the change,
-  in STE. A commit guideline in your `CLAUDE.md` wins.
+- Build and fix-bug commit through one internal step. The session groups the
+  changes by concern, and chooses the files and the reason for each commit.
+  Then it gives each commit to the committer, which runs on Haiku in a
+  separate context. The committer pulls first and adds the files by explicit
+  path. Then it runs the verification commands. It writes a Conventional
+  Commits message that gives the reason for the change, in STE. A commit
+  guideline in your `CLAUDE.md` wins.
 - A script checks each message before the commit: the format, no past or
   `-ing` verb first, and no vague subject ("fix bug"), filler word
-  ("leverage") or emoji.
-  Claude rewrites a message that fails, at most two times. Then it stops and
-  shows you the problems. With a commit guideline in your `CLAUDE.md`, the
+  ("leverage") or emoji. The committer rewrites a message that fails, at most
+  two times. Then Claude shows you the problems and the last message, and
+  commits it when you agree. With a commit guideline in your `CLAUDE.md`, the
   script checks only for vague and filler words.
+- The committer never asks you anything. A rebase conflict, a failed check or
+  a rejected push comes back to the session, which tells you. Each commit
+  leaves its request and its result in `.mochi/runs/`, a folder that git
+  ignores by itself.
 - On the default branch, the first commit makes a feature branch with the
   name `<type>/<slug>`, for example `feat/csv-export`. For a stacked part, the
   first commit makes the branch from the part below.

@@ -32,7 +32,7 @@ The kit uses the Claude Code plugin layout and the
   finds these sections by their headings: "You own", "Severity", "After tidy",
   "Others own" and "Output". If you rename one of these headings, also edit
   `agents/quick-reviewer.md`.
-- **The colour of an agent shows its role.** A role has the same colour in all
+- **The colour of an agent shows its kind of work.** A role has the same colour in all
   plugins, so two reviewers of one step never have the same colour:
 
   | Colour | Role |
@@ -46,8 +46,8 @@ The kit uses the Claude Code plugin layout and the
   | Blue | Stack conventions |
   | Pink | API contract |
 
-  Claude Code has only these eight colours. A new role uses the colour of the
-  nearest role.
+  Claude Code has only these eight colours. A new kind of work uses the
+  colour of the nearest one.
 - **The principles are split by reader**, in `principles/` of the mochi
   plugin:
 
@@ -64,8 +64,15 @@ The kit uses the Claude Code plugin layout and the
   that it needs from their `${CLAUDE_PLUGIN_ROOT}` paths. The accessibility
   reviewer and the agents of the stack plugins read none of them. Put a new
   rule in the file of the readers that apply it.
+- **A role** is an agent or a forked skill that does one job for a
+  coordinator, by the role contract in `contract/role-contract.md` of the
+  mochi plugin: a `request.json` in, a `result.json` and a one-line reply
+  out, checked by `scripts/role-result-check.mjs`. The plugin's `roles.json`
+  gives each role's model and effort, and kit-rules checks that the
+  frontmatter matches. The `committer` skill is the first role; the
+  `commit` skill coordinates it.
 - **Hook scripts** are in the `scripts/` folder of the plugin, next to
-  `hooks/`.
+  `hooks/`, with the scripts of the role contract.
 - **Lint presets** are in the `presets/` folder of a stack plugin: the
   rules of its skills that a linter enforces, as a config that
   `/mochi:setup-project` copies or merges into a project. A skill of the
@@ -151,8 +158,8 @@ Four of these tests check the kit itself:
   agent ids in skill text and in graders, the layout and tags of the eval
   cases, versions in docs examples, the shape of `CHANGELOG.md`, that a skill
   names each preset, and that each `${CLAUDE_PLUGIN_ROOT}` path in the text of
-  a plugin exists. Run `node scripts/kit-rules.mjs` to see each problem with
-  its file.
+  a plugin exists, and each `roles.json` with the frontmatter of its roles.
+  Run `node scripts/kit-rules.mjs` to see each problem with its file.
 - **`presets.test.mjs`** runs each lint preset with the real linter on
   planted violations. The kit installs nothing, so the test skips when the
   linter is missing. The GitHub workflow `Lint presets` installs pinned

@@ -1,0 +1,18 @@
+{
+  "contract": 1,
+  "roles": {
+    "committer": {
+      "title": "Committer",
+      "runs-as": { "skill": "committer", "context": "fork" },
+      "kind": "fixed",
+      "model": "haiku",
+      "effort": "low",
+      "fallback": { "model": "sonnet", "effort": "medium" },
+      "access": "git",
+      "writes": ["the git index", "commits", "a feature branch", "its step folder"],
+      "inputs": ["scope", "why"],
+      "verdicts": ["COMMITTED", "NOTHING-TO-COMMIT"],
+      "evals": ["commit-*"]
+    }
+  }
+}

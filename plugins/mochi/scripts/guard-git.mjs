@@ -6,7 +6,7 @@
 // command is read as a shell reads it, so the words of a commit message, a
 // quoted string, a comment or a heredoc are not commands.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defaultBranches } from './default-branch.mjs';
@@ -290,11 +290,13 @@ const REASONS = {
     'This pushes the default branch. The mochi skills never push it: push a feature branch and open a pull request.',
   force:
     'This is a force push without --force-with-lease, which can delete commits that another person pushed. Use --force-with-lease, as the mochi pr skill does.',
-  all: 'This stages or commits every change, which can take in working state (.plans/, .reviews/, scratch files). The mochi commit skill stages by explicit path.',
-  verify: 'This skips the git hooks. The mochi commit skill fixes the cause of a failing hook instead.',
+  all: 'This stages or commits every change, which can take in working state (.plans/, .reviews/, scratch files). The mochi committer skill stages by explicit path.',
+  verify: 'This skips the git hooks. The mochi committer skill reports a failing hook instead.',
 };
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// The real path on both sides: the plugin can sit below a symbolic link,
+// such as /tmp or /var on macOS.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const input = JSON.parse(readFileSync(0, 'utf8'));
     const command = input.tool_input?.command;
