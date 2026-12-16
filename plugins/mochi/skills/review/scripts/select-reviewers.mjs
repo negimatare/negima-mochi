@@ -59,7 +59,7 @@ const pathRule = (rule) => {
   const clean = rule.replace(/^\.\//, '');
   if (/[*?]/.test(clean)) return globToRegExp(clean);
   const folder = clean.replace(/\/$/, '');
-  return new RegExp(`^${folder.replace(/[.+^${}()|[\]\\]/g, '\\$&')}(?:/.*)?$`);
+  return { test: (path) => path === folder || path.startsWith(`${folder}/`) };
 };
 
 // The bullets under each "## " heading of a Markdown file, by heading.

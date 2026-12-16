@@ -40,7 +40,7 @@
 // - A builder's "wrong" on a finding the vote confirmed is a disagreement.
 import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addedLines } from './diff-lines.mjs';
 
@@ -73,7 +73,9 @@ const parse = (argv) => {
     } else positional.push(rest[at]);
   }
   if (!command) throw new UsageError('give a command');
-  if (!flags.id || !/^[A-Za-z0-9._-]+$/.test(flags.id)) throw new UsageError('--id <pr number or slug> is required (letters, digits, . _ -)');
+  const safe = (value) => /^[A-Za-z0-9._-]+$/.test(value);
+  if (!flags.id || !safe(flags.id)) throw new UsageError('--id <pr number or slug> is required (letters, digits, . _ -)');
+  if (flags.from !== undefined && !safe(flags.from)) throw new UsageError('--from takes an ID: letters, digits, . _ -');
   return { command, flags, positional };
 };
 
@@ -85,10 +87,13 @@ const save = (path, data) => {
 };
 
 const repoRoot = (repo) => execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+// REV-<YYYYMMDD>-<id>.json, compared as a string: the ID is never part of
+// a regular expression.
+const PREFIX = 'REV-YYYYMMDD-'.length;
+const isFileOf = (name, id) => name.length === PREFIX + id.length + '.json'.length && name.startsWith('REV-') && /^\d{8}-$/.test(name.slice(4, PREFIX)) && name.endsWith(`-${id}.json`);
 const findFile = (dir, id) => {
   if (!existsSync(dir)) return null;
-  const pattern = new RegExp(`^REV-(\\d{8})-${id.replace(/\./g, '\\.')}\\.json$`);
-  const found = readdirSync(dir).filter((name) => pattern.test(name)).sort();
+  const found = readdirSync(dir).filter((name) => isFileOf(name, id)).sort();
   return found.length ? join(dir, found[found.length - 1]) : null;
 };
 
@@ -109,7 +114,9 @@ const same = (a, b) => a.path === b.path && a.class === b.class;
 const initial = (area) => ((area.split(' — ')[1] ?? '').match(/[A-Za-z]/)?.[0] ?? area.match(/[A-Za-z]/)?.[0] ?? 'X').toUpperCase();
 const nextId = (data, area) => {
   const letter = initial(area);
-  const numbers = data.findings.map((finding) => finding.id.match(new RegExp(`^${letter}-(\\d+)$`))?.[1]).filter(Boolean).map(Number);
+  const numbers = data.findings
+    .filter((finding) => finding.id.startsWith(`${letter}-`) && /^\d+$/.test(finding.id.slice(letter.length + 1)))
+    .map((finding) => Number(finding.id.slice(letter.length + 1)));
   return `${letter}-${Math.max(0, ...numbers) + 1}`;
 };
 const roundOf = (data, n) => {
@@ -480,7 +487,7 @@ const run = (argv, cwd = process.cwd()) => {
   if (!file && parsed.command === 'init' && parsed.flags.from) {
     const earlier = findFile(dir, parsed.flags.from);
     if (earlier) {
-      file = earlier.replace(new RegExp(`-${parsed.flags.from.replace(/\./g, '\\.')}\\.json$`), `-${parsed.flags.id}.json`);
+      file = join(dir, `${basename(earlier).slice(0, PREFIX)}${parsed.flags.id}.json`);
       renameSync(earlier, file);
       const markdown = earlier.replace(/\.json$/, '.md');
       if (existsSync(markdown)) renameSync(markdown, file.replace(/\.json$/, '.md'));

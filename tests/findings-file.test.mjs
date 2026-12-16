@@ -99,6 +99,23 @@ test('init --from moves the file of the branch slug to the pull request number, 
   assert.equal(data(dir).id, '42');
 });
 
+test('an ID is compared as a string: a dot matches only a dot, and regex characters or a backslash are refused', () => {
+  const dir = repo();
+  mkdirSync(join(dir, '.reviews'));
+  writeFileSync(join(dir, '.reviews/REV-20261101-412.json'), JSON.stringify({ format: 1, id: '412', base: 'origin/main', depth: 'standard', date: '20261101', areas: [], rounds: [], findings: [] }));
+  assert.equal(ok(dir, 'init', '--id', '4.2', '--base', 'origin/main').created, true);
+  assert.equal(ok(dir, 'init', '--id', 'shop', '--base', 'origin/main', '--from', '4.2').created, false);
+  assert.ok(readdirSync(join(dir, '.reviews')).includes('REV-20261101-412.json'));
+  for (const id of ['4.*', '(a+)+', 'a\\b', 'a$']) {
+    const refused = run(dir, 'init', '--id', id, '--base', 'origin/main');
+    assert.equal(refused.status, 2, id);
+    assert.match(refused.stderr, /--id <pr number or slug> is required/);
+  }
+  const from = run(dir, 'init', '--id', 'shop-2', '--base', 'origin/main', '--from', '.*\\');
+  assert.equal(from.status, 2);
+  assert.match(from.stderr, /--from takes an ID/);
+});
+
 test('a command before init exits 1, and a missing --id exits 2', () => {
   const dir = repo();
   assert.equal(run(dir, 'open', '--id', '42').status, 1);

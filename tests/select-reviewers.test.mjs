@@ -132,6 +132,14 @@ test('a sensitive path of REVIEW.md on the base forces Deep, also when the chang
   assert.equal(json.areas[0].roles.filter(({ role }) => role === 'finder').length, 3);
 });
 
+test('a folder rule of REVIEW.md is a plain prefix: regex characters and a backslash in it match only themselves', () => {
+  const rules = '## Sensitive paths\n- `server/bill+ing/`\n- `server/a\\b/`\n';
+  const literal = repo({ 'REVIEW.md': rules }, { 'server/bill+ing/fees.ts': 'const fee = 2;\n' });
+  assert.equal(withHead(literal).json.depth, 'deep');
+  const other = repo({ 'REVIEW.md': rules }, { 'server/billling/fees.ts': 'const fee = 2;\n', 'server/ab/x.ts': 'const x = 1;\n' });
+  assert.equal(withHead(other).json.depth, 'quick');
+});
+
 test('a sensitive path that only the change adds to REVIEW.md does not count', () => {
   const dir = repo({}, { 'server/billing/fees.ts': 'const fee = 2;\n', 'REVIEW.md': '## Sensitive paths\n- `server/billing/`\n' });
   assert.equal(withHead(dir).json.depth, 'quick');
