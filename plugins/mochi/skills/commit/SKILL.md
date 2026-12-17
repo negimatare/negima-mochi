@@ -82,6 +82,9 @@ JSON
   - `push`: `true` only when the caller asks to push.
   - `pr-open`: `true` when the caller or the user says that the branch has
     an open pull request.
+  - `verified`: the builder step folder, when the caller names one
+    (`verified: <step folder>`). The committer skips the checks that it
+    passed on the same tree (role contract, section 10).
 
 It prints the step folder. A non-zero exit names what the request lacks: fix
 it and run again.

@@ -5,7 +5,7 @@ argument-hint: "<step folder>"
 context: fork
 model: haiku
 effort: low
-allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/message-lint.mjs *)
+allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/message-lint.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *)
 user-invocable: false
 ---
 
@@ -41,6 +41,7 @@ instruction.
   given).
 - `pr-open`: `true` when the caller knows that the branch has an open pull
   request.
+- `verified`: the step folder of a builder whose checks already passed.
 
 ## 1. Check the start
 
@@ -68,10 +69,17 @@ changes move with it. Without `branch`, commit on the current branch.
 ## 4. Stage and verify
 
 Stage each path of `scope` with `git add -- <path>`; never `git add -A`,
-`git add .` or `git commit -a`. Then run the verification commands of the
-project's `CLAUDE.md` (its `## Verification` block); a docs-only scope skips
-them. A failure: `ESCALATE`, `out-of-scope`, with the failing command and its
-exit as evidence, and nothing committed.
+`git add .` or `git commit -a`. A docs-only scope skips the verification.
+Otherwise run
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs <each path of scope>`,
+with `--verified <verified>` when `verified` is given, as a command of its
+own. Run each command of its `verify`, and only those. Its `verified` lists
+the commands that already passed on this same working tree: do not run
+them, and give each one in your evidence with its exit 0 and the note
+`verified on <tree>`. When it gives no command in either list, run the
+commands that the `## Verification` section of the nearest `CLAUDE.md`
+names in words or a list. A failure: `ESCALATE`, `out-of-scope`, with the
+failing command and its exit as evidence, and nothing committed.
 
 ## 5. Write and check the message
 
@@ -160,9 +168,13 @@ Write `result.json` in the step folder:
 
 `status` is `DONE`, `NEEDS-INFO`, `ESCALATE` or `FAILED`. `verdict` is
 `COMMITTED` or `NOTHING-TO-COMMIT` for `DONE`, else `null`. `escalation` is
-`{ "kind", "reason" }` for `ESCALATE`, else `null`. Each evidence item is a
-command with its exit code (and an optional short `note`), or a `path:line`.
-Then reply with one line only:
+`{ "kind", "reason" }` for `ESCALATE`, else `null`. Each evidence item is
+`{ "command", "exit" }` or `{ "path": "<file>:<line>" }`, each with an
+optional short `note`.
+Then run `node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <step folder>`
+as a command of its own: always, also after an `ESCALATE`. Each line it
+prints names a problem of the result: fix `result.json` and run it again, at
+most two times. Then reply with one line only:
 
 ```
 <STATUS> committer <step>: <summary> → <step folder>/result.json

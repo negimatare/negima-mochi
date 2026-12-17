@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { observe, scaffold, sh, tempDir } from './eval-fixture.mjs';
+import { fileURLToPath } from 'node:url';
+import { ENV, observe, scaffold, sh, tempDir } from './eval-fixture.mjs';
+
+const OBSERVER_SCRIPT = fileURLToPath(new URL('../plugins/mochi/eval-observer/scripts/observe.mjs', import.meta.url));
 
 const dump = (dir) => readFileSync(join(dir, '.eval/end-state.txt'), 'utf8');
 
@@ -96,4 +100,40 @@ test('a git failure leaves no dump, so that each grader of it fails', () => {
   assert.equal(observe(dir).status, 0);
   assert.equal(existsSync(join(dir, '.eval/end-state.txt')), false);
   assert.ok(readFileSync(join(dir, '.eval/observer-error.txt'), 'utf8').length > 1);
+});
+
+const RECORD_MODEL = fileURLToPath(new URL('../plugins/mochi/eval-observer/scripts/record-model.mjs', import.meta.url));
+const subagentStop = (dir, fields) =>
+  spawnSync(process.execPath, [RECORD_MODEL], { cwd: dir, input: JSON.stringify({ hook_event_name: 'SubagentStop', cwd: dir, ...fields }), encoding: 'utf8', env: ENV });
+
+test('each subagent that stops gives a role-model line with its type, model and effort', () => {
+  const dir = scaffold('commit-leaves-working-state-out');
+  const builder = subagentStop(dir, { agent_type: 'mochi:builder', model: 'global.anthropic.claude-sonnet-5-5', effort: { level: 'medium' } });
+  assert.deepEqual([builder.status, builder.stdout, builder.stderr], [0, '', '']);
+  subagentStop(dir, { agent_type: 'general-purpose', model: 'claude-haiku-5-5', effort: 'low' });
+  subagentStop(dir, { agent_type: 'general-purpose' });
+  observe(dir);
+  const lines = dump(dir).split('\n').filter((line) => line.startsWith('role-model '));
+  assert.deepEqual(lines, [
+    'role-model mochi:builder global.anthropic.claude-sonnet-5-5 medium',
+    'role-model general-purpose claude-haiku-5-5 low',
+    'role-model general-purpose unknown unknown',
+  ]);
+});
+
+test('the model hook writes nothing outside an eval repository', () => {
+  const dir = tempDir('record-model-');
+  assert.equal(subagentStop(dir, { agent_type: 'mochi:builder', model: 'opus', effort: { level: 'high' } }).status, 0);
+  assert.ok(!existsSync(join(dir, '.eval')));
+});
+
+test('without the tree-hash module, the observer leaves no dump and says why', () => {
+  const dir = scaffold('commit-leaves-working-state-out');
+  const kit = tempDir('observer-alone-');
+  mkdirSync(join(kit, 'eval-observer/scripts'), { recursive: true });
+  copyFileSync(OBSERVER_SCRIPT, join(kit, 'eval-observer/scripts/observe.mjs'));
+  const result = spawnSync(process.execPath, [join(kit, 'eval-observer/scripts/observe.mjs')], { input: JSON.stringify({ hook_event_name: 'Stop', cwd: dir }), encoding: 'utf8', env: ENV });
+  assert.deepEqual([result.status, result.stdout], [0, '']);
+  assert.ok(!existsSync(join(dir, '.eval/end-state.txt')));
+  assert.match(readFileSync(join(dir, '.eval/observer-error.txt'), 'utf8'), /tree-hash\.mjs could not load/);
 });

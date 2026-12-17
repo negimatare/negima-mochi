@@ -2,8 +2,8 @@
 // setup-project writes them as the first fenced `bash` block under
 // `## Verification` in the package's CLAUDE.md.
 // Only the nearest file counts. One without a block gives no commands, as it
-// may override an ancestor that describes another stack. mochi-react and
-// mochi-python keep the same copy of this file.
+// may override an ancestor that describes another stack. mochi, mochi-react
+// and mochi-python keep the same copy of this file.
 import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
 import os, { tmpdir } from 'node:os';
@@ -96,9 +96,10 @@ export function verificationCommands(fromDir, root) {
   return undefined;
 }
 
-// The lines of the first `bash` block in the Verification section. A `#` line
-// inside a fence is a shell comment, not a heading that ends the section.
-function blockOf(text) {
+// The lines of the first `bash` block in a `## <section>` section. A `#`
+// line inside a fence is a shell comment, not a heading that ends the
+// section.
+function blockOf(text, section) {
   let inSection = false;
   let fence;
   for (const line of text.split(/\r?\n/)) {
@@ -110,7 +111,7 @@ function blockOf(text) {
     } else if (/^```/.test(line)) fence = { isBash: /^```bash\s*$/.test(line), lines: [] };
     else if (/^#{1,2} /.test(line)) {
       if (inSection) return undefined;
-      inSection = /^## Verification\s*$/.test(line);
+      inSection = line.replace(/\s+$/, '') === `## ${section}`;
     }
   }
   return undefined;
@@ -118,9 +119,10 @@ function blockOf(text) {
 
 // A line that ends in `\` goes on with the next line, as in the shell, so it
 // stays one command; a last line that ends in `\` is kept, for the shell to
-// report. An empty line and a comment line run nothing.
-function commandsOf(text) {
-  const block = blockOf(text);
+// report. An empty line and a comment line run nothing. The Verification
+// section by default; mochi also reads the `## Runtime check` command.
+export function commandsOf(text, section = 'Verification') {
+  const block = blockOf(text, section);
   if (!block) return [];
   const commands = [];
   let pending = '';

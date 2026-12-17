@@ -26,13 +26,13 @@ The kit uses the Claude Code plugin layout and the
   - The steps that the workflows share (`plan`, `tidy`, `commit`) and the
     conventions of a stack plugin set `user-invocable: false`. This keeps them
     out of the `/` menu.
-- **Reviewers are agents** in `agents/`. An agent uses
+- **Reviewers and the builder are agents** in `agents/`. An agent uses
   `${CLAUDE_PLUGIN_ROOT}` paths for the plugin files that it reads. A review
   runs the `finder`, `verifier` and `security-reviewer` roles. The domain
   reviewers' files (tests, hygiene, data, accessibility, the stack
   reviewers) are checklists that a finder applies: it finds their sections
-  by the headings "You own", "Severity" and "After tidy". If you rename one
-  of these headings, also edit `agents/finder.md`.
+  by the headings "You own", "Severity", "Evidence" and "After tidy". If you
+  rename one of these headings, also edit `agents/finder.md`.
 - **The colour of an agent shows its kind of work.** A role has the same colour in all
   plugins, so two reviewers of one step never have the same colour:
 
@@ -40,7 +40,7 @@ The kit uses the Claude Code plugin layout and the
   |---|---|
   | Purple | Plan, the security reviewer (never in the same step) |
   | Red | Correctness, the finder |
-  | Green | Tests |
+  | Green | Tests, and the builder (it writes the tests first) |
   | Yellow | Hygiene, the verifier |
   | Orange | Data |
   | Cyan | Accessibility |
@@ -54,8 +54,8 @@ The kit uses the Claude Code plugin layout and the
 
   | File | Read by |
   |---|---|
-  | `core.md` | every session, the bar-raiser, the review roles and the generic reviewers |
-  | `code.md` | the bar-raiser, the finder, the security reviewer and the generic reviewers |
+  | `core.md` | every session, the bar-raiser, the review roles, the generic reviewers and the builder |
+  | `code.md` | the bar-raiser, the finder, the security reviewer, the generic reviewers and the builder |
   | `writing.md` | a step that writes text that mochi owns |
 
   `workflow.md` at the plugin root is for the main session only: how it runs
@@ -72,8 +72,10 @@ The kit uses the Claude Code plugin layout and the
   gives each role's model and effort, and kit-rules checks that the
   frontmatter matches. A fixed role, on one model, is a forked skill: the
   `committer`, which the `commit` skill coordinates, and the `pr-writer`,
-  which the `pr` skill coordinates. A routed role, whose model a
-  coordinator can change, is an agent.
+  which the `pr` skill coordinates. A routed role is an agent, because a
+  coordinator can set its model and effort on each call: the `builder`,
+  which the `build` skill coordinates. Build gives none, so the builder
+  runs on the session's model.
 - **Hook scripts** are in the `scripts/` folder of the plugin, next to
   `hooks/`, with the scripts of the role contract and `message-lint.mjs`,
   which more than one skill runs.
@@ -283,10 +285,10 @@ adds. Its description must say this.
 
 A tag gives the subject of a case:
 
-- **`mochi`**: `plan`, `build`, `split`, `fix-bug`, `commit`, `pr`, `setup`,
-  `dependencies`, `review`, `refactor`, `tidy`, `correctness`, `tests`,
-  `hygiene`, `data`, `a11y` and `security` (a planted security hole that a
-  review must find).
+- **`mochi`**: `plan`, `build`, `builder`, `split`, `fix-bug`, `commit`,
+  `pr`, `setup`, `dependencies`, `review`, `refactor`, `tidy`,
+  `correctness`, `tests`, `hygiene`, `data`, `a11y` and `security` (a
+  planted security hole that a review must find).
 - **`mochi-react`**: one tag for each convention skill (`architecture`,
   `components`, `forms`, `i18n`, `performance`, `state`, `testing`). It also
   has `conventions` and `a11y` for its two reviewers.
@@ -324,6 +326,11 @@ select the cases that have any of the tags.
   service passes its typecheck, lint, import contracts and tests. Keep it in
   this condition when you change it. Also generate the embedded
   `openapi.json` again from the app.
+- **The `builder` cases that launch the agent directly** source
+  `evals/_shared/builder-request.sh` after `shop-lib.sh`. Its
+  `builder_request` writes the request through the plugin's `role-step.mjs`
+  to `.mochi/runs/20261216-case/01-builder`, so a request that breaks the
+  role contract fails the fixture.
 - **Cases that commit or push** use `evals/_shared/shop-lib.sh`. Eval runs
   disable git hooks, so this script gives these signals to the graders:
   - `npm test` writes a line to `.eval/test-runs.log` for each run. A full

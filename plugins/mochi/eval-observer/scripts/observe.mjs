@@ -12,6 +12,9 @@
 //   role-result <run>/<step> ok <status> <verdict or escalation kind>|<problem>
 //                                    each step folder in .mochi/runs/, checked
 //                                    by the role contract's role-result-check
+//   role-model <agent_type> <model> <effort>
+//                                    each subagent that stopped, from
+//                                    .eval/role-models.txt (record-model.mjs)
 //
 // It also copies each file in .plans/ and .reviews/ to
 // .eval/working-files.txt, after a line `=== <path>`: a grader can then read
@@ -27,6 +30,16 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+
+// The tree as a role reports it with its result: the same function, from
+// the mochi plugin next to this plugin in the kit. Without it, observe()
+// throws, and the error file says why.
+const treeHash = await import('../../scripts/tree-hash.mjs').then(
+  (module) => module.treeHash,
+  (error) => () => {
+    throw new Error(`tree-hash.mjs could not load: ${error.message}`);
+  },
+);
 
 // The mochi plugin's checker, next to this plugin in the kit. Without it, the
 // role-result lines say so.
@@ -73,13 +86,7 @@ const observe = (root) => {
   if (tipsOf('fixture-refs')) commits('local', tipsOf('fixture-refs'));
   if (tipsOf('fixture-origin-refs') && existsSync(remote)) commits('origin', tipsOf('fixture-origin-refs'), remote);
   for (const line of git(['status', '--porcelain', '--untracked-files=all']).split('\n').filter(Boolean)) lines.push(`status ${line}`);
-  const index = join(evalDir, 'observer.index');
-  rmSync(index, { force: true });
-  const env = { ...process.env, GIT_INDEX_FILE: index };
-  git(['add', '-A'], { env });
-  git(['rm', '-r', '-q', '--cached', '--ignore-unmatch', '.plans', '.reviews'], { env });
-  const tree = git(['write-tree'], { env });
-  rmSync(index, { force: true });
+  const tree = treeHash({ root, git, indexDir: evalDir });
   lines.push(`tree ${tree}`);
   const trees = join(evalDir, 'test-trees.log');
   const passed = existsSync(trees) && readFileSync(trees, 'utf8').split('\n').includes(`pass ${tree}`);
@@ -92,6 +99,8 @@ const observe = (root) => {
         const outcome = problems.length ? problems[0] : ['ok', result.status, result.verdict ?? result.escalation?.kind].filter(Boolean).join(' ');
         lines.push(`role-result ${run}/${step} ${outcome}`);
       }
+  const models = join(evalDir, 'role-models.txt');
+  if (existsSync(models)) for (const line of readFileSync(models, 'utf8').split('\n').filter(Boolean)) lines.push(`role-model ${line}`);
   return lines;
 };
 

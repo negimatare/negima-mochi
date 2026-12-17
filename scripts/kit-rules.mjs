@@ -16,7 +16,7 @@ const AGENT_ID = String.raw`\d+(?:-\d+)?-[a-z]+-[a-z]+`;
 // CONTRIBUTING's Tags section: the subject tags of each suite, then the
 // tags that any case can have.
 const SUBJECT_TAGS = {
-  mochi: 'plan build split fix-bug commit pr setup dependencies review refactor tidy correctness tests hygiene data a11y security',
+  mochi: 'plan build builder split fix-bug commit pr setup dependencies review refactor tidy correctness tests hygiene data a11y security',
   'mochi-react': 'architecture components forms i18n performance state testing conventions a11y',
   'mochi-python': 'architecture domain service-layer api-design openapi persistence testing conventions api-contract',
 };
@@ -306,6 +306,7 @@ export const checks = {
         const model = role.kind === 'fixed' ? role.model : 'inherit';
         if (fields.model !== model) problems.push(`${file}: model is ${fields.model ?? 'not set'}; roles.json gives ${model} for the ${id}.`);
         if (role.kind === 'fixed' && fields.effort !== role.effort) problems.push(`${file}: effort is ${fields.effort ?? 'not set'}; roles.json gives ${role.effort} for the ${id}.`);
+        if (role.kind === 'routed' && fields.effort !== undefined) problems.push(`${file}: effort is ${fields.effort}; a routed role takes the effort of its caller, so it sets none.`);
         if (skill && fields.context !== 'fork') problems.push(`${file}: context is ${fields.context ?? 'not set'}; the ${id} runs forked.`);
         for (const pattern of role.evals) {
           const match = new RegExp(`^${pattern.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
