@@ -2,7 +2,7 @@
   "order": {
     "command": ["setup-project", "build", "fix-bug", "refactor", "review", "pr", "split"],
     "shared": ["plan", "tidy", "commit", "committer", "pr-writer", "dependencies"],
-    "agent": ["bar-raiser", "quick-reviewer", "correctness-reviewer", "test-reviewer", "hygiene-reviewer", "data-reviewer", "markup-a11y-reviewer", "mochi-react:conventions-reviewer", "mochi-react:a11y-reviewer", "mochi-python:conventions-reviewer", "mochi-python:api-contract-reviewer"],
+    "agent": ["builder", "bar-raiser", "quick-reviewer", "correctness-reviewer", "test-reviewer", "hygiene-reviewer", "data-reviewer", "markup-a11y-reviewer", "mochi-react:conventions-reviewer", "mochi-react:a11y-reviewer", "mochi-python:conventions-reviewer", "mochi-python:api-contract-reviewer"],
     "hook": ["ask-before-adding-dependency", "guard-git", "mochi-react:inject-matching-skills", "mochi-python:inject-matching-skills"]
   },
   "nodes": {
@@ -18,6 +18,7 @@
     "committer": { "sub": "Stage, verify, message, commit (Haiku)" },
     "pr-writer": { "sub": "Title, body, candidate comments (Haiku)" },
     "dependencies": { "sub": "Vet a package first" },
+    "builder": { "sub": "One slice test first, or the findings" },
     "bar-raiser": { "title": "bar-raiser", "sub": "Challenges the plan" },
     "quick-reviewer": { "sub": "Small change, one pass" },
     "correctness-reviewer": { "sub": "Logic and errors" },

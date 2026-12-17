@@ -34,8 +34,18 @@ test('a role whose frontmatter does not match roles.json is named', () => {
     'plugins/mochi/roles.json committer: a routed role has a ladder, not a fallback.',
     'plugins/mochi/roles.json committer: no eval case of mochi matches commits-*.',
     'plugins/mochi/skills/committer/SKILL.md: context is not set; the committer runs forked.',
+    'plugins/mochi/skills/committer/SKILL.md: effort is high; a routed role takes the effort of its caller, so it sets none.',
     'plugins/mochi/skills/committer/SKILL.md: model is sonnet; roles.json gives inherit for the committer.',
   ]);
+  edit(dir, 'plugins/mochi/agents/builder.md', (text) => text.replace('model: inherit', 'model: opus\neffort: medium'));
+  assert.deepEqual(
+    checks.roles(dir).filter((problem) => problem.includes('builder')),
+    [
+      'plugins/mochi/agents/builder.md: effort is medium; a routed role takes the effort of its caller, so it sets none.',
+      'plugins/mochi/agents/builder.md: model is opus; roles.json gives inherit for the builder.',
+    ],
+    'the builder inherits the model and the effort of its caller',
+  );
 });
 
 test('a roles.json that breaks its schema or names no runnable role is named', () => {

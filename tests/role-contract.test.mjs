@@ -160,3 +160,17 @@ test('an escalation with its kind passes, as the coordinator acts on it', () => 
   const folder = withResult((r) => ({ ...r, status: 'ESCALATE', verdict: null, escalation: { kind: 'needs-human', reason: 'The rebase conflicts in src/checkout/total.ts.' } }));
   assert.deepEqual(checkStep(folder).problems, []);
 });
+
+test('a DONE result gives the outputs that roles.json asks of its verdict', () => {
+  const { folder } = createStep({ role: 'builder', run: '20261216-shipping-fee', head: HEAD, base: 'origin/main', repo: tempDir('role-step-'), extra: { inputs: { standards: ['CLAUDE.md'] }, params: { mode: 'slice' } } });
+  const request = JSON.parse(readFileSync(join(folder, 'request.json'), 'utf8'));
+  const result = (verdict, outputs) => {
+    writeFileSync(join(folder, 'result.json'), JSON.stringify({ ...DONE(request), verdict, outputs }));
+    return checkStep(folder).problems;
+  };
+  const implemented = { changed: ['src/checkout/total.ts'], 'tests-added': ['src/checkout/total.test.ts'], why: 'The total left out the shipping fee.', tree: 'b7e1c90' };
+  assert.deepEqual(result('IMPLEMENTED', implemented), []);
+  assert.deepEqual(result('IMPLEMENTED', { changed: [], why: 'x' }), ['result.json: the verdict IMPLEMENTED needs "tests-added", "tree" in outputs.']);
+  assert.deepEqual(result('FINDINGS-JUDGED', { changed: [], tree: 'b7e1c90' }), ['result.json: the verdict FINDINGS-JUDGED needs "findings" in outputs.']);
+  assert.deepEqual(result('ALREADY-WORKS', {}), [], 'a verdict that roles.json names no outputs for');
+});

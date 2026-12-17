@@ -3,6 +3,7 @@ name: build
 description: Take a change from request (or from an approved plan file in .plans/) to a pushed feature branch in one flow — plan (when the change needs one and has none), implement slice by slice (test first, tidy, commit, push), then review area by area and fix — stopping for the user only to approve the plan, to choose whether to review in a fresh session, and to pick which findings to fix. Never pushes the default branch or opens the pull request. Use when the user asks to build, implement, or ship a feature or change end to end.
 argument-hint: "[what to build, or a .plans/ file path, plus anything already decided]"
 disable-model-invocation: true
+allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs *)
 ---
 
 # Build
@@ -10,7 +11,8 @@ disable-model-invocation: true
 The user's request: `$ARGUMENTS`
 
 Run the steps in order. The `plan`, `tidy`, and `commit` skills run with the
-Skill tool. The user can skip a step by saying so in the request.
+Skill tool, and the `builder` agent with the Agent tool. The user can skip a
+step by saying so in the request.
 
 ## 1. Plan — or say why not
 
@@ -62,43 +64,87 @@ above.
 
 ## 2. Implement slice by slice
 
-Take the slices in the plan's order. For each one:
+The `builder` agent changes the code, one slice at a time, as a role of the
+mochi role contract (`${CLAUDE_PLUGIN_ROOT}/contract/role-contract.md`,
+section 10): it starts with only what its request names, and it never
+commits. In this step, read only the plan, the step folder's `request.json`
+and `result.json`, and the output of the scripts below. Open no source or
+test file of the slice, and do not check a fact of the plan yourself: a
+fact that looks wrong is the builder's to report, as `plan-broken`. Take
+the slices in the plan's order. For each one:
 
-1. **Test first.** Write the slice's failing tests. Run them and confirm they
-   fail **because the behaviour is missing**, with a message that says so; a
-   failure from a typo, an import, or a missing fixture does not count.
-   In a refactor plan (one whose Acceptance says behaviour must not change)
-   nothing is missing: write the pinning tests the slice lists that do not
-   exist yet, and confirm they **pass on the current code** before changing
-   it.
-2. **Code.** Write the code that makes them pass, following the plan.
-   Pinning tests pass without edits. When `.plans/<date>-<slug>.view.json`
-   has screens, the UI matches their `after` views and reuses the components
-   they name.
-3. **Verify.** Run the project's verification commands from its `CLAUDE.md`,
-   all passing. On the last slice that changes the UI or how the app
-   starts (its entry point, its startup config or wiring), also run the
-   `## Runtime check` command of that `CLAUDE.md`, when it has one, with
-   `OUT="$TMPDIR/runtime-<slug>"`. Read the log, look at the screenshots
-   of the screens the change touches, and say in one line what they show.
-   A failing exit, an error in the log, or a screen that shows the change
-   wrong fails the slice. When the driver cannot reach the changed state
-   (an error state, a dialog, a hover), say so in one line; that does not
-   fail the slice, and the driver is not changed to reach it.
-4. **Tidy.** Run the `tidy` skill with the plan path. If it stops to ask
+1. **Check the tree.** Run `git status --porcelain --untracked-files=all`.
+   A path outside `.plans/`, `.reviews/` and `.mochi/` (local changes before
+   the first slice, or a file that a commit left out) makes the builder
+   stop with `FAILED`. Name the paths and ask the user: commit them first
+   with the `commit` skill, or stop.
+2. **Request.** For the files that the plan names for the slice (its
+   Approach; the repository root when it names none), run
+   `node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs <files>` and
+   `node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs <files>`.
+   An empty `verify` (the `CLAUDE.md` has no `bash` block under
+   `## Verification`): take the commands that its Verification section names
+   in words or a list; when it names none, say so once, and the builder runs
+   only the slice's tests. Then run:
+
+   ```bash
+   node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs builder --run <plan id> --head "$(git rev-parse HEAD)" --base <base> --repo "$(git rev-parse --show-toplevel)" --stdin <<'JSON'
+   { "inputs": { ... }, "params": { ... } }
+   JSON
+   ```
+
+   - `<plan id>`: the plan's file name without `.md`; without a plan,
+     today's date and a slug of the change, as `commit` names its run
+     (`20261105-member-discount`). `<base>`: the default branch
+     (`node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs`), or a
+     stacked part's base.
+   - `inputs`: `standards` (the first script's list), `plan` when there is
+     one, `view` when `.plans/<date>-<slug>.view.json` exists, and `prior`:
+     the `result.json` of each earlier builder step of the run.
+   - `params`: `mode: "slice"`; `slice`: `{ "n", "title", "behaviours" }`
+     from the plan (in a refactor plan, the behaviours that must not
+     change, with their pinning tests); without a plan, slice 1 with the
+     behaviours of step 1 and a `why` from the user's request;
+     `tests: "write-first"`; `verify`;
+     `runtime`, the second script's `runtime`, only on the last slice that
+     changes the UI or how the app starts (its entry point, its startup
+     config or wiring); `attempts: 3`.
+3. **Build.** Launch the agent with `subagent_type` set to `mochi:builder`,
+   the task description `builder — slice <n>`, and the step folder as its
+   prompt. With mochi alone, give it no model: it runs on the session's.
+   When it replies, run
+   `node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <step folder>`
+   and read `result.json`, not the reply. A check that fails counts as
+   `FAILED`.
+4. **Act on the status.**
+   - `DONE`, `IMPLEMENTED`: say its summary and each of its `drifts` in one
+     line. Go on to the tidy.
+   - `DONE`, `ALREADY-WORKS`: say that the slice already works, with its
+     evidence; no tidy and no commit for this slice. Go on to the next.
+   - `ESCALATE` or `NEEDS-INFO`: stop, and give the user the reason or the
+     questions, and the step folder's `changes.patch` when it has one: it
+     keeps the builder's work. `plan-broken`: what broke and what you
+     propose; never build something else quietly. Then, by the user's
+     answer: a new request for the same slice, with `answers`, `resume`
+     (only when there is a patch) and the escalated `result.json` in
+     `prior`; or the user takes the slice over: apply the patch with
+     `git apply --binary` when there is one, and when the user says that
+     the slice is done, go on to its tidy and commit, without `verified`;
+     or the build stops.
+   - `FAILED`: show the error and stop.
+5. **Tidy.** Run the `tidy` skill with the plan path. If it stops to ask
    about a cross-subsystem refactor, that question goes to the user before
    continuing.
-5. **Commit and push.** Run the `commit` skill with "slice <n>: <slice>;
-   push". The slice becomes one commit on the feature branch. Do not create
-   or switch branches yourself: on the default branch, the first commit
-   creates the feature branch with the name `commit` gives it. For a
-   stacked part, add "; stacked on <base>", so that the first commit creates
-   this part's branch from the base and leaves the base alone.
+6. **Commit and push.** Run the `commit` skill with "slice <n>: <slice>;
+   push; why: <the result's why>; verified: <step folder>". The slice
+   becomes one commit on the feature branch. Do not create or switch
+   branches yourself: on the default branch, the first commit creates the
+   feature branch with the name `commit` gives it. For a stacked part, add
+   "; stacked on <base>", so that the first commit creates this part's
+   branch from the base and leaves the base alone.
 
-Throughout: do not change a test to make it pass without saying which and
-why. If the plan turns out wrong (a fact does not hold, a step does not work),
-stop and tell the user what broke and what you propose. Do not silently build
-something else.
+Keep each builder's `drifts`, `follow-ups` and the tests it added for the
+hand-over.
 
 ## 3. Review and fix
 
@@ -137,6 +183,8 @@ report, briefly:
 - what was built, against the plan's Acceptance;
 - the feature branch and its commits, all pushed;
 - the tests added, and the verification commands with their results;
+- the builders' drifts from the plan, and their follow-ups, proposed as
+  issues and not done;
 - what the tidy steps and the review changed, and the findings left open;
 - manual checks the project's `CLAUDE.md` requires (for example a two-client
   smoke test), still to do;

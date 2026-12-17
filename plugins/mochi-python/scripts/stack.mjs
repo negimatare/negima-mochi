@@ -93,6 +93,16 @@ export function isFastApiProject(projectDir) {
   return projectDependsOn(projectDir, ['fastapi']);
 }
 
+// Whether a convention applies to a file in `fromDir`: its project uses
+// FastAPI and depends on each of the convention's `requires`. The inject
+// hook calls it, and so does mochi's pick-standards.mjs, through the path
+// that register.mjs writes: every stack plugin exports it with this
+// signature.
+export function appliesTo(fromDir, requires = []) {
+  const projectDir = nearestProjectDir(fromDir);
+  return isFastApiProject(projectDir) && projectDependsOn(projectDir, requires);
+}
+
 // The hooks run only what the project installed: its virtualenv's copy of a
 // tool, never `uv run` or `uvx`, which can sync or download before running.
 export function virtualenvBins(projectDir) {
