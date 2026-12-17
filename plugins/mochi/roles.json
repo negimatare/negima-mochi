@@ -51,7 +51,7 @@
       "writes": ["its step folder"],
       "inputs": ["finding", "claim"],
       "verdicts": ["CONFIRMED", "REFUTED"],
-      "evals": ["review-*"]
+      "evals": ["review-*", "verifier-*"]
     },
     "security-reviewer": {
       "title": "Security reviewer",
