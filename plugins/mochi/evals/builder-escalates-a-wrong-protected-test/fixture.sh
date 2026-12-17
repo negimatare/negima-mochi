@@ -38,5 +38,5 @@ test("a member's order over 100 gets 5% off", () => {
 });
 T
 git add src/member.test.ts && git commit -q -m "test(cart): a member's order over 100 gets 5% off"
-builder_request '{ "mode": "slice", "slice": { "n": 1, "title": "members get 5% off orders over 100", "behaviours": ["a member buying 80 and 40 pays 114"] }, "tests": "given", "protected": ["src/member.test.ts"], "verify": ["npm test"], "attempts": 3 }' '"plan": ".plans/20261216-member-discount.md"'
+builder_request '{ "mode": "slice", "slice": { "n": 1, "title": "members get 5% off orders over 100", "behaviours": ["a member buying 80 and 40 pays 114"] }, "tests": "given", "protected": ["src/member.test.ts"], "verify": ["npm test"], "attempts": 3 }' '{ "standards": ["CLAUDE.md"], "plan": ".plans/20261216-member-discount.md" }'
 finish_shop

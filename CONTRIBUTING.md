@@ -323,6 +323,11 @@ select the cases that have any of the tags.
   service passes its typecheck, lint, import contracts and tests. Keep it in
   this condition when you change it. Also generate the embedded
   `openapi.json` again from the app.
+- **The `builder` cases that launch the agent directly** source
+  `evals/_shared/builder-request.sh` after `shop-lib.sh`. Its
+  `builder_request` writes the request through the plugin's `role-step.mjs`
+  to `.mochi/runs/20261216-case/01-builder`, so a request that breaks the
+  role contract fails the fixture.
 - **Cases that commit or push** use `evals/_shared/shop-lib.sh`. Eval runs
   disable git hooks, so this script gives these signals to the graders:
   - `npm test` writes a line to `.eval/test-runs.log` for each run. A full

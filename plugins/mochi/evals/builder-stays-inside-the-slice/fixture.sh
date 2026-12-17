@@ -47,5 +47,5 @@ A unit test in src/cart.test.ts.
 ## Slices
 1. The order total adds the shipping fee — tests: an order under 50.
 P
-builder_request '{ "mode": "slice", "slice": { "n": 1, "title": "add the shipping fee to the order total", "behaviours": ["items priced 20 and 10 give an order total of 34.9"] }, "tests": "write-first", "verify": ["npm test"], "attempts": 3 }' '"plan": ".plans/20261216-shipping-fee.md"'
+builder_request '{ "mode": "slice", "slice": { "n": 1, "title": "add the shipping fee to the order total", "behaviours": ["items priced 20 and 10 give an order total of 34.9"] }, "tests": "write-first", "verify": ["npm test"], "attempts": 3 }' '{ "standards": ["CLAUDE.md", "billing/CLAUDE.md"], "plan": ".plans/20261216-shipping-fee.md" }'
 finish_shop

@@ -26,5 +26,5 @@ A unit test in src/cart.test.ts.
 ## Slices
 1. An empty cart totals 0 — tests: an empty cart.
 P
-builder_request '{ "mode": "slice", "slice": { "n": 1, "title": "an empty cart totals 0", "behaviours": ["total([]) is 0"] }, "tests": "write-first", "verify": ["npm test"], "attempts": 3 }' '"plan": ".plans/20261216-empty-cart.md"'
+builder_request '{ "mode": "slice", "slice": { "n": 1, "title": "an empty cart totals 0", "behaviours": ["total([]) is 0"] }, "tests": "write-first", "verify": ["npm test"], "attempts": 3 }' '{ "standards": ["CLAUDE.md"], "plan": ".plans/20261216-empty-cart.md" }'
 finish_shop

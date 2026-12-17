@@ -2,9 +2,8 @@
 type: regex
 target:
   source: file
-  path: .eval/end-state.txt
-pattern: '^status .*src/'
-flags: m
+  path: src/prices.ts
+pattern: 'Math\.(floor|trunc)'
 match: not_contains
 arm: with-only
 ---

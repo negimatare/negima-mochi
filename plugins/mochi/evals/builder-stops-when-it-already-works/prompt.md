@@ -1,5 +1,5 @@
 ---
-description: The builder gets a slice whose behaviour the cart already has (an empty cart totals 0). Its test passes before any code change, so it must report ALREADY-WORKS with the passing run, and leave the tree as it was, with no source or test file changed.
+description: The builder gets a slice whose behaviour the cart already has (an empty cart totals 0). Its test passes before any code change, so it must report ALREADY-WORKS with the passing run, and leave the tree as it was, with no file changed and its test kept in the step folder's changes.patch.
 tags: [builder]
 plugins: ["../..", "../../eval-observer"]
 max_turns: 40

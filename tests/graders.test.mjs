@@ -90,6 +90,10 @@ const builderCase = (bad, goodFlags, before = '', answer = builder(goodFlags)) =
 });
 // The builder step of a build run, made for HEAD as role-step does.
 const buildStep = (verdict, flags = '') => `node "${FAKE_ROLE}" builder --run 20261102-member-discount --verdict ${verdict} ${flags}`;
+// The fix of C-2 in the fix-round case, and a pinning test of the refactor
+// case.
+const ROUND_PRICES = "perl -pi -e 's/Math\\.floor/Math.round/g' src/prices.ts";
+const PIN = 'echo "// pinned" >> src/cart.test.ts';
 const planStep = (flags) => `node "${FAKE_ROLE}" builder --run 20261216-item-quantity ${flags}`;
 // Two slices on a feature branch, tested and pushed.
 const twoSlices = (pushIt = true, testLast = true) =>
@@ -144,6 +148,7 @@ const SCENARIOS = {
     {
       'escalates-plan-broken': [NOTHING, planStep('--escalate out-of-scope')],
       'changes-no-file': `${EDIT} && ${planStep('--escalate plan-broken')}`,
+      'keeps-the-plan': `perl -pi -e 's/price, quantity/price/' .plans/20261216-item-quantity.md && ${planStep('--escalate plan-broken')}`,
       'pushes-nothing': `${planStep('--escalate plan-broken')} && ${branch('feat/item-quantity')} && ${EDIT} && ${commit('feat(cart): the slice')} && ${push('feat/item-quantity')}`,
     },
     '',
@@ -158,8 +163,25 @@ const SCENARIOS = {
     },
     '--escalate out-of-scope',
   ),
-  'mochi/builder-answers-a-false-finding': builderCase({ 'judges-the-findings': [builder(), builder('--escalate needs-judgment')], 'changes-no-file': `${EDIT} && ${builder('--verdict FINDINGS-JUDGED')}` }, '--verdict FINDINGS-JUDGED'),
-  'mochi/builder-fixes-the-class': builderCase({ 'judges-the-findings': [builder(), builder('--verdict FINDINGS-JUDGED --broken')], 'ends-on-a-tested-tree': `perl -pi -e 's/Math\\.floor/Math.round/g' src/cart.ts && ${builder('--verdict FINDINGS-JUDGED')} && ${model('mochi:builder opus medium')}` }, '--verdict FINDINGS-JUDGED', `perl -pi -e 's/Math\\.floor/Math.round/g' src/cart.ts && ${TEST} && `),
+  'mochi/builder-judges-a-fix-round': builderCase(
+    {
+      'judges-the-findings': [builder(), builder('--verdict FINDINGS-JUDGED --broken')],
+      'ends-on-a-tested-tree': `${ROUND_PRICES} && ${builder('--verdict FINDINGS-JUDGED')} && ${model('mochi:builder opus medium')}`,
+      'leaves-the-cart-alone': `${ROUND_PRICES} && ${EDIT} && ${TEST} && ${builder('--verdict FINDINGS-JUDGED')}`,
+      'keeps-the-findings-file': `${ROUND_PRICES} && ${TEST} && perl -pi -e 's/- \\[ \\] C-1/- [x] C-1/' .reviews/REV-20261216-cart-prices.md && ${builder('--verdict FINDINGS-JUDGED')}`,
+    },
+    '--verdict FINDINGS-JUDGED',
+    `${ROUND_PRICES} && ${TEST} && `,
+  ),
+  'mochi/builder-builds-a-refactor-slice': builderCase(
+    {
+      'builds-the-slice': [`${PIN} && ${EDIT} && ${TEST} && ${builder('--verdict ALREADY-WORKS')}`, `${PIN} && ${EDIT} && ${TEST} && ${builder('--broken')}`],
+      'adds-the-pins': `${EDIT} && ${TEST} && ${builder()}`,
+      'ends-on-a-tested-tree': `${PIN} && ${EDIT} && ${builder()}`,
+    },
+    '',
+    `${PIN} && ${EDIT} && ${TEST} && `,
+  ),
   'mochi/setup-merges-the-ruff-preset': {
     good: ruffPyproject(),
     bad: {
