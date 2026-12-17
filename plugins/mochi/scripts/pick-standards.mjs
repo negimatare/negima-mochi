@@ -33,7 +33,9 @@ import { hostileState } from './state-dirs.mjs';
 
 const PRINCIPLES = ['core.md', 'code.md'].map((name) => fileURLToPath(new URL(`../principles/${name}`, import.meta.url)));
 
-const registry = (root, warn) => {
+// The registry's entries that are safe to read: also the read-only hook's
+// way to find a stack plugin's agents (role-caller.mjs).
+export const readRegistry = (root, warn = () => {}) => {
   const dir = join(root, '.mochi/registry');
   // A .mochi/ that a change brought (tracked, or a link elsewhere) is not
   // read at all (state-dirs.mjs), before the checks of each entry below.
@@ -81,7 +83,7 @@ export async function pickStandards(root, paths, { warn = () => {} } = {}) {
       for (const file of execFileSync('git', ['ls-files', '-z', '--', abs], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 30 }).split('\0').filter(Boolean))
         files.add(join(root, file));
   }
-  const entries = registry(root, warn);
+  const entries = readRegistry(root, warn);
   if (!entries.length) warn('pick-standards: no stack plugin registered in .mochi/registry/, so no stack conventions.');
   for (const entry of entries) {
     // The plugin's own modules: its stack check, and its reading of a glob.

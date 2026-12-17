@@ -317,6 +317,34 @@ export const checks = {
     return problems.sort();
   },
 
+  // The read-only hook (guard-roles.mjs) holds every agent of a kit plugin
+  // that its roles.json does not name to read-only, so such an agent lists
+  // its tools, and none of them writes: a write agent must be a role.
+  readOnlyAgents(root) {
+    const problems = [];
+    for (const plugin of PLUGINS) {
+      const path = `plugins/${plugin}/roles.json`;
+      let roles = {};
+      try {
+        roles = existsSync(join(root, path)) ? JSON.parse(read(root, path)).roles : {};
+      } catch {
+        continue; // the roles check names it
+      }
+      const roleAgents = new Set(Object.values(roles).map((role) => role['runs-as']?.agent).filter(Boolean));
+      for (const file of agentFiles(root).filter((candidate) => candidate.startsWith(`plugins/${plugin}/`))) {
+        const fields = frontmatterOf(read(root, file)) ?? {};
+        if (roleAgents.has(fields.name)) continue;
+        if (!fields.tools) {
+          problems.push(`${file}: no tools line, so it gets every tool; an agent that is not a role is read-only and lists its tools.`);
+          continue;
+        }
+        const writes = fields.tools.split(/[,\s]+/).filter((tool) => ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(tool));
+        if (writes.length) problems.push(`${file}: has ${writes.join(', ')}, but an agent that is not a role is read-only; make it a role in roles.json.`);
+      }
+    }
+    return problems.sort();
+  },
+
   // A plugin file that names `${CLAUDE_PLUGIN_ROOT}/<path>` reads it at run
   // time, so a stale or mistyped path fails only in a session. The root is
   // the nearest folder with a plugin manifest, which also covers the eval
