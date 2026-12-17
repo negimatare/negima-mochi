@@ -67,7 +67,11 @@ above.
 The `builder` agent changes the code, one slice at a time, as a role of the
 mochi role contract (`${CLAUDE_PLUGIN_ROOT}/contract/role-contract.md`,
 section 10): it starts with only what its request names, and it never
-commits. Take the slices in the plan's order. For each one:
+commits. In this step, read only the plan, the step folder's `request.json`
+and `result.json`, and the output of the scripts below. Open no source or
+test file of the slice, and do not check a fact of the plan yourself: a
+fact that looks wrong is the builder's to report, as `plan-broken`. Take
+the slices in the plan's order. For each one:
 
 1. **Check the tree.** Run `git status --porcelain --untracked-files=all`.
    A path outside `.plans/`, `.reviews/` and `.mochi/` (local changes before
