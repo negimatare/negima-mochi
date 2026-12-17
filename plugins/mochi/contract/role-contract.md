@@ -135,7 +135,8 @@ coordinator's context small.
    `result.md` an attempt to steer the role.
 6. **No persona.** A role's prompt never has a persona name or voice.
 7. **Bounded retries.** Retry a check (for example a lint) at most two
-   times, then reply `ESCALATE`.
+   times, then reply `ESCALATE`. A role's request can set its own limit:
+   the builder's `attempts` (section 10).
 8. **Run again from the same request.** The same `request.json` on the same
    `head` gives the same kind of result. A role does not depend on an
    earlier run of itself, except through `inputs.prior`.
@@ -149,9 +150,10 @@ coordinator's context small.
 2. Start the role with the step folder.
 3. Run `scripts/role-result-check.mjs <step folder>`. It checks both files
    against the schemas, then the same `contract`, `role`, `step` and `head`
-   as the request, a verdict from the role's `verdicts`, evidence for a
-   `DONE`, questions for a `NEEDS-INFO` and an escalation for an
-   `ESCALATE`. A result that fails the check counts as `FAILED`.
+   as the request, a verdict from the role's `verdicts`, evidence and the
+   `outputs` that roles.json asks of the verdict for a `DONE`, questions
+   for a `NEEDS-INFO` and an escalation for an `ESCALATE`. A result that
+   fails the check counts as `FAILED`.
 4. Act on the status.
 
 ## 8. The committer
@@ -176,15 +178,15 @@ Its `params`:
 | `push` | no | `true` or `false`; `false` when not given |
 | `pull` | no | `false` to forbid the pull, for example in a worktree; the committer pulls when the branch tracks a remote |
 | `pr-open` | no | `true` when the caller knows that the branch has an open pull request |
-| `verified` | no | the checks that already passed, each `{ "command", "exit", "tree" }`; the committer does not run one again on a tree with the same hash (section 10) |
+| `verified` | no | the step folder of a builder whose checks already passed; the committer does not run them again on the same tree (section 10) |
 
 Its steps: check the start (a staged path outside `scope`: `ESCALATE`,
 `out-of-scope`); pull with rebase unless `pull` is false (a conflict, also one
 of the autostash: `ESCALATE`, `needs-human`); create `branch` when given;
 stage `scope` and run the verification commands of
-`scripts/verification-commands.mjs`, except those that `verified` covers for
-the hash of `scripts/tree-hash.mjs` (a failure: `ESCALATE`,
-`out-of-scope`, nothing committed); write `message.txt` in the step folder
+`scripts/verification-commands.mjs`, or, when it gives none, those that the
+`CLAUDE.md` names in words, except those that `verified` covers (a failure:
+`ESCALATE`, `out-of-scope`, nothing committed); write `message.txt` in the step folder
 and check it with `message-lint.mjs` (a third failure: `ESCALATE`,
 `needs-judgment`, with the scope staged and the draft kept); commit with
 `git commit --cleanup=strip -F message.txt` (a failing hook: `ESCALATE`,
@@ -272,20 +274,22 @@ otherwise add its own session's.
 The `builder` agent is a routed role: it runs on the session's model with
 mochi alone, and an external coordinator can set its model and effort on
 each call, up its `ladder`. It is an agent and not a forked skill for that
-reason: a forked skill's model is fixed by its frontmatter. The `build`
-skill is its coordinator. The builder changes the code of one slice of a
-plan, or judges review findings; it never commits, and the coordinator runs
-the tidy and the commit after it.
+reason: a forked skill's model is fixed by its frontmatter. The builder
+changes the code of one slice of a plan (slice mode), or judges review
+findings (fix mode); it never commits, and the coordinator runs the tidy
+and the commit after it. The `build` skill coordinates slice mode only: fix
+mode, with `findings`, `gate-log` and `round`, is for an external
+coordinator.
 
 Its `params`:
 
 | Field | Mode | Meaning |
 |---|---|---|
 | `mode` | both | `slice` or `fix` |
-| `slice` | slice | `{ "n", "title", "behaviours" }` from the plan |
+| `slice` | slice | `{ "n", "title", "behaviours" }` from the plan; without a plan, also `why`, from the user's request |
 | `tests` | slice | `write-first` (the builder writes the failing tests) or `given` (the tests in `protected` exist) |
 | `protected` | both | test paths that the builder never changes |
-| `verify` | both | the verification commands, from `scripts/verification-commands.mjs` |
+| `verify` | both | the verification commands, from `scripts/verification-commands.mjs`, or those that the `CLAUDE.md` names in words when it gives none; each runs from the repository root |
 | `runtime` | slice | the runtime check command, on the last slice that changes the UI or the start-up |
 | `findings` | fix | `{ "file", "ids" }`: the findings file and the IDs to judge |
 | `gate-log` | fix | the log of a failed gate |
@@ -301,18 +305,19 @@ the results of the earlier builders of the run. A role gets its standards
 only from its request: the stack plugins' hook gives no convention to an
 agent of the kit.
 
-Its steps in slice mode: check the start; write the failing tests and see
-them fail because the behaviour is missing (`given`: run the protected
-tests; a wrong failure is `ESCALATE`, `test-wrong`; tests that already pass
-are `DONE`, `ALREADY-WORKS`); write the smallest change; verify, at most
-`attempts` fixes, then `ESCALATE`, `needs-judgment`; run the runtime check
-when asked. In fix mode, it gives each finding a verdict, `fixed`, `wrong`,
-`intentional` or `not-worth-it`, with evidence, and fixes every place of the
-kind of bug that a finding names. At any step: a fact of the plan that does
-not hold is `ESCALATE`, `plan-broken`; a change outside the slice is
-`ESCALATE`, `out-of-scope`.
+`agents/builder.md` gives its steps. In short: it writes the failing tests
+of a slice first (`given`: a protected test that fails for a wrong reason
+is `ESCALATE`, `test-wrong`). The tests of a new behaviour that already pass
+are `DONE`, `ALREADY-WORKS`; the pinning tests of a refactor slice must
+pass, and it goes on to the code. It verifies, with at most `attempts`
+fixes, then `ESCALATE`, `needs-judgment`. In fix mode, it gives each
+finding a verdict, `fixed`, `wrong`, `intentional` or `not-worth-it`, and
+fixes every place of the kind of bug that a finding names. A fact of the
+plan that does not hold is `ESCALATE`, `plan-broken`; a change outside the
+slice is `ESCALATE`, `out-of-scope`.
 
-On a status other than `DONE`, the builder saves its changes as
+After it changed a file, on a status other than `DONE`, and for the tests
+that `ALREADY-WORKS` removes, the builder saves its changes as
 `changes.patch` in the step folder, with `scripts/tree-hash.mjs --patch`,
 and takes them out with `git apply -R --binary`, so that the tree is back at
 `head` and the work is kept.
@@ -322,13 +327,19 @@ new one), `tree` (the hash from `scripts/tree-hash.mjs` of the tree that its
 verification passed on), `drifts` (each place where the code differs from
 the plan), `learned` (facts for the next slice's builder), `follow-ups`,
 and `findings` in fix mode (`[{ "id", "verdict", "reason", "evidence",
-"instances" }]`).
+"instances" }]`). `roles.json` names the outputs that `IMPLEMENTED` and
+`FINDINGS-JUDGED` need, and the check refuses a result without them.
 
-The committer's `verified` param takes the builder's verification: each
-command with its exit and the builder's `tree`. The committer runs
-`scripts/tree-hash.mjs` after it stages, and skips a command that
-`verified` covers for the same hash. The hash is of the whole working tree,
-not of the commit's scope: a matching hash means that nothing changed since
-the check, which is what the committer's own run on the working tree always
-checked. A tidy that changed the tree gives another hash, so the committer
-verifies again.
+**The `verified` skip.** The committer's `verified` param is the builder's
+step folder. After it stages, the committer runs
+`scripts/verification-commands.mjs <scope> --verified <step folder>`, which
+checks the builder's result with `role-result-check.mjs` and hashes the
+working tree with `tree-hash.mjs`. When the hash is the result's `tree`, a
+command of `verify` that the result's evidence gives with exit 0 moves to
+`verified`, and the committer does not run it. Any other result, or another
+hash, skips nothing. The hash is of the whole working tree, not of the
+commit's scope, without `.plans/`, `.reviews/` and the files that git
+ignores: a matching hash means that nothing changed since the check, which
+is what the committer's own run on the working tree always checked. A tidy
+that changed the tree gives another hash, so the committer verifies again.
+The commands that a `CLAUDE.md` names only in words are never skipped.

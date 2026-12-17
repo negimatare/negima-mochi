@@ -163,12 +163,13 @@ when Claude reads the files of the package.
    3. It writes the code and runs the verification commands.
 
    The builder never asks you anything and never commits. When a fact of the
-   plan does not hold, a test it was given is wrong, or the slice needs a
-   change outside it, it stops, keeps its work in a patch, and Claude tells
-   you why. Then Claude does these steps:
+   plan does not hold, or the slice needs a change outside it, it stops,
+   keeps its work in a patch, and Claude tells you why. When the builder is
+   done, Claude does these steps:
    4. It tidies the code that the slice changed.
    5. It commits the slice and pushes it. The committer does not run the
-      tests again when the tree is the one that the builder verified.
+      verification commands again when the tree is the one that the builder
+      verified.
 3. **Review.** If the build has more than one slice, Claude tells you what it
    built. Then it asks where to do the review: in the same session or in a new
    session. For a new session, it gives you the commands: the review first,
@@ -179,8 +180,9 @@ when Claude reads the files of the package.
    reviewer does not search for dead code by hand or check names. It runs the
    dead-code check of the project, and it examines the comments, the docs,
    rename leftovers and scaffolding. Claude commits and pushes the fixes.
-4. **Report.** Claude tells you what it built, the commits, the tests and the
-   manual checks that you must still do. The next step is `/mochi:pr`.
+4. **Report.** Claude tells you what it built, the commits, the tests, where
+   the code differs from the plan, the follow-ups it proposes as issues, and
+   the manual checks that you must still do. The next step is `/mochi:pr`.
 
 The plan stays in `.plans/`. You can stop after step 1 and continue later.
 This lets you read the plan, share it or build it in a different session. A
