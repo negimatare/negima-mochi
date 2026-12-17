@@ -49,7 +49,9 @@
 // - IDs are the area's initial plus a number, and never change.
 // - A finding is never deleted: a refuted one becomes "dropped".
 // - A finding awaiting its vote counts as open, and blocks.
-// - A findings file that git tracks is refused: it came with a change.
+// - A .reviews/ that git tracks anything in, or that links elsewhere, is
+//   refused before any read: it came with a change (state-dirs.mjs). So is
+//   a .mochi/ like that, for merge and vote, which read step folders.
 // - A tree or a ref read from the file goes to git only as an object ID.
 // - Nits are capped per round (review-presets.json "nit-cap").
 // - The builder cannot close a security finding with "intentional" or
@@ -58,9 +60,10 @@
 import { execFileSync } from 'node:child_process';
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addedLines } from './diff-lines.mjs';
+import { hostileState } from './state-dirs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PRESETS = JSON.parse(readFileSync(join(HERE, 'review-presets.json'), 'utf8'));
@@ -111,18 +114,24 @@ const save = (path, data) => {
 
 // The tree that `git add -A` would write, without the review's own working
 // state, through a temporary index file: the real index is never touched,
-// and git writes only objects.
+// and git writes only objects. Only untracked state is left out: a plan or
+// a .mochi file that the project tracks stays as it is.
 const workingTree = (root) => {
   const dir = mkdtempSync(join(tmpdir(), 'findings-index-'));
   const index = join(dir, 'index');
   try {
     const real = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-path', 'index'], { cwd: root, encoding: 'utf8' }).trim();
     if (existsSync(real)) copyFileSync(real, index);
+    const untracked = execFileSync('git', ['ls-files', '-z', '--others', '--exclude-standard', '--', '.reviews', '.plans', '.mochi'], {
+      cwd: root,
+      encoding: 'utf8',
+    });
     const env = { ...process.env, GIT_INDEX_FILE: index };
-    const git = (...argv) => execFileSync('git', argv, { cwd: root, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-    git('add', '-A');
-    git('rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', '.reviews', '.plans', '.mochi');
-    return git('write-tree');
+    const git = (argv, input) =>
+      execFileSync('git', ['--literal-pathspecs', ...argv], { cwd: root, encoding: 'utf8', env, input, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] }).trim();
+    git(['add', '-A']);
+    if (untracked) git(['rm', '-q', '--cached', '--ignore-unmatch', '--pathspec-from-file=-', '--pathspec-file-nul'], untracked);
+    return git(['write-tree']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -134,7 +143,8 @@ const objectId = (value, what) => {
   if (typeof value !== 'string' || !OBJECT_ID.test(value)) throw new RuleError(`${what} is not an object ID: ${JSON.stringify(value)}`);
   return value;
 };
-const gitIn = (root, ...argv) => execFileSync('git', ['-c', 'core.quotePath=false', ...argv], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 }).trim();
+const gitRaw = (root, ...argv) => execFileSync('git', ['-c', 'core.quotePath=false', ...argv], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 });
+const gitIn = (root, ...argv) => gitRaw(root, ...argv).trim();
 // A ref given on the command line or kept in the file (the base): a commit,
 // or exit 1. Never read as an option.
 const commitOf = (root, ref, what) => {
@@ -175,8 +185,11 @@ const citedLines = (finding) => {
   return [...lines];
 };
 const near = (a, b) => citedLines(a).some((line) => citedLines(b).some((other) => Math.abs(line - other) <= NEAR));
-// `other` says nothing about the bug, so two `other` findings are never one.
-const same = (a, b) => a.path === b.path && a.class === b.class && a.class !== 'other';
+const same = (a, b) => a.path === b.path && a.class === b.class;
+// Two reports in one merge become one finding only when the class says what
+// the bug is: two `other` findings are two. Across rounds, `same` still
+// matches an `other` finding with its earlier self (a repeat, a skip).
+const mergeable = (a, b) => same(a, b) && a.class !== 'other';
 
 // The initial of the area's folder ("TypeScript — server/" gives S), else of
 // its name.
@@ -198,6 +211,13 @@ const roundOf = (data, n) => {
   return round;
 };
 const needsVote = (finding) => finding.tag !== 'nit';
+// How many voters a finding needs, and how many must confirm it, by the
+// depth's preset. Found by two finders on their own, or proposed
+// pre-existing: one voter.
+const voteSize = (finding, preset) => {
+  const shortcut = (finding['found-by'] >= 2 || finding.tag === 'pre-existing') && preset.voters.length > 1;
+  return { needed: shortcut ? 1 : preset.voters.length, threshold: shortcut ? 1 : preset.threshold };
+};
 const awaitingVote = (finding) => finding.state === 'open' && needsVote(finding) && finding.votes?.decided !== 'confirmed';
 const summary = (finding) => `${finding.path}:${finding.line ?? '?'} ${finding.class}: ${finding.claim}`;
 
@@ -232,7 +252,17 @@ const commands = {
       // A resumed review: the depth only goes up (a quick review resumed as
       // deep votes as deep), and the rounds say where it stopped.
       const raised = flags.depth && DEPTH_ORDER.indexOf(flags.depth) > DEPTH_ORDER.indexOf(data.depth) ? flags.depth : null;
-      if (raised) data.depth = raised;
+      if (raised) {
+        data.depth = raised;
+        // An undecided vote counts by the new depth's preset; it only ever
+        // asks for more votes, as the depth only goes up.
+        for (const finding of data.findings) {
+          if (!finding.votes || finding.votes.decided) continue;
+          const size = voteSize(finding, PRESETS[raised]);
+          finding.votes.needed = Math.max(finding.votes.needed, size.needed);
+          finding.votes.threshold = Math.max(finding.votes.threshold, size.threshold);
+        }
+      }
       const last = Math.max(0, ...data.rounds.map((round) => round.n), ...data.findings.map((finding) => finding.round));
       const rounds = data.rounds.map((round) => ({ n: round.n, reviewed: round.reviewed ?? null }));
       const output = { file: context.file, created: false, moved: null, ignored: context.ignored, depth: data.depth, raised: Boolean(raised), rounds, 'next-round': last + 1 };
@@ -283,7 +313,7 @@ const commands = {
     for (const finding of incoming) {
       // Two findings of one role are two findings: only another role's
       // report of the same bug merges into it.
-      const group = groups.find((entry) => same(entry.first, finding) && near(entry.first, finding) && !entry.sources.has(finding.source));
+      const group = groups.find((entry) => mergeable(entry.first, finding) && near(entry.first, finding) && !entry.sources.has(finding.source));
       if (group) {
         group.sources.add(finding.source);
         if (finding.claim !== group.first.claim) group.merged.push(finding);
@@ -313,6 +343,12 @@ const commands = {
       if (reason) {
         dropped.push({ finding: summary(first), reason });
         round.dropped.push({ finding: summary(first), reason });
+        // The other reports merged into it go the same way, by name.
+        for (const other of others) {
+          const entry = { finding: summary(other), reason: `merged into a finding dropped as: ${reason}` };
+          merged.push(entry);
+          round.dropped.push(entry);
+        }
         continue;
       }
       const skippedLower = earlier.find((finding) => finding.state === 'skipped');
@@ -399,9 +435,7 @@ const commands = {
     if (important > PRESETS.flood) return { output: { round: n, flood: true, important, limit: PRESETS.flood, candidates: [] } };
     for (const finding of pending) {
       if (finding.votes) continue;
-      // Found by two finders on their own, or proposed pre-existing: one voter.
-      const shortcut = (finding['found-by'] >= 2 || finding.tag === 'pre-existing') && preset.voters.length > 1;
-      finding.votes = { needed: shortcut ? 1 : preset.voters.length, threshold: shortcut ? 1 : preset.threshold, confirmed: 0, refuted: 0, list: [], decided: null };
+      finding.votes = { ...voteSize(finding, preset), confirmed: 0, refuted: 0, list: [], decided: null };
     }
     return {
       data,
@@ -486,7 +520,8 @@ const commands = {
     // what changed since the tree the round before reviewed.
     const earlier = n > 1 && !flags.whole ? data.rounds.find((entry) => entry.n === n - 1)?.reviewed : null;
     const from = earlier ? objectId(earlier.tree, `round ${n - 1}'s reviewed tree`) : startTree(context.root, data, flags.head);
-    const files = gitIn(context.root, 'diff', '--name-only', '-z', '--end-of-options', from, to)
+    // -z output is never trimmed: a path may start or end with a space.
+    const files = gitRaw(context.root, 'diff', '--name-only', '-z', '--end-of-options', from, to)
       .split('\0')
       .filter(Boolean);
     return { output: { round: n, from, to, files, whole: !earlier } };
@@ -633,6 +668,15 @@ const run = (argv, cwd = process.cwd()) => {
   const handler = commands[parsed.command];
   if (!handler) throw new UsageError(`unknown command ${parsed.command}`);
   const root = repoRoot(parsed.flags.repo ? resolve(parsed.flags.repo) : cwd);
+  // Before any read or rename: a .reviews/ that a change brought (tracked,
+  // or a link to elsewhere) could hold a planted findings file.
+  const hostile = hostileState(root, '.reviews');
+  if (hostile) throw new RuleError(`.reviews/ is not the review's own (${hostile}): no findings file is read from it`);
+  // merge and vote read step folders under .mochi/runs/.
+  if (['merge', 'vote'].includes(parsed.command)) {
+    const steps = hostileState(root, '.mochi');
+    if (steps) throw new RuleError(`.mochi/ is not the kit's own (${steps}): no step folder is read from it`);
+  }
   const dir = join(root, '.reviews');
   let file = findFile(dir, parsed.flags.id);
   let moved = null;
@@ -650,16 +694,6 @@ const run = (argv, cwd = process.cwd()) => {
     }
   }
   if (!file && parsed.command !== 'init') throw new RuleError(`no findings file for ${parsed.flags.id}: run init first`);
-  // A findings file that git tracks came with a change, not from this
-  // script: its trees and refs would go to git as they are.
-  if (file) {
-    let tracked = false;
-    try {
-      execFileSync('git', ['ls-files', '--error-unmatch', '--', file], { cwd: root, stdio: 'ignore' });
-      tracked = true;
-    } catch {}
-    if (tracked) throw new RuleError(`${relative(root, file)} is tracked by git: a findings file is never resumed from a commit`);
-  }
   const ignored = () => {
     try {
       execFileSync('git', ['check-ignore', '-q', '.reviews/'], { cwd: root, stdio: 'ignore' });

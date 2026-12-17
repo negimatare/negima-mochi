@@ -24,8 +24,9 @@
 //
 // Prints one JSON object: depth, reason, lines, areas (name, files, lines,
 // boundary, items, security, roles), voters, skipped, rules-from, review-md
-// (whether the base has a REVIEW.md). A .mochi/registry that git tracks is
-// not read: its entries name code to import. Exit 1 with
+// (whether the base has a REVIEW.md). The registry is not read when .mochi/
+// is not the kit's own (git tracks something in it, or it links elsewhere:
+// state-dirs.mjs), as its entries name code to import. Exit 1 with
 // a message when git fails or a rule file does not parse; 2 on wrong
 // arguments.
 import { execFileSync } from 'node:child_process';
@@ -33,6 +34,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { addedLines, removedLines } from './diff-lines.mjs';
+import { hostileState } from './state-dirs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PRESETS_FILE = join(HERE, 'review-presets.json');
@@ -290,13 +292,13 @@ const selectReviewers = async (options) => {
       if (match) generated.add(match[1]);
     }
   }
-  // The review's own working state is left out, unless git tracks it: a
-  // change that commits a file under .mochi/ (a registry entry, say) is
-  // reviewed like any other.
+  // The review's own working state is left out, but a file under .mochi/
+  // that git tracks is reviewed like any other: a change that commits one
+  // (a registry entry, say) must not hide it.
   const trackedState = new Set(
     [
-      ...gitRoot('ls-files', '-z', '--', '.reviews', '.plans', '.mochi').split('\0'),
-      ...(options.head ? gitRoot('ls-tree', '-r', '-z', '--name-only', options.head, '--', '.reviews', '.plans', '.mochi').split('\0') : []),
+      ...gitRoot('ls-files', '-z', '--', '.mochi').split('\0'),
+      ...(options.head ? gitRoot('ls-tree', '-r', '-z', '--name-only', options.head, '--', '.mochi').split('\0') : []),
     ].filter(Boolean),
   );
   const kept = paths.filter((path) => {
@@ -405,9 +407,9 @@ const selectReviewers = async (options) => {
   // A registry entry names code to import: read it only when git does not
   // track it (SessionStart writes it; a change must not bring its own).
   const registryDir = join(root, '.mochi/registry');
-  const registryTracked = gitRoot('ls-files', '--', '.mochi/registry').trim() !== '';
-  if (registryTracked) process.stderr.write('select-reviewers: .mochi/registry is tracked by git, so it is not read\n');
-  if (existsSync(registryDir) && !registryTracked) {
+  const hostile = hostileState(root, '.mochi', '.mochi/registry');
+  if (hostile) process.stderr.write(`select-reviewers: .mochi/ is not the kit's own (${hostile}), so its registry is not read\n`);
+  if (existsSync(registryDir) && !hostile) {
     for (const name of readdirSync(registryDir).filter((file) => file.endsWith('.json')).sort()) {
       let entry;
       try {

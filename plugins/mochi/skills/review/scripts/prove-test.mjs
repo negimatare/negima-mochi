@@ -40,7 +40,7 @@
 // with the reason. Both change nothing and prove nothing.
 import { execFileSync, spawn } from 'node:child_process';
 import {
-  chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync,
+  copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync,
   realpathSync, rmSync, symlinkSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -92,10 +92,16 @@ const inside = (path) => path === root || path.startsWith(root + sep);
 // Every spelling of the project's path that a file or an argument may use:
 // the real one, git's, and the current folder's (/tmp and /private/tmp on
 // macOS are one folder).
-const cwdGiven = process.env.PWD && realOrNull(process.env.PWD) === realpathSync(process.cwd()) ? process.env.PWD : process.cwd();
-const spellings = [...new Set([root, given, cwdGiven.slice(0, cwdGiven.length - relative(root, realpathSync(process.cwd())).length).replace(/\/$/, '')])].filter(
-  (spelling) => spelling.length > 1,
-);
+// PWD names the project only when it is this folder and ends with its path
+// inside the project (a folder entered through a link does not).
+const fromPwd = () => {
+  const pwd = process.env.PWD;
+  if (!pwd || realOrNull(pwd) !== realpathSync(process.cwd())) return null;
+  const inner = relative(root, realpathSync(process.cwd()));
+  if (!inner) return pwd.replace(/\/$/, '');
+  return pwd.endsWith(`${sep}${inner}`) ? pwd.slice(0, -(inner.length + 1)) : null;
+};
+const spellings = [...new Set([root, given, fromPwd()])].filter((spelling) => spelling && spelling.length > 1);
 const names = (text) => spellings.some((spelling) => text.includes(spelling));
 if (!inside(realpathSync(source))) usage(`${source} is not inside the project ${root}.`);
 const sourceAt = relative(root, realpathSync(source));
@@ -181,15 +187,15 @@ const makeCopy = () => {
     mkdirSync(dirname(to), { recursive: true });
     if (stat.isSymbolicLink()) {
       const link = readlinkSync(from);
-      // An absolute link into the project would reach the real files.
+      // A link into the project would reach the real files: an absolute one,
+      // or a relative one that climbs out of the copy and back in.
       if (isAbsolute(link) && (names(link) || inside(realOrNull(link) ?? link))) throw new LinkBack(path);
       symlinkSync(link, to);
+      const reached = realOrNull(to);
+      if (reached && inside(reached)) throw new LinkBack(path);
     }
     else if (stat.isDirectory()) cpSync(from, to, { recursive: true, verbatimSymlinks: true });
-    else {
-      copyFileSync(from, to);
-      chmodSync(to, stat.mode);
-    }
+    else copyFileSync(from, to); // keeps the mode, so a test script stays executable
   }
   for (const name of DEPENDENCIES) {
     if (existsSync(join(root, name)) && !existsSync(join(scratch, name))) symlinkSync(join(root, name), join(scratch, name));

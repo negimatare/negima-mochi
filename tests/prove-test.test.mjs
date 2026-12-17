@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ENV, scaffold, sh, tempDir } from './eval-fixture.mjs';
@@ -323,4 +323,29 @@ test('an executable test script keeps its mode in the copy', () => {
   const { json } = prove(dir, [SOURCE, mutant, '--', './run-tests.sh']);
   assert.equal(json.before, 'pass', json.output);
   assert.equal(json.after, 'pass');
+});
+
+test('a tracked relative link that climbs out of the copy and back into the project is a link back', () => {
+  const { dir, original, mutant } = setUp((text) => text.replace(CHECK, ''));
+  // The copy is a sibling of the project in $TMPDIR, so ../<project>/src
+  // reaches the real files from the copy.
+  symlinkSync(`../${basename(realpathSync(dir))}/src`, join(dir, 'lib'));
+  sh(dir, 'git add lib && git commit -q -m lib');
+  const { status, stderr } = prove(dir, [SOURCE, mutant, ...TEST]);
+  assert.equal(status, 1);
+  assert.match(stderr, /Dependencies link back to the project: lib/);
+  unchanged(dir, original);
+});
+
+test('a folder entered through a link gives no wrong spelling of the project', () => {
+  const { dir, mutant } = setUp((text) => text.replace(CHECK, ''));
+  const outside = tempDir('prove-test-view-');
+  const view = join(outside, 'view');
+  symlinkSync(join(realpathSync(dir), 'src'), view);
+  // With the bug, PWD minus "src" gave <outside>/v, a prefix of this
+  // argument, which is not in the project.
+  const tool = join(outside, 'vendor-tool');
+  const { json, stderr } = prove(dir, [join(dir, SOURCE), mutant, '--', process.execPath, '-e', 'process.exit(0)', tool], view);
+  assert.ok(json, stderr);
+  assert.equal(json.before, 'pass');
 });

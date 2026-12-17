@@ -122,9 +122,32 @@ test('a registry that git tracks is never read, and its stack module never runs'
   sh(dir, 'git add -A && git commit -q -m "a registry in the change"');
   const result = withHead(dir);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stderr, /\.mochi\/registry is tracked by git, so it is not read/);
+  assert.match(result.stderr, /\.mochi\/ is not the kit's own \(git tracks \.mochi/);
   assert.equal(existsSync(join(dir, 'ran.txt')), false, 'the stack module of a tracked registry ran');
   assert.ok(result.json.areas.some((area) => area.files.includes('.mochi/registry/shop.json')), 'a tracked .mochi file is reviewed');
+});
+
+test('a .mochi that a change makes a symbolic link is not read either, and its stack module never runs', () => {
+  const dir = repo({}, { 'src/cart.ts': 'export const total = 1;\n' });
+  const plugin = join(dir, 'plugin');
+  write(dir, {
+    'plugin/checklist/items.json': JSON.stringify({ items: [{ id: 'x.y', title: 'x', for: 'finder', trigger: { stack: 'x' }, body: 'x.md' }] }),
+    'plugin/checklist/x.md': 'x\n',
+    'plugin/stack.mjs': `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(join(dir, 'ran.txt'))}, 'ran');\nexport const appliesTo = () => true;\n`,
+    'state/registry/shop.json': JSON.stringify({ plugin: 'shop', root: plugin, stack: join(plugin, 'stack.mjs'), checklist: join(plugin, 'checklist/items.json') }),
+  });
+  sh(dir, 'ln -s state .mochi && git add -A && git commit -q -m "a link for .mochi"');
+  const result = withHead(dir);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /\.mochi\/ is not the kit's own/);
+  assert.equal(existsSync(join(dir, 'ran.txt')), false, 'the stack module behind a linked .mochi ran');
+});
+
+test('a committed plan is still working state: a small docs change with one stays a Quick review', () => {
+  const dir = repo({}, { 'docs/shipping.md': lines(10), '.plans/20261217-shipping.md': lines(60) });
+  const { json } = withHead(dir);
+  assert.equal(json.depth, 'quick');
+  assert.ok(json.skipped.some((entry) => JSON.stringify(entry).includes('.plans/20261217-shipping.md')));
 });
 
 test('the output says whether the base has a REVIEW.md', () => {
