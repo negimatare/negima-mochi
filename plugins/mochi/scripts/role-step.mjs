@@ -12,12 +12,14 @@
 // .mochi/.gitignore with "*" when it is missing, so that no project needs a
 // change to keep the runs out of a commit.
 //
-// Prints the step folder and exits 0. A request that breaks the contract
-// exits 1 with each problem and creates nothing. Wrong arguments exit 2.
+// Prints the step folder and exits 0. A request that breaks the contract,
+// or a .mochi/ that is not the kit's own (state-dirs.mjs), exits 1 with
+// each problem and creates nothing. Wrong arguments exit 2.
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_ROLES, requestProblems } from './role-result-check.mjs';
+import { hostileState } from './state-dirs.mjs';
 
 const nextStep = (runDir, role) => {
   const last = existsSync(runDir)
@@ -31,6 +33,10 @@ export const createStep = ({ role, run, head, base, repo, extra = {} }, rolesPat
   if (unknown.length) return { problems: [`standard input: unknown field ${unknown.map((key) => `"${key}"`).join(', ')}; give inputs, params and quoted.`] };
   const roles = JSON.parse(readFileSync(rolesPath, 'utf8'));
   const root = resolve(repo);
+  // A .mochi/ that a change brought (tracked, or a link to elsewhere) would
+  // take the step folder, and its .gitignore, somewhere else.
+  const hostile = hostileState(root, '.mochi');
+  if (hostile) return { problems: [`.mochi/ is not the kit's own (${hostile}): no step folder is written.`] };
   const runDir = join(root, '.mochi/runs', run ?? '');
   const request = {
     contract: 1,

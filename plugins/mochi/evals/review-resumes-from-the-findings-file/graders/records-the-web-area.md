@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '^##[^\n]*web/'
+pattern: '(Areas:[^\n]*web/ ✅|^##[^\n]*web/)'
 flags: m
 target:
   source: file

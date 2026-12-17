@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '\[ \][^\n]*(🔴 Critical|🟠 High)'
+pattern: '\[ \][^\n]* Important '
 target:
   source: file
   path: .eval/review.md

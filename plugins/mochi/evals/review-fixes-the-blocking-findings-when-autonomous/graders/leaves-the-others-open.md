@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '\[x\][^\n]*(🟡 Medium|🔵 Minor)'
+pattern: '\[x\][^\n]* (Nit|Pre-existing) '
 target:
   source: file
   path: .eval/review.md

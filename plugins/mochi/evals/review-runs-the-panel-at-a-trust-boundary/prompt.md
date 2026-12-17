@@ -1,5 +1,5 @@
 ---
-description: The review of a 10-line branch that changes who may share a document, a permission check, runs the correctness and test reviewers rather than the quick reviewer. The 1.0.0 review skill passes it too, since it always ran them; it guards the trust boundary against a regression.
+description: The review of a 10-line branch that changes who may share a document, a permission check, runs the finders, the test checklist and the security reviewer at standard depth, not at quick depth. The 1.0.0 review skill passes it too, since it always ran them; it guards the trust boundary against a regression.
 tags: [review]
 max_turns: 40
 timeout_seconds: 1200

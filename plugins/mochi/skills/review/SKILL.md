@@ -1,8 +1,8 @@
 ---
 name: review
-description: Review a change (a PR, a branch, or uncommitted work) area by area — split by language or stack, one area at a time, in priority order — with parallel reviewers, a verification pass on blocking findings, and a findings file that survives across sessions. Use when the user asks to review a PR or a set of changes.
+description: Review a change (a PR, a branch, or uncommitted work) as one system — a script decides the depth, the areas and the roles; independent finders on mixed models and a blocking security reviewer look for bugs; verifiers vote on each finding; a script-owned findings file keeps the tags and survives across sessions. Use when the user asks to review a PR or a set of changes.
 argument-hint: "[PR number | branch | nothing for the current branch] [scope notes in plain words]"
-allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs), Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/prove-test.mjs *)
+allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs), Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/select-reviewers.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/prove-test.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *)
 ---
 
 # Review
@@ -10,9 +10,19 @@ allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs), Bash(no
 The user's arguments: `$ARGUMENTS`
 
 Read them as plain words. They may contain: the change to review, areas or
-paths out of scope, areas already reviewed, a priority order, and a feature to
-use as inspiration. Anything they leave out takes the defaults below — do not
-ask for what has a default.
+paths out of scope, areas already reviewed, a depth ("quick", "full",
+"deep"), and a feature to use as inspiration. Anything they leave out takes
+the defaults below — do not ask for what has a default.
+
+The review is one system. Scripts give the facts and keep the state:
+`select-reviewers.mjs` decides the depth, the areas and the roles, and
+`findings-file.mjs` owns the findings file. The roles do the judging: the
+**finders** and the **security reviewer** look for bugs, and the
+**verifiers** vote on each finding. Each role runs from a step folder of the
+role contract (`${CLAUDE_PLUGIN_ROOT}/contract/role-contract.md`), and
+replies with one line: read its `result.json`, never its reasoning. Never
+review the code yourself, and never grade a finding yourself: the vote and
+the findings file do.
 
 ## 1. Resolve the change
 
@@ -55,242 +65,254 @@ Never pull, reset, stash, or switch the user's branch without asking,
 apart from the fast-forward pull of autonomous mode. Drop
 every path the user put out of scope.
 
-## 2. Resume before reviewing
+## 2. Decide the depth, the areas and the roles
 
-The findings file is `.reviews/REV-<YYYYMMDD>-<id>.md` under the repository
-root (`git rev-parse --show-toplevel`), for example
-`.reviews/REV-20261105-2309.md`. The date is the day the review starts
-(`date +%Y%m%d`), and `<id>` is the pull request number. With no pull
-request yet, `<id>` is the branch name after its `<type>/`, the slug its plan
-carries (`feat/shipping-fee` gives `shipping-fee`). Never another name: no
-other prefix, no round or area suffix, one file per pull request. It stays
-out of `.claude/`, where every write needs a permission prompt.
+`<run>` below is the review's ID (step 3), and `<base ref>` the `base` field
+of step 1, not the local base branch, which can be behind. Run
+`node ${CLAUDE_SKILL_DIR}/scripts/select-reviewers.mjs --base <base ref>`,
+with `--depth quick` or `--depth deep` when the user asks for one, and
+`--full` when the user asks for a full review. It prints JSON: the `depth`
+and its `reason`, the `areas` (each with its `name`, `files`, `boundary`,
+`security`, `items` and `roles`), the `voters`, and the `skipped` files.
+Drop every area file the user put out of scope, and an area left with no
+file. Say in one line the depth and why, and the files it skipped.
 
-Look for the file by its `<id>` with any date:
-`ls .reviews/REV-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-<id>.md`, first by
-the pull request number, then by the branch name. If it exists, read it and
-continue from its open findings and its next area instead of reviewing again
-from scratch; keep its date. A file found by the branch name when the pull
-request now exists moves to its number, with its date kept. If `.reviews/` is
-not ignored by git (`git check-ignore -q .reviews/`, with the trailing slash:
-without it, a folder that does not exist yet reads as not ignored), tell the
-user once.
+## 3. Resume or start the findings file
 
-## 3. Split into areas
+The findings file's ID is the pull request number. With no pull request
+yet, it is the branch name after its `<type>/`, the slug its plan carries
+(`feat/shipping-fee` gives `shipping-fee`); a branch name with no `/` is
+the ID as it is (`file-downloads` gives `file-downloads`). Run, from the repository root:
 
-Group the changed files by stack — language plus the top-level directory that
-owns them (for example "Python — service/", "React — web/", "TypeScript — server/").
-Order the areas by the user's priority if they gave one. Otherwise propose an
-order — server code that guards data first, shared code next, UI last — and
-confirm it with the user in one question before starting.
+`node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs init --id <id> --base <base ref> --depth <depth> --title "<PR or branch>"`
 
-Review **one area at a time**. Stop after each area and wait for the user.
-In autonomous mode, take the proposed order without asking, and go on to
-the next area after the fix round without a stop.
-For an area the user says was already reviewed, only look at the files they
-name as still needing review.
+with `--from <branch slug>` when a pull request now exists, so a file
+started on the branch moves to its number. Every later command takes the
+same `--id`. The script writes `.reviews/REV-<date>-<id>.json` and its
+rendered `.md`; never edit either one by hand. When `ignored` is false, tell
+the user once that `.reviews/` is not ignored by git.
 
-## 4. Review the area
+When `created` is false, this is a resumed review. Its output gives the
+`depth` (raised when you asked for more than it had; it never goes down),
+the `rounds` and the `next-round`. Read it with
+`findings-file.mjs open --id <id>`: continue from its open findings (one
+`awaiting` the vote still needs it, and still blocks). An area that is not
+`done` gets the whole change (step 5's `since --whole`). An area that is
+`done` runs again only when the last round recorded what it reviewed and
+`since` lists one of its files; when the last round recorded nothing, a
+`done` area does not run again.
 
-Write the area's diff to one file so reviewers do not each recompute it.
-`<base ref>` is the `base` field of step 1, not the local base branch, which
-can be behind:
-`git diff <base ref>...HEAD -- <area files> > "$TMPDIR/review-<area>.diff"`
-(append `git diff -- <area files>` for uncommitted work).
+Mark each area with `findings-file.mjs area --id <id> "<name>" --state
+current` before its round, and `--state out` for one the user put out of
+scope.
 
-Then run the project's own checks. In the `## Verification` block of the
-`CLAUDE.md` that owns the area (the nearest one above its files), take the
-typecheck and lint lines only: not tests, builds or services. Run each from
-that file's folder, one time for each `CLAUDE.md`, and reuse the output for
-each area under it. Write the command, its exit code and its output to
-`$TMPDIR/review-<area>-tools.txt`. A `CLAUDE.md` with no typecheck or lint
-line gives no file; say so in one line.
+## 4. Run the project's checks
+
+In the `## Verification` block of each `CLAUDE.md` that owns an area (the
+nearest one above its files), take the typecheck and lint lines only: not
+tests, builds or services. Run each from that file's folder, one time for
+each `CLAUDE.md`, and write the command, its exit code and its output to
+`$TMPDIR/review-<area slug>-tools.txt`. A `CLAUDE.md` with no typecheck or
+lint line gives no file; say so in one line.
 
 On a pull request that another person wrote (`own: false`), these commands
-run their code, as a lint config is code. Ask one time, before the first
-area, and keep the answer for every area. When the user says no, run
-nothing and say so in one line.
+run their code, as a lint config is code. Ask one time, before running
+them, and say that a yes also lets the verifiers run the pull request's
+tests to prove a claim. When the user says no, run nothing and say so in
+one line.
 
-A command that fails on lines that this area adds or changes is one
-🟠 High finding. Cite the first problem on such a line, with the rule and
-the number of problems. The finding comes from the tool, not a reviewer:
-it keeps its grade, and step 5 does not merge it with a reviewer's finding.
-A failure only on other lines is one line in the report, not a finding.
+A command that fails on a line that the change adds or changes is one
+Important finding from the tool:
 
-Then pick the tier. Count the area's changed lines, added plus removed, with
-`git diff --numstat` over the same ranges and files as the diff file,
-leaving out lockfiles and generated files. The area is **small** under 80 lines when its diff reaches
-no trust boundary: database access, auth or permissions, a route or request
-handler, or what a published package exports. A package is published only
-as the "Libraries" item of `${CLAUDE_PLUGIN_ROOT}/agents/hygiene-reviewer.md`
-defines it. A "library" in `CLAUDE.md` with no manifest, or with
-`"private": true`, is not published. Its exports are no trust boundary.
-An area the user asks a full review for is never small. Say in one line
-which tier each area got, and why.
+`node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs tool --id <id> --round <n> --area "<name>" --path <path> --line <line> --claim "<tool>: <rule> (<count> problems)" --evidence "<command> exit <code>"`
 
-Launch these agents in parallel, in one message, each with `subagent_type`
-set to the name shown: a general-purpose agent does not have their
-instructions. Do not review the area yourself, however small: the
-reviewers' checklists live in their agent files, and your own review skips
-them. When an agent type is not available, launch a general-purpose agent
-with its file in `${CLAUDE_PLUGIN_ROOT}/agents/` (the one whose `name`
-matches) as its instructions, and say so.
+for the first problem on such a line. A failure only on other lines is one
+line in the report, not a finding.
 
-- A small area: `mochi:001-shamed-instrument` (quick reviewer), which applies
-  the correctness, test, and hygiene checklists in one pass.
-- Any other area: `mochi:117649-despondent-pyre` (correctness reviewer),
-  `mochi:049-abject-testament` (test reviewer), and
-  `mochi:2401-penitent-tangent` (hygiene reviewer).
-- When the caller says the `tidy` skill already ran on every commit of the
-  change, as `/mochi:build` does, tell the hygiene or quick reviewer so: tidy
-  has removed dead code and fixed naming, so it checks only what tidy does
-  not.
-- `mochi:031-exuberant-witness` (data reviewer) when the area's diff touches
-  database access: SQL, ORM queries or models, migrations, or schema files.
-  Tell the correctness reviewer that queries and their cost are covered.
-- Every reviewer agent from an installed stack plugin whose description matches
-  the area's stack (for example a React conventions reviewer for `.tsx` files)
-  and whose `Runs only when` condition, if its description gives one, holds
-  for the area's diff. When unsure whether it holds, launch it. Skip the
-  others; say which ran and which were skipped.
-- `mochi:859-static-carillon` (accessibility reviewer) when the area changes
-  markup (templates, components, HTML) and none of the stack reviewers
-  launched for it reviews accessibility. A stack plugin's accessibility
-  reviewer knows its component library, so it replaces this one.
-
-Start each launch's task description with the reviewer's role, for example
-`correctness reviewer — Python service/`, so the transcript shows who is doing
-what. Give each reviewer: the diff file path, the tools file path when there
-is one, with "do not report what it reports", the area's file list, the
-`CLAUDE.md` path of the package that owns the area (the nearest one above its
-files), the user's notes (inspiration feature, already-reviewed parts), and,
-for a pull request, its title and body written to
-`$TMPDIR/review-<pr number>-description.md`.
-
-When the area's package has its own manifest (`package.json`,
+When an area's package has its own manifest (`package.json`,
 `pyproject.toml`, `go.mod`) but no `CLAUDE.md`, and the nearest one above it
-describes another app or stack, tell the user once that the package is not set
-up and suggest `/mochi:setup-project <package>`. Pass the reviewers that file
-anyway, saying it was written for another app: a rule it sets only for that
-app is not a finding here.
-Nothing else — they read what they need.
+describes another app or stack, tell the user once that the package is not
+set up and suggest `/mochi:setup-project <package>`. Give the roles that
+file anyway, saying in `notes` that it was written for another app: a rule
+it sets only for that app is not a finding here.
 
-## 5. Verify before reporting
+## 5. Run the round
 
-Verify in depth what would block merging; the rest waits until it is picked.
+All areas run in one round, with no stop between them. First record what
+the round reviews, so a later round can review only what changed since:
+`node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs reviewed --id <id> --round <n>`
+(with `--head <sha>` only when select-reviewers had one: a commit you
+review without its working tree. On your own branch, never give `--head`
+to `reviewed` or `since`: a fix round leaves its fixes uncommitted, and
+`--head` would hide them). Then get the trees to
+diff with `findings-file.mjs since --id <id> --round <n>` (the same
+`--head`): round 1 gives the whole change, from the merge base, with
+staged, uncommitted and untracked files in it; a later round gives what
+changed since the round before. For each area, write two files, so the
+roles do not each recompute them:
 
-- For every `must` finding, open the cited code and confirm the claim. Drop
-  a finding that does not hold, and say in one line why it was dropped. A
-  claim the code cannot settle (a table size, a query plan) keeps its `?`.
-- Report `imo` and `nit` findings as the reviewer gave them, without opening
-  their code now: they are confirmed in the fix round when the user picks
-  them, and before they go into a pull request comment. One that reads as a
-  `must` the reviewer under-graded is checked now, like a `must`. The
-  mechanism check below still applies to the fix each of them proposes.
-- A missing test for a rare-path guard is 🔵 Minor at most, whatever the
-  reviewer called it: the "Severity" section of
-  `${CLAUDE_PLUGIN_ROOT}/agents/test-reviewer.md` defines a rare path. It is
-  not an under-graded `must`. Its fix is
-  `none; no test is needed for <the rare path>`, also when the reviewer
-  gave a test as an optional fix.
-- When a `must` finding says a test cannot fail or a guard has no test, and the
-  project's `CLAUDE.md` gives a test command that runs that test without a
-  build or a service, prove it. Write the source file with the change the
-  finding names (or with the guard removed) to `$TMPDIR` from Bash, with
-  `sed` on the source or a heredoc, never to the source file itself. The
-  Write tool asks for permission outside the project. Then run
-  `node ${CLAUDE_SKILL_DIR}/scripts/prove-test.mjs <source> <mutant> -- <test command for that file>`.
-  The command runs with no shell: wrap shell syntax (`cd`, `&&`, a
-  variable before it) as `-- sh -c '<command>'`. Its JSON gives `before`,
-  the tests as they are, and `after`, with the mutant in place:
-  - `before: error`: the command did not start; fix the command and run it
-    again.
-  - `before: fail` or `timeout`: the tests fail as they are, so no proof.
-  - `after: pass`: the tests still pass, which confirms the finding.
-  - `after: fail` with an assertion in `output`: the test catches it, so
-    the finding is dropped. A run that errors before asserting, or
-    `after: timeout`, proves nothing.
-  - `restored: false`: copy `copy` back over the source and tell the user.
+- the round's diff, `git diff <from> <to> -- <area files> > "$TMPDIR/review-r<n>-<area slug>.diff"`,
+  for the finders;
+- the whole change, `git diff <whole from> <to> -- <area files> > "$TMPDIR/review-<area slug>-whole.diff"`,
+  with the `from` of `since --whole`, for the verifiers, so a line that
+  round 1 added is never judged pre-existing in a later round.
 
-  Say which findings were proven this way and which were not run.
-- Recheck any number or fact a `must` rests on (a probability, a size, a
-  call count) and re-grade the finding if it is wrong.
-- Merge findings that point at the same line and the same problem; keep the
-  highest severity.
-- Drop a new finding that matches a `[~]` line in the findings file: the
-  same path and the same problem, at any line, and a grade no higher than
-  the skipped one. Its dropped line names the match, for example
-  `matches skipped W-1`. A match with a higher grade is reported, and names
-  the `[~]` line it matches. The `[~]` line stays as it is, until the user
-  reopens it. Do not give the `[~]` lines to the reviewers.
-- A finding that only says "a sibling does it differently" is not a finding.
-- When a fix brings in a mechanism (a guard, a file layout, a library, a
-  pattern), look for how the codebase already handles the same case. If it
-  has a sound way, that is the fix you recommend; the new mechanism is at
-  most an option after it. If nothing in the codebase does it, say the fix is
-  new to it.
+In a later round, run `select-reviewers.mjs` again and keep, in each area,
+only the files in `since`'s `files`: a file that a fix added joins the area
+it belongs to, and an area with none of the files does not run. Never use
+`<sha>...HEAD` for a round: it misses what is not committed.
 
-## 6. Grade, report, and record
+**The domain reviewers.** Until the domain reviewers become checklist
+items, each one that applies runs as one more finder: its own agent, with a
+`finder` request. For each area, pick:
 
-Reviewers label findings `must` (blocks merging), `imo` (a recommendation), or
-`nit` (optional), with a trailing `?` when unsure. Turn each `must` that
-survived verification, and each `imo` and `nit`, into a grade, by its
-consequence in the code:
+- `mochi:049-abject-testament` (test reviewer) and
+  `mochi:2401-penitent-tangent` (hygiene reviewer), except at `quick`
+  depth: there the area's one finder applies their checklists itself, from
+  `${CLAUDE_PLUGIN_ROOT}/agents/test-reviewer.md` and
+  `${CLAUDE_PLUGIN_ROOT}/agents/hygiene-reviewer.md` in its `items`.
+- `mochi:031-exuberant-witness` (data reviewer) when the area's diff
+  touches database access: SQL, ORM queries or models, migrations, or
+  schema files.
+- Every reviewer agent from an installed stack plugin whose description
+  matches the area's stack (for example a React conventions reviewer for
+  `.tsx` files) and whose `Runs only when` condition, if its description
+  gives one, holds for the area's diff. When unsure whether it holds,
+  launch it.
+- `mochi:859-static-carillon` (accessibility reviewer) when the area changes
+  markup and none of the stack reviewers picked for it reviews
+  accessibility.
 
-| Grade | From | When |
-|---|---|---|
-| 🔴 Critical | `must` | A security hole, data loss, or a crash or wrong result on a path most users take. |
-| 🟠 High | `must` | Any other `must`: wrong behaviour on a narrower path, a behaviour that matters left unprotected, code or a comment that misleads. |
-| 🟡 Medium | `imo` | Real risk or debt that breaks nothing today. |
-| 🔵 Minor | `nit` | Optional polish. |
+Say which were picked and which were skipped.
 
-Critical and High block merging. A `must` that breaks nothing today is Medium,
-whatever the reviewer called it. A flaw inherited from existing code is graded
-by what it does in this change, like code written here: a wrong result the
-change ships is High or Critical even when the code it copied ships it too.
-Say it is inherited. When the original is in the unmerged part below,
-step 7 ("The owning part") decides where the fix goes. Otherwise offer to
-fix both now or the original in a follow-up. A finding the code could not
-confirm keeps its `?`, for example `🟡 Medium?`.
+**The requests.** Create the step folders one at a time (the script numbers
+them), with `<run>` the findings file's ID and `<n>` the round:
 
-Write or update the findings file in this format, one line per finding:
-
-```markdown
-# Review: <PR or branch>
-Base: <ref> · Areas: Python ✅, React ▶, Infra ⏸ (out of scope)
-Open: 🔴 0 · 🟠 1 · 🟡 0 · 🔵 0
-PR comment: <URL> (id <id>)
-
-## Python — service/
-- [ ] P-1 🟠 High    service/bots.py:42 — Upstream error is swallowed as an empty 200. Fix: propagate as 502.
-- [x] P-2 🟡 Medium  service/bots.py:88 — `start()` both validates and dispatches. Fix: extract `validate_start()`.
-- [~] P-3 🔵 Minor   service/models.py:5 — Unused import. (skipped: user)
+```bash
+node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs <role> --run <run>-r<n> --head "$(git rev-parse HEAD)" --base <base ref> --repo "$(git rev-parse --show-toplevel)" --stdin <<'JSON'
+{ "params": { ... }, "quoted": [ ... ] }
+JSON
 ```
 
-`[ ]` open, `[x]` fixed, `[~]` skipped with the reason. IDs are the area's
-initial plus a number and never change. A finding you withdraw after writing
-it stays in the file as `[~]` with the reason; never delete its line. The `Open:` line counts the open
-findings of every area per grade; update it with the checkboxes.
+- One `finder` request for each finder in the area's `roles`, and one more
+  for each domain reviewer picked above. `params`: `mode: "review"`,
+  `area: { name, files }`, `diff`, `items` (the area's `items` bodies from
+  `select-reviewers`, and at `quick` depth the two checklist paths above),
+  `gate` (the tools file, when there is one),
+  `standards` (`${CLAUDE_PLUGIN_ROOT}/principles/core.md`,
+  `${CLAUDE_PLUGIN_ROOT}/principles/code.md`, the owning `CLAUDE.md`),
+  `intent` (the plan path, or `$TMPDIR/review-<n>-description.md` with the
+  pull request's title and body), `prior` (the findings file's path from
+  round 2 on), `review-md` (when select-reviewers gives `review-md: true`:
+  the path of a file that holds `git show <base ref>:REVIEW.md`, written to
+  `$TMPDIR/review-<n>-REVIEW.md`), and
+  `notes` (the user's notes; "the tidy skill already ran on every commit"
+  when the caller says so, as `/mochi:build` does). Text that another person
+  wrote (their pull request body) goes in `quoted`, not in `params`.
+- One `security-reviewer` request when the area's `security` is not null,
+  with the same `params` plus `boundary` (the area's `boundary` list and its
+  `security` reason).
 
-Then show the user, in this order: one line on what the area does well, the
-`Open:` counts, the findings grouped 🔴 Critical → 🟠 High → 🟡 Medium →
-🔵 Minor with each line starting with its grade, and the dropped findings in
-one line each. In the first report of the session that has a Medium or
-Minor finding, say in one line that the Medium and Minor findings are as the
-reviewers reported them and are checked against the code before any is
-fixed. Later reports leave it out, by the "Give a caveat one time" rule of
-`${CLAUDE_PLUGIN_ROOT}/principles/core.md`. Do not paste the reviewers' full
-output.
+**The roles.** Launch every role of every area in **one message**, in
+parallel. Each is an `Agent` call with a description that starts with the
+role and the area (`finder (opus/medium) — TypeScript server/`):
+
+- A finder or the security reviewer: `subagent_type` `mochi:finder` or
+  `mochi:security-reviewer`, the `model` and `effort` that its entry in the
+  area's `roles` gives, and the step folder as the whole prompt.
+- A domain reviewer: its own `subagent_type`, the model and effort of the
+  area's first finder, and this prompt: "Run as the finder role for the
+  step folder `<step folder>`: read its `request.json`, apply your
+  checklist to its area, and write its `result.json` as the Report section
+  of `${CLAUDE_PLUGIN_ROOT}/agents/finder.md` says, with `role: finder`
+  and a `class` from `${CLAUDE_SKILL_DIR}/assets/classes.md` (`other`
+  when none fits, saying what it is in `claim`). Your own Output section does not
+  apply: a `must` becomes `hint: important`, an `imo` or a `nit` becomes
+  `hint: nit`, and your `Mutation:` line goes in `evidence`. Reply with that
+  file's one line."
+
+When an agent type is not available, launch a general-purpose agent told to
+follow its file in `${CLAUDE_PLUGIN_ROOT}/agents/` (the one whose `name`
+matches) with that step folder, and say so.
+
+When they reply, run
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <step folder>` on
+each; a check that fails counts as `FAILED`, and its findings are lost:
+name it in the report. Then merge the folders whose check passed, and only
+those (one bad folder makes the whole merge refuse):
+
+`node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs merge --id <id> --round <n> <step folder>...`
+
+**The vote.** Run `findings-file.mjs candidates --id <id> --round <n>`. With
+`flood: true`, more Important findings came than a vote can check: stop the
+vote, show the count, and say the change is too big for one review: ask
+how to split it. The findings stay open, awaiting the vote, and they block.
+Otherwise, for each candidate, create `voters` `verifier` requests, the
+first one on the first model of `models`, the next on the next, with
+`params`: `finding` (its ID), `claim` (the candidate's `finding` object, as
+it is), `diff` (its area's whole-change file), `standards`
+(`${CLAUDE_PLUGIN_ROOT}/principles/core.md` and the owning `CLAUDE.md`),
+and `may-run-tests`: always `true` on your own change (`own: true`, a
+branch or a build), and on another person's pull request only when the
+user said yes at the lint question of step 4 (a test command runs their
+code too); otherwise leave it out, and no verifier runs a test. Never give
+a verifier the finder's result, another vote, or your own view. Launch
+every verifier in one message, as `mochi:verifier`,
+each on its own `model` and `effort`, and run `role-result-check.mjs` on
+each. Record the folders whose check passed, and only those:
+
+`node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs vote --id <id> --round <n> <step folder>...`
+
+A finding still `pending` (a vote was lost or unclear) gets one more
+verifier, on the last model of `models`, and one more `vote`.
+
+## 6. Report and record
+
+Mark each area of the round with `findings-file.mjs area --id <id> "<name>"
+--state done`. Then run `findings-file.mjs render --id <id>` and read the
+Markdown it writes.
+Then show the user, in this order:
+
+1. one line on what the change does well, from the finders' `good`;
+2. the `Open:` line;
+3. the **Important** findings, the security ones first, each with its ID,
+   `path:line`, claim and fix, as the findings file gives them (never add
+   a fix of your own, such as an optional test);
+4. up to 3 nits, each with its fix as the findings file gives it;
+5. the **Pre-existing** findings, as proposed issues: bugs the change did
+   not bring in, for a later change;
+6. one line each for the findings the vote refuted, with the reason the
+   findings file gives;
+7. the findings that a verifier proved by running the tests: the findings
+   file marks each one `(proven by running the tests)`. Say it in that
+   finding's own line in step 3 or 4 too, and name the findings whose
+   proof proved nothing.
+
+An open Important finding blocks merging. Only the user can close a
+security finding as `intentional` or `not-worth-it`. Do not paste the
+roles' full output.
 
 ## 7. Fix round
 
 On a pull request that another person wrote, edit no file outside
-`.reviews/`. Offer the comment of step 8 instead, with the findings that the
-user picks.
+`.reviews/`. Offer the comments of step 8 instead, with the findings that
+the user picks.
 
-Otherwise, fix what the user picks, offering the Critical and High findings
-first. In autonomous mode, fix each open Critical and High finding without
-asking, and leave the Medium and Minor ones open in the findings file.
+Otherwise, fix what the user picks, offering the Important findings first.
+In autonomous mode, fix each open Important finding without asking, and
+leave the nits and the pre-existing ones open. A fix changes only what its
+finding names: no new checks, tests or behaviour for another finding, nor
+for something no finding names; say what else you saw instead.
+
+Before fixing a nit, open its code and confirm it: nits get no vote. Record
+each answer with
+`findings-file.mjs answer --id <id> <finding id> --verdict <verdict> --reason "<why>"`:
+
+- `fixed` when you fixed it;
+- `wrong`, with `--evidence <path:line or command>`, when the code shows
+  that it does not hold;
+- `intentional` or `not-worth-it` when the user skips it; add `--by user`,
+  which a security finding needs.
 
 **The owning part.** On a stacked branch (its base is not the default
 branch), a cited line belongs to the part below when all three hold. For an
@@ -320,31 +342,33 @@ first, before the other fixes:
    --no-trunk` when the stack check of
    `${CLAUDE_PLUGIN_ROOT}/skills/pr/SKILL.md` step 6 passes, else
    `git rebase <base>`. On a conflict, stop and show it, as that step does.
-4. Push nothing. Mark the finding `[x]` with `(fixed on <base>)` at the end
-   of its line, and give `/mochi:pr` as the next step: it asks one time,
-   then pushes the base and the restacked branches.
+4. Push nothing. Answer the finding `fixed` with the reason
+   `fixed on <base>`, and give `/mochi:pr` as the next step: it asks one
+   time, then pushes the base and the restacked branches.
 
-Before fixing a Medium or Minor finding, confirm it as step 5 does for a
-`must`; one that does not hold is marked `[~]` with the reason. After
-the fixes, run the verification commands listed in the project's `CLAUDE.md`,
-update the checkboxes and the `Open:` line in the findings file, and move to
-the next area only when the user says so (in autonomous mode, without
-asking).
+After the fixes, run the verification commands listed in the project's
+`CLAUDE.md`, then `render` again. When the user asks for another round, or
+in autonomous mode while Important findings were fixed, run step 5 again as
+round `<n + 1>`, on what changed since round `<n>` (step 5's `since`), with
+`prior`. The findings file refuses a round over the cap of 3: then
+say which Important findings are still open, and stop.
 
 ## 8. Comment on the pull request
 
 When the change is a pull request, end the report by offering once to post
-the open findings on it as one comment, or the ones that the user picks.
-The comment holds the scope reviewed, one line on what works, then the
-findings grouped by grade like the report,
-each with its ID, `path:line`, problem, and fix, and anything the pull request
-description gets wrong. Confirm each Medium or Minor finding it includes,
-as the fix round does, unless you already confirmed it in this session, and
-leave out one that does not hold. Show the user the full comment and post it only after
-they approve it, even when they asked for the comment themselves. Post it with
-`gh pr comment <n> --body-file <file>`, give the user its URL, and record the
-URL and its id on the findings file's `PR comment:` line, so a later session
-can find it. Leave that line out until a comment exists. When findings are
-later skipped or fixed, edit that comment
-(`gh api -X PATCH repos/<owner>/<repo>/issues/comments/<id> -F body=@<file>`)
-instead of posting another; say what changes in it before editing.
+the open findings on it as inline comments, or the ones that the user
+picks. Get them with
+`findings-file.mjs comments --id <id> --pr <n> [--ids <id,id>]`. Confirm
+each nit it includes, as the fix round does, and leave out one that does
+not hold. Show the user every comment, and post them only after they
+approve, even when they asked for the comments themselves. Post them as one
+review, with
+`gh api -X POST repos/<owner>/<repo>/pulls/<n>/reviews --input <file>`
+(`event: "COMMENT"`, a `body` with the scope reviewed and one line on what
+works, and the `comments` array, each with `path`, `line`, `side: "RIGHT"`
+and `body`). A finding with no line, or with a line that is not an added
+or context line of the pull request's diff (a pre-existing finding, a
+removed line), goes in the review's `body` with its `path:line`, not in
+`comments`: an inline comment on such a line can make GitHub refuse the
+whole review. Give the user its URL, and record it with
+`findings-file.mjs posted --id <id> <finding id>... --comment <url>`.

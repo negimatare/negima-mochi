@@ -1,6 +1,6 @@
 ---
 name: build
-description: Take a change from request (or from an approved plan file in .plans/) to a pushed feature branch in one flow — plan (when the change needs one and has none), implement slice by slice (test first, tidy, commit, push), then review area by area and fix — stopping for the user only to approve the plan, to choose whether to review in a fresh session, and to pick which findings to fix. Never pushes the default branch or opens the pull request. Use when the user asks to build, implement, or ship a feature or change end to end.
+description: Take a change from request (or from an approved plan file in .plans/) to a pushed feature branch in one flow — plan (when the change needs one and has none), implement slice by slice (test first, tidy, commit, push), then review in one round over all areas and fix — stopping for the user only to approve the plan, to choose whether to review in a fresh session, and to pick which findings to fix. Never pushes the default branch or opens the pull request. Use when the user asks to build, implement, or ship a feature or change end to end.
 argument-hint: "[what to build, or a .plans/ file path, plus anything already decided]"
 disable-model-invocation: true
 allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs *)
@@ -156,7 +156,7 @@ there, since a fresh session will not come back to it. Then ask in one
 question: review here, or run `/clear` and then the command you give in
 full — `/mochi:review <branch>`, with `against <base>` for a stacked part,
 `for a build of <plan path>`, `the tidy skill ran on every slice` when it
-did, and `commit and push each area's fixes`. Give the command after it
+did, and `commit and push the fixes`. Give the command after it
 too: `/mochi:pr`, or `/mochi:pr <base>` for a stacked part. Wait for the
 answer before reviewing. In autonomous mode, review here without asking.
 
@@ -165,14 +165,12 @@ To review here, run `/mochi:review` on the feature branch, with
 on this part. When the `tidy` skill ran on every slice, tell it so; not
 when the user skipped it. For a stacked part, review it against its base,
 so that the review sees only this part.
-Its report for each area is the **second stop**: the user picks which
-findings to fix. Fix those, rerun the verification commands, run the
-`commit` skill with "review fixes; push", and move to the next area when
-the user says so. In autonomous mode, pass `autonomous` to the review: after
-each area's fixes of its Critical and High findings, rerun the verification
-commands, run the `commit` skill with "review fixes; push", and go on to the
-next area without a stop. These pushes go to the feature branch, as each
-slice's push does.
+Its report is the **second stop**: the user picks which findings to fix.
+Fix those, rerun the verification commands, and run the `commit` skill with
+"review fixes; push". In autonomous mode, pass `autonomous` to the review:
+after the fixes of its Important findings, rerun the verification commands
+and run the `commit` skill with "review fixes; push", without a stop.
+These pushes go to the feature branch, as each slice's push does.
 
 ## 4. Hand over
 

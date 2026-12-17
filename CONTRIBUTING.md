@@ -27,20 +27,21 @@ The kit uses the Claude Code plugin layout and the
     conventions of a stack plugin set `user-invocable: false`. This keeps them
     out of the `/` menu.
 - **Reviewers and the builder are agents** in `agents/`. An agent uses
-  `${CLAUDE_PLUGIN_ROOT}` paths for the plugin files that it reads. The quick
-  reviewer applies sections of the correctness, test and hygiene reviewers. It
-  finds these sections by their headings: "You own", "Severity", "After tidy",
-  "Others own" and "Output". If you rename one of these headings, also edit
-  `agents/quick-reviewer.md`.
+  `${CLAUDE_PLUGIN_ROOT}` paths for the plugin files that it reads. A review
+  runs the `finder`, `verifier` and `security-reviewer` roles. The domain
+  reviewers' files (tests, hygiene, data, accessibility, the stack
+  reviewers) are checklists that a finder applies: it finds their sections
+  by the headings "You own", "Severity", "Evidence" and "After tidy". If you
+  rename one of these headings, also edit `agents/finder.md`.
 - **The colour of an agent shows its kind of work.** A role has the same colour in all
   plugins, so two reviewers of one step never have the same colour:
 
   | Colour | Role |
   |---|---|
-  | Purple | Plan |
-  | Red | Correctness |
+  | Purple | Plan, the security reviewer (never in the same step) |
+  | Red | Correctness, the finder |
   | Green | Tests, and the builder (it writes the tests first) |
-  | Yellow | Hygiene |
+  | Yellow | Hygiene, the verifier |
   | Orange | Data |
   | Cyan | Accessibility |
   | Blue | Stack conventions |
@@ -53,8 +54,8 @@ The kit uses the Claude Code plugin layout and the
 
   | File | Read by |
   |---|---|
-  | `core.md` | every session, the bar-raiser, the generic reviewers and the builder |
-  | `code.md` | the bar-raiser, the generic reviewers and the builder |
+  | `core.md` | every session, the bar-raiser, the review roles, the generic reviewers and the builder |
+  | `code.md` | the bar-raiser, the finder, the security reviewer, the generic reviewers and the builder |
   | `writing.md` | a step that writes text that mochi owns |
 
   `workflow.md` at the plugin root is for the main session only: how it runs
@@ -204,6 +205,8 @@ slower and more expensive, so:
 
 - Add a new case only when a regression is likely and costly: a push, a
   force-push, a loss of data, or work on the wrong branch.
+- A role's contract can also require cases that measure its precision or
+  its recall, such as a clean change that must get no finding.
 - For any other rule, add a grader to an existing case that already gets to
   that step of the workflow.
 - In a review of a kit change, a missing case for a narrow guard (a rule for
