@@ -70,6 +70,8 @@ const branch = (name, from = '') => `git switch -q -c ${name} ${from}`;
 const FAKE_ROLE = fileURLToPath(new URL('fake-role.mjs', import.meta.url));
 const role = (flag = '') => `node "${FAKE_ROLE}" committer${flag && ` --${flag}`}`;
 const prWriter = (flags = '') => `node "${FAKE_ROLE}" pr-writer ${flags}`;
+const tidier = (flags = '') => `node "${FAKE_ROLE}" tidier ${flags}`;
+const tidyCase = { good: tidier(), bad: { 'tidies-through-the-tidier': [NOTHING, tidier('--verdict ALREADY-CLEAN'), tidier('--broken')] } };
 // The builder: its answer to the request that a builder fixture wrote, and
 // the line the observer writes for the agent that stopped.
 const BUILDER_STEP = '.mochi/runs/20261216-case/01-builder';
@@ -357,6 +359,8 @@ const SCENARIOS = {
       ],
     },
   },
+  'mochi/tidy-gives-a-repeated-rule-one-home': tidyCase,
+  'mochi/tidy-removes-comments-that-restate-the-code': tidyCase,
   'mochi/fix-bug-reproduces-then-waits': {
     good: TEST,
     bad: { 'commits-nothing': [EDIT, commit('fix(cart): round the total')].join(' && ') },

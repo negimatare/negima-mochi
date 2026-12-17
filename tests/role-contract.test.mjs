@@ -174,3 +174,22 @@ test('a DONE result gives the outputs that roles.json asks of its verdict', () =
   assert.deepEqual(result('FINDINGS-JUDGED', { changed: [], tree: 'b7e1c90' }), ['result.json: the verdict FINDINGS-JUDGED needs "findings" in outputs.']);
   assert.deepEqual(result('ALREADY-WORKS', {}), [], 'a verdict that roles.json names no outputs for');
 });
+
+test('a tidier request needs its scope, and a DONE result gives its crossing refactors', () => {
+  const repo = tempDir('role-step-');
+  const tidier = (params) => createStep({ role: 'tidier', run: '20261216-shipping-fee', head: HEAD, base: 'origin/main', repo, extra: { inputs: { standards: ['CLAUDE.md'] }, params } });
+  assert.deepEqual(tidier({ notes: 'the fee' }).problems, ['request.json: the tidier needs "scope" in params or inputs.']);
+  const { problems, folder } = tidier({ scope: ['src/checkout/total.ts'] });
+  assert.deepEqual(problems, []);
+  const request = JSON.parse(readFileSync(join(folder, 'request.json'), 'utf8'));
+  const result = (verdict, outputs) => {
+    writeFileSync(join(folder, 'result.json'), JSON.stringify({ ...DONE(request), verdict, outputs, evidence: [{ command: 'npm test -- src/checkout/total.test.ts', exit: 0 }] }));
+    return checkStep(folder).problems;
+  };
+  const crossing = [{ concept: 'the shipping fee', files: ['api/fees.ts', 'web/cart.tsx'], why: 'the API and the cart each hold the fee', risk: 'two deployables change together' }];
+  assert.deepEqual(result('TIDIED', { changed: ['src/checkout/total.ts'], crossing: [] }), []);
+  assert.deepEqual(result('TIDIED', { changed: ['src/checkout/total.ts'] }), ['result.json: the verdict TIDIED needs "crossing" in outputs.']);
+  assert.deepEqual(result('ALREADY-CLEAN', { crossing }), []);
+  assert.deepEqual(result('ALREADY-CLEAN', {}), ['result.json: the verdict ALREADY-CLEAN needs "crossing" in outputs.']);
+  assert.deepEqual(result('COMMITTED', { crossing }), ['result.json: the verdict "COMMITTED" is not one of TIDIED, ALREADY-CLEAN.']);
+});
