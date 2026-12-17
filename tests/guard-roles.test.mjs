@@ -3,8 +3,8 @@
 // everything fails too.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ENV, tempDir } from './eval-fixture.mjs';
@@ -99,6 +99,7 @@ test('the main session, the write roles and other agents are not held', () => {
   passes(write(agent(DIR, 'general-purpose', forkMessage('committer', step(DIR, 'committer'))), src), 'the forked committer');
   passes(write(agent(DIR, 'shop:helper', 'x'), src), 'an agent of another plugin');
   passes('not json', 'input that is not a hook');
+  blocks(write(finder, src), /outside your step folder/, 'the twin: the read-only finder, on the same file');
 });
 
 test('no agent answers a finding as the user', () => {
@@ -107,6 +108,11 @@ test('no agent answers a finding as the user', () => {
   passes(bash(builder, answer), 'the twin: no --by, which is the builder');
   passes(bash(builder, `${answer} --by builder`));
   passes(bash(builder, `${answer} --by "builder"`), 'a quoted builder');
+  passes(bash(builder, `${answer} --by=builder`), '--by=builder');
+  passes(bash(builder, `${answer} --by builder; node /kit/skills/review/scripts/findings-file.mjs render --id x`), 'a --by builder before a ;');
+  passes(bash(builder, 'node /kit/findings-file.mjs answer R1 --verdict wrong --reason "the --by flag is for the coordinator"'), 'a reason that names the flag');
+  passes(bash(builder, "cat > /tmp/notes.md <<'EOF'\nthe answer from findings-file is --by user only\nEOF"), 'a heredoc that mentions it');
+  passes(bash(finder, "rg -n -e '--by user' /kit/skills/review/scripts/findings-file.mjs"), 'a grep for it');
   for (const command of [
     `${answer} --by user`,
     `${answer} --by=user`,
@@ -114,6 +120,8 @@ test('no agent answers a finding as the user', () => {
     "node /kit/skills/review/scripts/findings-fil\\e.mjs answer R1-1 --verdict wrong --reason x --b''y us''er",
     `sh -c '${answer.replaceAll('"', '')} --by user'`,
     `sh -c "node /kit/findings-file.mjs answer R1 --verdict wrong --reason x --b''y user"`,
+    'F=/kit/skills/review/scripts/findings-file.mjs; node $F answer R1 --verdict wrong --reason x --by user',
+    'node "$(echo /kit/findings-file.mjs)" answer R1 --verdict wrong --reason x --by user',
   ])
     blocks(bash(builder, command), /Only the main session records the user's answer/, command);
   blocks(bash(agent(DIR, 'general-purpose', forkMessage('committer', step(DIR, 'committer'))), `${answer} --by user`), /Only the main session/, 'a fork');
@@ -196,11 +204,29 @@ test('the reads a role makes go through', () => {
     'cat src/*.ts',
     `node $CLAUDE_PLUGIN_ROOT/scripts/role-result-check.mjs ${STEP}`,
     `node \${CLAUDE_PLUGIN_ROOT}/scripts/message-lint.mjs --title ${STEP}/title.txt`,
+    'cat "${TMPDIR}/review-r1-src.diff" "${HOME}/x" "${CLAUDE_PLUGIN_ROOT}/principles/core.md"',
+    `node "\${CLAUDE_PLUGIN_ROOT}"/scripts/role-result-check.mjs ${STEP}`,
+    `node "\${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs" ${STEP}`,
+    'git diff -M main...HEAD && git diff --stat=200 main...HEAD',
+    'git blame -C -M src/cart.ts',
+    'git grep -W total && git grep -p total',
+    "git branch --show-current && git branch -a && git branch --list 'feat/*'",
+    "rg --color=never -n total src && grep --color=never -n total src/cart.ts",
+    "grep -P '\\d+' src/cart.ts && rg -r X total src",
+    `jq --arg f x '.params' ${STEP}/request.json`,
+    'cd src && git -C .. log -1',
   ]);
+  refuses(['npm run typecheck'], /`npm` is not a read command/);
+});
+
+test('the read options that the allowlist adds keep their write and exec twins blocked', () => {
+  refuses(['git branch new-x', 'git branch -d main', 'git branch -m x'], /creates a branch|is not an option of a read/);
+  refuses(["rg --pre sh total src", "grep --colour=never --output=x total in.txt"], /is not an option of a read/);
+  refuses([`tee ${STEP}/result.json <<'EOF'\n{}\nEOF`], /tee writes files.*cat > <step folder>/);
 });
 
 test('a project command, a write command or a shell that runs another is blocked', () => {
-  refuses(['npm run typecheck', 'npx tsc', 'rm -rf .eval', 'mv a b', 'cp a b', 'tee x < in.txt', 'touch x', 'mkdir x', 'awk \'{ print }\' in.txt', 'env ls', 'bash scripts/test.sh'], /not a read command.*Run no command of the project/);
+  refuses(['npm run typecheck', 'npx tsc', 'rm -rf .eval', 'mv a b', 'cp a b', 'touch x', 'mkdir x', 'awk \'{ print }\' in.txt', 'env ls', 'bash scripts/test.sh'], /not a read command.*Run no command of the project/);
   refuses(['sh -c "ls"', 'bash -c ls', 'eval ls', 'exec ls', 'source x', '. x'], /not a read command/);
   refuses(['xargs rm < in.txt', 'for f in a; do cat $f; done', 'while read line; do echo; done < in.txt', 'read x'], /Loops, xargs and read are blocked/);
   refuses(['git commit -m x', 'git checkout main', 'git stash', 'git push', 'git config x y', 'git apply x', 'git -c core.pager=sh log', 'git --git-dir=x log', 'git cat-file --batch'], /git/);
@@ -212,10 +238,10 @@ test('a project command, a write command or a shell that runs another is blocked
 test("the bar-raiser's breaks of the word checks are blocked", () => {
   reads(['find src -name x -print', 'echo -n done']);
   refuses(['find src {-delete,-print}', 'echo -delete >/dev/null; find src $_', "find src $'\\x2ddelete'", 'cat $[y]', 'cat $((1+1))', 'cat $(echo a)', 'cat `echo a`', 'echo ${x@P}', 'cat ~root/x', 'cat $TMP""DIR/x'], /which the hook cannot check/);
-  refuses(["for y in 'a[$''(touch /tmp/p)]'; do cat $[y]; done"], /blocked/);
-  refuses(['find src -de*', 'find src *delete', 'rg *sh src', 'ls ?x'], /a glob that starts its word/);
+  refuses(["for y in 'a[$''(touch /tmp/p)]'; do cat $[y]; done"], /a \$\[ \] expansion|Loops/);
+  refuses(['find src -de*', 'find src *delete', 'rg *sh src', 'ls ?x'], /a glob that starts its word.*start the path with \.\//);
   refuses([`echo > ${STEP}/-delete`], /starts with -/);
-  refuses([`cd ${STEP} && echo > -delete && find src -de*`], /blocked/);
+  refuses([`cd ${STEP} && echo > -delete && find src -de*`], /a glob that starts its word|starts with -|relative on a line with cd/);
   refuses(['cat <<JSON\n$(rm x)\nJSON', 'cat <<J\nx\nJ'], /is not quoted/);
   refuses(['cat <(git diff)', 'git diff > >(cat)'], /no target/);
   refuses(["cat 'open"], /a quote is not closed/);
@@ -234,13 +260,15 @@ test("the bar-raiser's breaks of the tool options are blocked", () => {
 
 test('git runs only in the project, also through -C and cd', () => {
   reads(['git -C src status', 'cd src && git status']);
-  refuses(['git -C planted/evil diff HEAD~1 HEAD', 'cd planted/evil && git log', 'git -C /tmp log'], /not this project's repository/);
+  refuses(['git -C planted/evil diff HEAD~1 HEAD', 'cd planted/evil && git log'], /another repository than the project's\. Run git from the project folder/);
+  refuses(['git -C nowhere log'], /names no folder/);
 });
 
 test('a redirection writes only inside the step folder, by an absolute path on a line with cd', () => {
   reads([`echo x > ${STEP}/a.js`, `cd src; echo x > ${STEP}/b.js`, 'cat in.txt > /dev/null 2>&1']);
   refuses(['(cd src); echo x > a.js', 'cd src | cat; echo x > a.js'], /relative on a line with cd/);
-  refuses(['echo x > src/cart.ts', 'echo x > /tmp/out', 'echo x > "$TMPDIR/out"', `echo x > ${STEP}/*`, `echo '{}' > ${STEP}/request.json`, 'echo x &> src/a', 'echo x >| src/a', 'cat <> src/a'], /blocked/);
+  refuses(['echo x > src/cart.ts', 'echo x > /tmp/out', 'echo x &> src/a', 'echo x >| src/a', 'cat <> src/a'], /outside your step folder/);
+  refuses(['echo x > "$TMPDIR/out"', `echo x > ${STEP}/*`], /is not a literal path/);
   blocks(bash(reader, `echo '{}' > ${STEP}/request.json`), /request\.json is your coordinator/);
 });
 
@@ -285,4 +313,66 @@ test("a stack reviewer reads, and $CLAUDE_PLUGIN_ROOT is never its plugin's root
   blocks(bash(reviewer, 'npm test'), /not a read command/);
   blocks(bash(reviewer, 'node $CLAUDE_PLUGIN_ROOT/scripts/verify-on-stop.mjs'), /node runs only a script of the mochi plugin/);
   blocks(bash(reviewer, `node ${join(root, 'scripts/lint-edited-file.mjs')}`), /node runs only the kit's read scripts/);
+});
+
+test('a check that throws blocks an agent, and a broken registry only names no plugin', () => {
+  const dir = repo('roles-throw-');
+  const folder = step(dir, 'finder');
+  const input = write(agent(dir, 'mochi:finder', folder), join(folder, 'result.json'));
+  passes(input, 'the twin: a readable index');
+  // git ls-files fails on a corrupt index, so the check of .mochi/ throws.
+  writeFileSync(join(dir, '.git/index'), 'not an index');
+  blocks(input, /the role check of this call failed/);
+  passes({ ...input, agent_id: undefined }, 'the main session is never blocked');
+  const stack = repo('roles-registry-');
+  mkdirSync(join(stack, '.mochi'), { recursive: true });
+  writeFileSync(join(stack, '.mochi/registry'), 'a file, not a folder');
+  passes(bash(agent(stack, 'mochi-react:000-tragic-solitude', 'x'), 'npm test'), 'a registry that cannot be read names no plugin');
+  blocks(bash(agent(stack, 'mochi:finder', 'x'), 'npm test'), /not a read command/, "the twin: mochi's own agents are still held");
+});
+
+test('hooks.json runs the hook on the file tools and Bash, and not on reads', () => {
+  const hooks = JSON.parse(readFileSync(fileURLToPath(new URL('../plugins/mochi/hooks/hooks.json', import.meta.url)), 'utf8'));
+  const entry = hooks.hooks.PreToolUse.find(({ hooks: list }) => list.some(({ command }) => command.endsWith('/scripts/guard-roles.mjs')));
+  assert.ok(entry, 'a PreToolUse entry runs guard-roles.mjs');
+  assert.equal(entry.hooks[0].command, 'node "${CLAUDE_PLUGIN_ROOT}"/scripts/guard-roles.mjs');
+  const matcher = new RegExp(`^(?:${entry.matcher})$`);
+  for (const tool of ['Bash', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit']) assert.match(tool, matcher, tool);
+  for (const tool of ['Read', 'Grep', 'Glob', 'Agent', 'SubagentHandback']) assert.doesNotMatch(tool, matcher, tool);
+});
+
+test('a repository path with a space, and a step past 99, still bind', () => {
+  const parent = join(tempDir('roles-space-'), 'My Projects');
+  mkdirSync(join(parent, 'shop'), { recursive: true });
+  const dir = realpathSync(join(parent, 'shop'));
+  spawnSync('bash', ['-c', 'git init -q -b main && git -c user.name=shop -c user.email=shop@example.invalid commit -q --allow-empty -m init'], { cwd: dir, env: ENV });
+  const folder = step(dir, 'finder');
+  for (const prompt of [folder, `\`${folder}\``, `"${folder}"`, `Run as the finder role for the step folder \`${folder}\`: read it.`])
+    passes(write(agent(dir, 'mochi:finder', prompt), join(folder, 'result.json')), prompt);
+  blocks(write(agent(dir, 'mochi:finder', folder), join(dir, 'x.md')), /outside your step folder/, 'the twin: a write outside it');
+  const late = join(dir, '.mochi/runs/r1/100-finder');
+  mkdirSync(late, { recursive: true });
+  writeFileSync(join(late, 'request.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(folder, 'request.json'), 'utf8')), step: '100-finder' }));
+  passes(write(agent(dir, 'mochi:finder', late), join(late, 'result.json')), 'step 100');
+});
+
+test('a role whose shell left the repository is told to cd back', () => {
+  const outside = dirname(SHOP);
+  const lost = { ...reader, cwd: outside };
+  blocks(write(lost, join(STEP, 'result.json')), /outside the project's repository.*cd back into the project first/);
+  blocks(bash(lost, `git -C ${SHOP} diff main...HEAD`), /outside the project's repository.*cd back into the project first/);
+  passes(write(reader, join(STEP, 'result.json')), 'the twin: from inside the project');
+});
+
+test('prove-test reads a prose Verification, its placeholders, and more test runners', () => {
+  const dir = repo('roles-prose-');
+  writeFileSync(join(dir, 'CLAUDE.md'), '# Reports\n\n## Verification\n\n- Test: `node --test` (one file: `node --test src/<name>.test.mjs`)\n- Web: `cd web && npm test`\n- Ruby: `bundle exec rspec`\n- Lint: `npm run lint`\n\n## Notes\n\n- `rm -rf tmp`\n');
+  spawnSync('bash', ['-c', 'git add -A && git -c user.name=shop -c user.email=shop@example.invalid commit -q -m claude'], { cwd: dir, env: ENV });
+  const folder = step(dir, 'verifier', 'r1', { 'may-run-tests': true });
+  const verifier = agent(dir, 'mochi:verifier', folder);
+  const prove = `node $CLAUDE_PLUGIN_ROOT/skills/review/scripts/prove-test.mjs src/cart.ts ${folder}/mutant.txt --`;
+  for (const command of ['node --test', 'node --test src/cart.test.mjs', "sh -c 'cd web && npm test'", 'bundle exec rspec']) passes(bash(verifier, `${prove} ${command}`), command);
+  for (const command of ['node --test src/../x.test.mjs', 'node --test lib/cart.test.mjs', 'npm run lint', 'rm -rf tmp'])
+    blocks(bash(verifier, `${prove} ${command}`), /must be a test line/, command);
+  blocks(bash(verifier, `${prove} cd web`), /`sh -c 'cd web && npm test'`/, 'the reason gives the sh -c form of a line with two commands');
 });

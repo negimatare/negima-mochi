@@ -27,13 +27,18 @@ export const BOUNDARY = '\u0002';
 export const ANSI = '\u0003';
 
 // The shape of a double-quoted string's content: globs, braces and a tilde
-// are literal there, `$` and backticks still expand, and a backslash before
-// one of $ ` " \ makes both characters literal.
+// are literal there, `$` and backticks still expand (a ${...} keeps its
+// braces), and a backslash before one of $ ` " \ makes both characters
+// literal.
 const doubleShape = (content) => {
   let shape = '';
   for (let at = 0; at < content.length; at += 1) {
     const c = content[at];
-    if (c === '\\' && '$`"\\\n'.includes(content[at + 1] ?? '')) {
+    const close = c === '$' && content[at + 1] === '{' ? content.indexOf('}', at) : -1;
+    if (close !== -1) {
+      shape += content.slice(at, close + 1);
+      at = close;
+    } else if (c === '\\' && '$`"\\\n'.includes(content[at + 1] ?? '')) {
       shape += QUOTED + QUOTED;
       at += 1;
     } else shape += '*?[]{},~'.includes(c) ? QUOTED : c;

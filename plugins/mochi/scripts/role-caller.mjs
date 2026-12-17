@@ -40,7 +40,9 @@ import { hostileState } from './state-dirs.mjs';
 export const ROOT = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
 const FIRST_LINE_CAP = 256 * 1024;
 const AGENT_ID = /^[a-z0-9]+$/;
-const STEP_PATH = /(?:\/[^\s`'"<>|;&()]*)?\.mochi\/runs\/[A-Za-z0-9._-]+\/\d{2}-[a-z-]+/g;
+// A step folder's place below the repository, whatever the repository's
+// path holds (a space, quotes): the folder is built from this repository.
+const STEP_PATH = /\.mochi\/runs\/([A-Za-z0-9._-]+)\/(\d{2,}-[a-z-]+)/g;
 
 const readJson = (path) => {
   try {
@@ -122,7 +124,7 @@ export const stepFolder = (repo, folder, roles = rolesOf(ROOT)) => {
 // The one step folder that a first message names, checked; or null.
 const boundFolder = (message, repo, roles) => {
   const found = new Set();
-  for (const [path] of message.matchAll(STEP_PATH)) found.add(isAbsolute(path) ? resolve(path) : resolve(repo, path));
+  for (const [, run, step] of message.matchAll(STEP_PATH)) found.add(join(repo, '.mochi/runs', run, step));
   if (found.size !== 1) return null;
   return stepFolder(repo, [...found][0], roles)?.folder ?? null;
 };
@@ -150,8 +152,16 @@ const pluginRoot = (plugin, repo, root) => {
   if (plugin === pluginName(root)) return root;
   if (!repo) return null;
   if (hostileState(repo, '.mochi', '.mochi/registry')) return 'hostile';
-  const entry = readRegistry(repo).find((candidate) => candidate.plugin === plugin);
-  return entry ? realpathSync(entry.root) : null;
+  // A registry that cannot be read, or an entry whose folder is gone, names
+  // no plugin: its agents are unknown, as with no entry.
+  let entries = [];
+  try {
+    entries = readRegistry(repo);
+  } catch {
+    entries = [];
+  }
+  const entry = entries.find((candidate) => candidate.plugin === plugin);
+  return (entry && realOrNull(entry.root)) ?? null;
 };
 
 export const callerOf = (input, root = ROOT) => {

@@ -118,7 +118,10 @@ lint line gives no file; say so in one line.
 When that `CLAUDE.md` has a `## Dead-code check` block, run its command
 from the same folder too, and write the command, its exit code and its
 output to `$TMPDIR/review-<area slug>-dead-code.txt`, for the hygiene
-checklist (step 5). The reviewers are read-only and never run it.
+checklist (step 5). The reviewers are read-only and never run it. Its
+items are not tool findings, whatever its exit code: only the hygiene
+checklist judges them, since a framework can wire code the tool cannot
+see.
 
 On a pull request that another person wrote (`own: false`), these commands
 run their code, as a lint config is code. Ask one time, before running
@@ -126,8 +129,8 @@ them, and say that a yes also lets the verifiers run the pull request's
 tests to prove a claim. When the user says no, run nothing and say so in
 one line.
 
-A command that fails on a line that the change adds or changes is one
-Important finding from the tool:
+A typecheck or lint command that fails on a line that the change adds or
+changes is one Important finding from the tool:
 
 `node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs tool --id <id> --round <n> --area "<name>" --path <path> --line <line> --claim "<tool>: <rule> (<count> problems)" --evidence "<command> exit <code>"`
 

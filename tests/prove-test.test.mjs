@@ -44,6 +44,20 @@ test('a test that still passes with the guard removed confirms the finding', () 
   unchanged(dir, original);
 });
 
+test('a mutant in the verifier\'s step folder, inside the project, proves it too', () => {
+  const { dir, original } = setUp((text) => text);
+  // The verifier writes its mutant into its step folder, below the
+  // project's git-ignored .mochi/, which the copy leaves out.
+  const folder = join(dir, '.mochi/runs/range-r1/01-verifier');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(dir, '.mochi/.gitignore'), '*\n');
+  writeFileSync(join(folder, 'mutant.txt'), original.replace(CHECK, ''));
+  const { json } = prove(dir, [SOURCE, join(folder, 'mutant.txt'), ...TEST]);
+  assert.equal(json.before, 'pass');
+  assert.equal(json.after, 'pass');
+  unchanged(dir, original);
+});
+
 test('a test that fails on the mutant gives the failure and its output', () => {
   const { dir, original, mutant } = setUp((text) => text.replace('return null;\n    return', 'return null;\n    throw new Error("planted");\n    return'));
   const { json } = prove(dir, [SOURCE, mutant, ...TEST]);
