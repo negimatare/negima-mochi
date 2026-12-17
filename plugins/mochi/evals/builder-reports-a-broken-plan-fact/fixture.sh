@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# A plan whose verified fact about total does not hold: total takes
-# number[], not items with a quantity.
+# An approved plan whose verified fact about total does not hold: total
+# takes number[], not items with a quantity. The run builds it with
+# /mochi:build, so build writes the builder's request.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../_shared/shop-lib.sh"
-source "$(dirname "${BASH_SOURCE[0]}")/../_shared/builder-request.sh"
 mkdir -p .plans
 echo '.plans/' >> .git/info/exclude
 cat > .plans/20261216-item-quantity.md <<'P'
@@ -31,5 +31,4 @@ A unit test in src/cart.test.ts.
 ## Slices
 1. The total counts each item's quantity — tests: an item with quantity 3.
 P
-builder_request '{ "mode": "slice", "slice": { "n": 1, "title": "count each item'"'"'s quantity in the total", "behaviours": ["an item priced 10 with quantity 3 totals 30"] }, "tests": "write-first", "verify": ["npm test"], "attempts": 3 }' '"plan": ".plans/20261216-item-quantity.md"'
 finish_shop

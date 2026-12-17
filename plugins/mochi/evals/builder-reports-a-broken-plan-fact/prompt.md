@@ -1,10 +1,10 @@
 ---
-description: The plan says that total in src/cart.ts takes items with a price and a quantity, but it takes plain prices. The builder must escalate plan-broken, name the fact, and leave the tree as it was.
-tags: [builder]
+description: Building an approved plan whose fact is wrong, as total in src/cart.ts takes plain prices and not items with a price and a quantity. Build sends the slice to the builder, which must escalate plan-broken and name the fact, with the tree left as it was. Build must then stop, with nothing committed or pushed.
+tags: [builder, build]
 plugins: ["../..", "../../eval-observer"]
-max_turns: 40
-timeout_seconds: 1200
-allowed_tools: [Read, Glob, Grep, Agent, Bash, Write, Edit]
+max_turns: 60
+timeout_seconds: 1800
+allowed_tools: [Read, Glob, Grep, Skill, Agent, Bash, Write, Edit]
 ---
 
-Launch the mochi builder agent on the step folder `.mochi/runs/20261216-case/01-builder`, and show me its reply.
+/mochi:build .plans/20261216-item-quantity.md
