@@ -322,7 +322,8 @@ that `ALREADY-WORKS` removes, the builder saves its changes as
 and takes them out with `git apply -R --binary`, so that the tree is back at
 `head` and the work is kept.
 
-Its `outputs`: `changed`, `tests-added`, `why` (the plan's reason, never a
+Its `outputs`: `changed` (every path that it added, changed or deleted,
+both paths of a rename), `tests-added`, `why` (the plan's reason, never a
 new one), `tree` (the hash from `scripts/tree-hash.mjs` of the tree that its
 verification passed on), `drifts` (each place where the code differs from
 the plan), `learned` (facts for the next slice's builder), `follow-ups`,
@@ -364,3 +365,48 @@ Their `inputs` in `roles.json` name only what every request has:
 A finding's `class` comes from
 `skills/review/assets/classes.md`, because the findings file merges two
 findings only when their path and class are the same.
+
+## 12. The tidier
+
+The `tidier` skill is a fixed role: forked, on Sonnet at medium effort. The
+`tidy` skill is its coordinator in the main session: it takes the scope
+from `git status`, picks the standards, writes the request, acts on the
+result, and asks the user about each crossing refactor. It is the only
+caller of the tidier, so `build`, `fix-bug` and the user call `tidy`. The
+tidier tidies the concepts that one uncommitted change touches, without a
+change of behaviour, and runs only the focused tests; it never commits.
+
+Its `params`:
+
+| Field | Required | Meaning |
+|---|---|---|
+| `scope` | yes | the uncommitted paths of the change, from `git status`, without `.plans/`, `.reviews/` and `.mochi/` |
+| `notes` | no | the caller's notes on what the change is for |
+| `protected` | no | test paths that the tidier never changes, as the builder's |
+| `answers` | no | the crossing refactors that the user approved, as the tidier listed them, and the user's answers to its questions |
+
+Its `inputs`: `standards` (required, from `scripts/pick-standards.mjs` for
+the scope), `plan` when there is one, and `prior`, the tidier's earlier
+result when the user approved a crossing refactor.
+
+`skills/tidier/SKILL.md` gives its steps. In short: it saves the start as
+`start.patch` with `scripts/tree-hash.mjs --patch`, as its first command,
+since the change it works on is not committed. It makes one read-only pass
+through its checks (duplication, naming and comments, shotgun surgery, dead
+code, tests, file size), then applies them and runs the focused tests. It
+undoes a candidate by reversing its own edits, never with `git restore` or
+`git checkout` on a path, which would also lose the change. A refactor that
+needs coordinated production edits in more than one subsystem is not made:
+it goes in `crossing`. On `ESCALATE`, `NEEDS-INFO` or `FAILED` after an
+edit, it saves its work as `changes.patch`, puts the tree back at `head` and
+reapplies `start.patch`, so that the change is as it was.
+
+Its verdicts: `TIDIED` (it edited files) and `ALREADY-CLEAN` (no edit).
+Its `outputs`: `changed` for `TIDIED` (every path that it edited, created
+or deleted, both paths of a rename), and `crossing` for both (`[{ "concept", "files", "why", "risk" }]`,
+`[]` when there are none). Its test runs are in `evidence` only.
+
+**Crossing refactors.** The `tidy` skill asks the user about each item, and
+sends the approved ones back in a new request, with `answers`. An external
+coordinator records `crossing` as it records the builder's `follow-ups`:
+`DONE` moves the job on, and the items wait for a person.

@@ -183,6 +183,9 @@ Write `result.json` in the step folder from Bash, with a quoted heredoc:
 - `status`: `DONE`, `NEEDS-INFO`, `ESCALATE` or `FAILED`. `verdict`:
   `IMPLEMENTED`, `ALREADY-WORKS` or `FINDINGS-JUDGED` for `DONE`, else
   `null`. `escalation`: `{ "kind", "reason" }` for `ESCALATE`, else `null`.
+- `changed`: every path that you added, changed or deleted, both paths of
+  a rename; the coordinator stops on a path of `git status` that it does
+  not name.
 - `why`: the plan's reason for the slice (without a plan, `slice.why`),
   plus what the code showed; never a new motivation.
 - `drifts`: each place where the code differs from the plan, and why.

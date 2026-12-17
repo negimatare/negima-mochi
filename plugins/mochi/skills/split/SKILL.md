@@ -91,6 +91,11 @@ branch once it is pushed, and re-check this plan first: the code under it will
 have changed.
 ```
 
+The first item of each part's Risks is `- Ships: together`: the order
+between the parts is in the line under its title. A part that also waits for
+an event adds it to that line, for example "Build after part 2 is merged and
+every mobile client has upgraded", so that the wait is not lost.
+
 Replace the original plan with an index, and remove its view files
 (`.plans/<date>-<slug>.view.json` and `.plans/<date>-<slug>.html`):
 

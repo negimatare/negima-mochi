@@ -11,6 +11,43 @@ Each release has a section for each plugin that changed. **For contributors**
 lists the work on the kit itself, which does not change the installed
 plugins.
 
+## 1.6.0 — unreleased
+
+`/mochi:build` now runs a whole change in one session: the main session
+only coordinates, and a role does each heavy step.
+
+### mochi plugin
+
+- **No `/clear` offers in a build.** The build goes on after you approve the
+  plan, and after the last slice it reviews in the same session. It gives
+  `/mochi:build <plan path>` only when you stop, to resume later. The one
+  hand-over comes at the end.
+- **Each slice is tidied by the tidier role.** The tidier runs on Sonnet in
+  its own context, and the `tidy` skill coordinates it. A tidy that crosses
+  subsystems still asks you first; the build lists the ones that you decline
+  as follow-ups.
+- **Each slice is committed with a scope from git.** The build gives
+  `commit` the paths that git shows as changed. A path that neither the
+  builder nor the tidier changed stops the build. With a scope, `commit`
+  reads no diff: the committer writes the message.
+- **A script decides when a plan is too big.** `plan-size.mjs` counts the
+  slices and the estimated lines, and reads the plan's new Ships line,
+  where the planner records whether the slices reach production together.
+  A plan without the line makes the build ask you once, unless the plan
+  already needs a split. A part that also waits for an event, for example
+  a client upgrade, makes the build ask you once whether it happened.
+- **Review fixes still run in the main session.** The review makes the fixes
+  that you pick in its fix round, as before, and the build commits and
+  pushes them. A later release moves them to the roles.
+
+### For contributors
+
+- **The eval observer records the main session's tools.** A hook writes
+  each Read, Edit, Write, Grep, Glob, Bash and Skill call of the main
+  session to the end state, so a grader can check that the build reads no
+  source before the review.
+- **The fresh-session review case is gone**, with its behaviour.
+
 ## 1.5.1 — 2026-12-02
 
 The React lint preset now checks the imports of the features layer alias.

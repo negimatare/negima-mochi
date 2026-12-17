@@ -42,6 +42,6 @@ Unit tests in src/cart.test.ts, one per scenario.
 2. Totals are rounded to cents — tests: items priced 0.1 and 0.2 total 0.3.
 
 ## Risks and open questions
-- None.
+- Ships: together.
 X
 finish_shop

@@ -2,7 +2,7 @@
 name: plan
 description: Plan a non-trivial change before writing code — question the user on intent and scope, verify every fact the design rests on, write one short plan file with acceptance scenarios, have the bar-raiser challenge it once, and render an HTML view of its data flow and, for frontend changes, its screens before and after. Never writes code — an approved plan is implemented with /mochi:build. Use when the user asks to plan, design, or build a feature or a change that touches more than one place.
 argument-hint: "[what to build, plus anything already decided]"
-allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/plan-view.mjs *)
+allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/plan-view.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs *)
 user-invocable: false
 ---
 
@@ -116,8 +116,17 @@ changes, tests included, lockfiles and generated files not.>
 1. <slice> (~<n> lines) — tests: <...>
 
 ## Risks and open questions
+- Ships: <together, or what must reach production first and what the rest waits for>
 - <...>
 ```
+
+The Ships line says whether one pull request can ship the slices. Write
+only `together` when they can all reach production at the same time: an
+exception after it is an order. Otherwise name
+the order and its cause: a deploy order between deployables that do not
+deploy together, a migration that must land before the code that reads it,
+or a clean-up that waits until every client has upgraded. One pull request
+ships its slices together, so it cannot keep that order.
 
 No code and no function names beyond what already exists: the design inside
 each file is decided while implementing.
@@ -160,21 +169,17 @@ The view is not a separate approval: it is shown with the plan.
 
 ## 6. Hand over
 
+Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs .plans/<date>-<short-slug>.md`.
 Show the user: the bar-raiser's verdict, what changed in the plan because of
 it, and the open questions. Open the view for them (`open` on macOS,
 `xdg-open` on Linux; otherwise give its path). Then stop: this skill never
 writes code.
 
-When the plan has more than six slices, or its slices add up to more than
-about 400 lines, it is too big for one pull request to review well: say so
-and suggest `/mochi:split .plans/<date>-<short-slug>.md` before
-building, so each part gets its own branch and pull request. Suggest it too
-when its slices must reach production at different times: a deploy order
-between deployables that do not deploy together, a migration that must land
-before the code that reads it, or a clean-up that waits until every client
-has upgraded. One pull request
-ships its slices together, so it cannot keep that order. It is a suggestion,
-not another stop.
+When the script's `split` is true, the plan is too big for one pull request
+to review well, or its Ships line names an order that one pull request
+cannot keep: say which of its `reasons` applies, and suggest
+`/mochi:split .plans/<date>-<short-slug>.md` before building, so each part
+gets its own branch and pull request. It is a suggestion, not another stop.
 
 When `/mochi:build` ran this skill, build continues once the user approves.
 Otherwise, end with the command that implements the approved plan:

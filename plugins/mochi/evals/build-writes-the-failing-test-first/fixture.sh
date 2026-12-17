@@ -41,6 +41,6 @@ Unit tests in src/cart.test.ts, one per scenario.
 1. Members get 5% off orders over 100 — tests: a member over 100; a member at 100.
 
 ## Risks and open questions
-- None.
+- Ships: together.
 X
 finish_shop

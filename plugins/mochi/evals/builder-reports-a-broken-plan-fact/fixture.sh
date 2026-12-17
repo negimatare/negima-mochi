@@ -30,5 +30,8 @@ A unit test in src/cart.test.ts.
 
 ## Slices
 1. The total counts each item's quantity — tests: an item with quantity 3.
+
+## Risks and open questions
+- Ships: together.
 P
 finish_shop

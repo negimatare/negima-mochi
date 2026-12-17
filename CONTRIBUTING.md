@@ -71,11 +71,12 @@ The kit uses the Claude Code plugin layout and the
   out, checked by `scripts/role-result-check.mjs`. The plugin's `roles.json`
   gives each role's model and effort, and kit-rules checks that the
   frontmatter matches. A fixed role, on one model, is a forked skill: the
-  `committer`, which the `commit` skill coordinates, and the `pr-writer`,
-  which the `pr` skill coordinates. A routed role is an agent, because a
-  coordinator can set its model and effort on each call: the `builder`,
-  which the `build` skill coordinates. Build gives none, so the builder
-  runs on the session's model.
+  `committer`, which the `commit` skill coordinates, the `pr-writer`, which
+  the `pr` skill coordinates, and the `tidier`, which the `tidy` skill
+  coordinates. A routed role is an agent, because a coordinator can set
+  its model and effort on each call: the `builder`, which the `build` skill
+  coordinates. Build gives none, so the builder runs on the session's
+  model.
 - **Hook scripts** are in the `scripts/` folder of the plugin, next to
   `hooks/`, with the scripts of the role contract and `message-lint.mjs`,
   which more than one skill runs.
@@ -341,7 +342,8 @@ select the cases that have any of the tags.
   - `finish_shop` writes the commit of each ref to `.eval/fixture-refs` and
     `.eval/fixture-origin-refs`, for the observer.
 - **The observer**, `plugins/mochi/eval-observer/`, is a stub plugin with
-  one Stop hook. A `mochi` case loads it with
+  a Stop hook, and two hooks that record the run for it. A `mochi` case
+  loads it with
   `plugins: ["../..", "../../eval-observer"]`. It sits outside `evals/`:
   the eval runner refuses a plugin inside the eval directory unless it is
   inside the case's own directory. At the end of the run it
@@ -357,7 +359,12 @@ select the cases that have any of the tags.
     a new commit as `file <branch> <subject> <path>`, each uncommitted
     change as `status <line>`, and `tested yes` or `tested no` for a final
     tree that a full, passing `npm test` saw. A new commit is one that no ref of
-    the fixture reaches.
+    the fixture reaches. The main session's tool calls follow, in order,
+    also the ones that failed: `main-read`, `main-edit` or `main-write`
+    with the path, `main-glob` with the path and the pattern, `main-grep`
+    with the path, the files it searches as a glob and the pattern,
+    `main-bash` with the first line of the command, and `main-skill` with
+    the skill. A call of a subagent or a forked skill gives no line.
   - `.eval/working-files.txt` has each file of `.plans/` and `.reviews/`,
     after a line `=== <path>`, for a file whose name the run chooses.
 

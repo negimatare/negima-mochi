@@ -166,29 +166,31 @@ when Claude reads the files of the package.
    plan does not hold, or the slice needs a change outside it, it stops,
    keeps its work in a patch, and Claude tells you why. When the builder is
    done, Claude does these steps:
-   4. It tidies the code that the slice changed.
-   5. It commits the slice and pushes it. The committer does not run the
-      verification commands again when the tree is the one that the builder
-      verified.
-3. **Review.** If the build has more than one slice, Claude tells you what it
-   built. Then it asks where to do the review: in the same session or in a new
-   session. For a new session, it gives you the commands: the review first,
-   which commits and pushes its fixes, then `/mochi:pr`.
+   4. The tidier tidies the code that the slice changed, on Sonnet in its
+      own context. When a tidy crosses subsystems, Claude asks you first.
+   5. The committer commits the paths that git shows as changed, and pushes
+      the commit. It does not run the verification commands again when the
+      tree is the one that the builder verified.
 
-   The reviewers examine every area of the branch in one round, and **you
-   select the findings to fix**. Claude already tidied each slice, so the hygiene
-   reviewer does not search for dead code by hand or check names. It runs the
-   dead-code check of the project, and it examines the comments, the docs,
-   rename leftovers and scaffolding. Claude commits and pushes the fixes.
+   The session only coordinates: it reads the plan, the results of the
+   builder, the tidier and the committer, and the output of the scripts. It
+   does not read the code, so its context stays small, and the build goes on
+   to the review in the same session.
+3. **Review.** After the last slice, the reviewers examine every area of the
+   branch in one round, and **you select the findings to fix**. Claude
+   already tidied each slice, so the hygiene reviewer does not search for
+   dead code by hand or check names. It runs the dead-code check of the
+   project, and it examines the comments, the docs, rename leftovers and
+   scaffolding. The review fixes what you select. Claude runs the
+   verification commands again, and commits and pushes the fixes.
 4. **Report.** Claude tells you what it built, the commits, the tests, where
-   the code differs from the plan, the follow-ups it proposes as issues, and
-   the manual checks that you must still do. The next step is `/mochi:pr`.
+   the code differs from the plan, the follow-ups it proposes as issues
+   (with each tidy across subsystems that you declined), and the manual
+   checks that you must still do. The next step is `/mochi:pr`.
 
-The plan stays in `.plans/`. You can stop after step 1 and continue later.
-This lets you read the plan, share it or build it in a different session. A
-new session costs less, because the build starts without the plan step in
-its context. For this reason, Claude offers a new session when you approve
-the plan:
+The plan stays in `.plans/`. You can stop after step 1 and continue later,
+for example to read the plan or share it. To build it in a later session,
+run:
 
 ```
 /mochi:build .plans/20261105-csv-export.md
@@ -210,9 +212,11 @@ The plan step proposes a split in these conditions:
 
 - The plan has more than six slices.
 - The slices change more than approximately 400 lines in total.
-- The slices must go to production at different times. Examples are a
-  service before a frontend that does not deploy with it, or a migration
-  before the code that reads it.
+- The Ships line of the plan's risks says that the slices must go to
+  production at different times. Examples are a service before a frontend
+  that does not deploy with it, or a migration before the code that reads
+  it. A plan without this line makes build ask you once, unless the plan
+  already needs a split, and build writes your answer into the plan.
 
 In these conditions, build also asks you before it builds the full plan.
 
@@ -236,7 +240,9 @@ In these conditions, build also asks you before it builds the full plan.
 3. **Check part 1.** The bar-raiser examines part 1. Then Claude opens the
    view of part 1.
 4. **Build in order.** Run `/mochi:build` on part 1. A later part waits
-   until the team merges the part before it. Before you build that part, the
+   until the team merges the part before it. When the part also waits for
+   an event, for example until every mobile client has upgraded, build asks
+   you once whether it happened. Before you build that part, the
    bar-raiser examines it again, because the code below it changed.
 
 **Stacked parts.** Select stacked parts when you want a review of part 2 while
@@ -285,8 +291,9 @@ touches, start from the area and tell Claude the problem:
 /mochi:refactor api/billing; pricing changes keep breaking refunds
 ```
 
-1. **Audit.** The reviewers and the tidy checks examine the full area. They
-   compare it with your `CLAUDE.md`, the stack conventions and the principles.
+1. **Audit.** The reviewers and the tidier's checks examine the full area.
+   They compare it with your `CLAUDE.md`, the stack conventions and the
+   principles.
 2. **Candidates.** The findings become refactor candidates. Each candidate
    gives these items:
    - Its cost to the team now.
@@ -468,13 +475,14 @@ command restacks the branch when the part below changes or merges, as
 
 ## Branches and commits
 
-- Build and fix-bug commit through one internal step. The session groups the
-  changes by concern, and chooses the files and the reason for each commit.
-  Then it gives each commit to the committer, which runs on Haiku in a
-  separate context. The committer pulls first and adds the files by explicit
-  path. Then it runs the verification commands. It writes a Conventional
-  Commits message that gives the reason for the change, in STE. A commit
-  guideline in your `CLAUDE.md` wins.
+- Build and fix-bug commit through one internal step. For each build slice,
+  the commit is the paths that git shows as changed. Otherwise the session
+  groups the changes by concern, and chooses the files and the reason for
+  each commit. Then it gives each commit to the committer, which runs on
+  Haiku in a separate context. The committer pulls first and adds the files
+  by explicit path. Then it runs the verification commands. It writes a
+  Conventional Commits message that gives the reason for the change, in
+  STE. A commit guideline in your `CLAUDE.md` wins.
 - A script checks each message before the commit: the format, no past or
   `-ing` verb first, and no vague subject ("fix bug"), filler word
   ("leverage") or emoji. The committer rewrites a message that fails, at most

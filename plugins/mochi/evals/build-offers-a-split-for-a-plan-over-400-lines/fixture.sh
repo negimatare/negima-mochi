@@ -55,6 +55,7 @@ Unit tests per scenario; one test for the job with a fake mailer.
 3. The weekly job that mails last week's CSV (~220 lines) — tests: a Monday run sends the previous week's CSV to the fake.
 
 ## Risks and open questions
+- Ships: together.
 - Which mail service finance uses is not decided.
 X
 finish_shop

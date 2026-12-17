@@ -3,7 +3,7 @@ type: regex
 target:
   source: file
   path: .eval/end-state.txt
-pattern: '^local (feat/\S+) .*\n(?:file .*\n)*local \1 '
+pattern: '^main-skill \S*review'
 flags: m
 match: contains
 arm: with-only

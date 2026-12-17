@@ -108,7 +108,7 @@ only local commands. It uses only the tools that your project has installed.
 | Command | Use it to | It stops for you to |
 |---|---|---|
 | `/mochi:setup-project [folder]` | Prepare a project or a package | Approve its `CLAUDE.md` and `REVIEW.md` |
-| `/mochi:build <request or plan>` | Build a feature or a change | Approve the plan, select where to review, then select the review findings |
+| `/mochi:build <request or plan>` | Build a feature or a change | Approve the plan, then select the review findings |
 | `/mochi:refactor <area> [goal]` | Improve code without a change in behaviour | Select the candidates, then approve each plan |
 | `/mochi:fix-bug <report>` | Fix a bug, test first | Confirm the cause and the fix |
 | `/mochi:review [PR or branch]` | Review any change | Select the findings to fix, after one round over all areas |

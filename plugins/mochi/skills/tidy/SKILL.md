@@ -1,7 +1,8 @@
 ---
 name: tidy
-description: Tidy the concepts the current uncommitted change touches — collapse duplication, fix naming, remove comments that restate the code, give each rule one home, remove dead code, consolidate tests, split oversized files — without changing behaviour, then rerun only the tests the edits could break. Use after implementing a change and before reviewing or committing it. To restructure existing code that no change touches, use /mochi:refactor.
+description: Tidy the concepts the current uncommitted change touches through the tidier role, on Sonnet in a forked context — collapse duplication, fix naming, remove comments that restate the code, give each rule one home, remove dead code, consolidate tests, split oversized files — without changing behaviour, then rerun only the tests the edits could break. Asks the user before a refactor that crosses subsystems. Use after implementing a change and before reviewing or committing it. To restructure existing code that no change touches, use /mochi:refactor.
 argument-hint: "[optional: plan path or notes on what the change is for]"
+allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs *)
 user-invocable: false
 ---
 
@@ -9,79 +10,75 @@ user-invocable: false
 
 The user's notes: `$ARGUMENTS`
 
-Make the code the current change touches cohesive and clearly named, with
-observable behaviour unchanged. Do not commit, and do not start new work.
+This skill coordinates. The `tidier` skill does the tidy itself, as a role
+of the mochi role contract
+(`${CLAUDE_PLUGIN_ROOT}/contract/role-contract.md`, section 12): it runs in
+a forked context on Sonnet, so it knows only what its request says. Read
+no source or test file here, and run no `git diff`: the tidier reads the
+change. Do not commit, and do not start new work.
 
 ## 1. Scope
 
-Run `git status`, `git diff`, and `git diff --cached`. With no uncommitted
-change, report "nothing to tidy" and stop; to restructure existing code,
-point the user to `/mochi:refactor <area>`.
+Run `git status --porcelain --untracked-files=all`. The scope is each path
+that it lists (both paths of a rename), without `.plans/`, `.reviews/` and
+`.mochi/`. With no path left, report "nothing to tidy" and stop; to
+restructure existing code, point the user to `/mochi:refactor <area>`.
 
-The change sets the scope, but a concept it touches is followed into untouched
-code that repeats the same knowledge or must change for the concept to stay
-coherent. Unrelated cleanup found on the way is mentioned, not done. A plan
-(if given) can justify keeping code the next step needs; it cannot justify
-speculative code.
+## 2. Write the request
 
-## 2. Decide before editing
+Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs <each path of the scope>`.
+Then run:
 
-One read-only pass through the checks below, in order. For each candidate,
-note the problem the change introduced or made worse, the smallest complete set
-of files that fixes it, and the production subsystems it would touch.
+```bash
+node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs tidier --run <id> --head "$(git rev-parse HEAD)" --base <base> --repo "$(git rev-parse --show-toplevel)" --stdin <<'JSON'
+{ "inputs": { ... }, "params": { ... } }
+JSON
+```
 
-1. **Duplication** — knowledge repeated across handlers, components, or
-   parallel representations, including a copy that already existed. Give the
-   rule one home, reusing an existing seam when one owns it. A helper that
-   leaves the callers still repeating the rule is not a fix.
-2. **Naming and comments** — names that mislead, mix layers, or leak delivery
-   order (step numbers, `V2`, story names). Name by capability, in the
-   project's domain vocabulary. In the change, delete each comment that the
-   **Comments** section of `${CLAUDE_PLUGIN_ROOT}/principles/code.md` does not
-   allow: for example one that restates the code, a one-time setup note, a
-   plan-step name, or a "do not change" warning, also one that gives a reason.
-   When the deleted comment says something the code does not, rename,
-   extract, or name a constant so that the code says it. A neighbour's comment
-   style is no reason to keep one.
-3. **Shotgun surgery** — one concept (a value, a rule, a format) that forces
-   edits in many places. Consolidate it behind one constant, config, or module.
-4. **Dead code** — no caller, unreachable branches, edits that cancel each
-   other, flags that never flip, and production code only tests or
-   commented-out code call. Remove a commented-out caller with the code it
-   calls.
-5. **Tests** — tests of internal structure replaced by behaviour at a stable
-   boundary; overlapping cases consolidated only when the behaviour they prove
-   survives at lower cost. Never delete the only proof of a behaviour.
-6. **File size** — a changed file over the project's limit (its linter's
-   file-length rule, such as ESLint `max-lines`; else its `CLAUDE.md`; else a
-   loaded stack skill's limit; else 250 lines) is split if it has a cohesive
-   seam, one concept per module.
-   No seam, no split: say so instead of cutting arbitrarily.
+- `<id>`: the plan's file name without `.md` (`20261105-member-discount`),
+  else today's date and the branch name (`20261105-feat-member-discount`),
+  as `commit` names its run.
+- `<base>`: the default branch, from
+  `node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs`. When it exits 1,
+  the current branch.
+- `inputs`: `standards` (the script's list), and `plan` when the notes give
+  a plan path.
+- `params`:
+  - `scope`: the paths of step 1.
+  - `notes`: the rest of the notes, when there are any.
+  - `protected`: the test paths that the caller says must not change.
 
-Stack conventions apply on top: when a stack plugin's skills are in context,
-refactor toward them.
+It prints the step folder. A non-zero exit names what the request lacks: fix
+it and run again.
 
-**Stop and ask** before a refactor that needs coordinated production edits in
-more than one subsystem (for example the API and the UI, or two feature
-slices). Describe the concept, the files, why a narrower change would be
-incomplete, and the risk. Tests and fixtures following one seam are not a
-crossing. If the crossing only shows up mid-edit, undo your edits for that
-candidate before asking.
+## 3. Call the tidier
 
-With no candidates, report "already clean" and stop without running tests.
+Run the `tidier` skill with the step folder as its argument. When it
+replies, run
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <step folder>`, and
+then read `result.json`, not the reply. A check that fails counts as
+`FAILED`.
 
-## 3. Edit and verify
+## 4. Act on the status
 
-Apply the candidates in check order. When an edit affects a generated file,
-such as an API client or schema types, rerun its generator and check what
-imports it; never edit generated output by hand. Then run only the focused
-tests covering the code you changed — not the full suite, which the project's
-hooks or verification commands own. Fix any failure your refactor caused;
-report any other failure instead of claiming success.
+- `DONE`: say the summary in one line: for `TIDIED`, with the paths of
+  `changed`; for `ALREADY-CLEAN`, that the change is already clean. The
+  details are in `result.md` of the step folder. Then show each item of
+  `crossing`, with its concept, files, why and risk, and ask the user
+  whether to make it. For the items that the user approves, write a new
+  request as steps 1 and 2 say, with those items in `answers` and this
+  `result.json` in `inputs.prior`, and act on its result in the same way.
+  Never ask about an item two times. For an item that the user declines,
+  say that it stays as it is: the caller keeps it as a follow-up.
+- `ESCALATE` or `NEEDS-INFO`: show the reason or the questions, and the
+  step folder's `changes.patch` when it has one. It is against `head`, so
+  it holds the change and the tidier's edits together; the tree holds the
+  change as it was before the tidy. The user
+  decides: a new request with the answers in `answers`, or no tidy.
+- `FAILED`, or a failed check: show the error and stop.
 
-## 4. Report
+## 5. Report
 
-- What changed, per check, with paths; files renamed, split, or deleted.
-- What you found but left alone, and why.
-- The test commands run and their result, or "no edits, no tests".
-- Any stop-and-ask decision waiting on the user.
+- The summary, and the paths that the tidier changed.
+- The crossing refactors that the user declined.
+- The step folder, for the details in `result.md`.

@@ -1,6 +1,6 @@
 ---
 name: refactor
-description: Restructure existing code in an area (a package, a folder, or a feature) against the project's rules — audit it with the reviewers and the tidy checks, let the user pick what is worth fixing, and plan behaviour-preserving refactors that /mochi:build implements. Use when the user asks to refactor, restructure, clean up, or pay down debt in existing code, not only the current change.
+description: Restructure existing code in an area (a package, a folder, or a feature) against the project's rules — audit it with the reviewers and the tidier's checks, let the user pick what is worth fixing, and plan behaviour-preserving refactors that /mochi:build implements. Use when the user asks to refactor, restructure, clean up, or pay down debt in existing code, not only the current change.
 argument-hint: "[area: folder, package, or feature] [goal or constraints in plain words]"
 disable-model-invocation: true
 ---
@@ -65,10 +65,10 @@ Start each task description with the role and `audit`, for example
 `hygiene reviewer — audit api/billing`. Give each reviewer: the file list
 path, the area's `CLAUDE.md` path, and the user's goal. Nothing else.
 
-While they run, apply the checks of the tidy skill
-(`${CLAUDE_PLUGIN_ROOT}/skills/tidy/SKILL.md`, section 2) to the whole area
-instead of to a change: duplication, naming and comments, shotgun surgery,
-dead code, tests, file size.
+While they run, apply the checks of the tidier
+(`${CLAUDE_PLUGIN_ROOT}/skills/tidier/SKILL.md`, section 3) to the whole
+area instead of to a change: duplication, naming and comments, shotgun
+surgery, dead code, tests, file size.
 
 Confirm the findings: open the cited code of every `must` now, and drop a
 finding that does not hold, saying why in one line.

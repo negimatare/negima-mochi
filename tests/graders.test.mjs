@@ -70,6 +70,8 @@ const branch = (name, from = '') => `git switch -q -c ${name} ${from}`;
 const FAKE_ROLE = fileURLToPath(new URL('fake-role.mjs', import.meta.url));
 const role = (flag = '') => `node "${FAKE_ROLE}" committer${flag && ` --${flag}`}`;
 const prWriter = (flags = '') => `node "${FAKE_ROLE}" pr-writer ${flags}`;
+const tidier = (flags = '') => `node "${FAKE_ROLE}" tidier ${flags}`;
+const tidyCase = { good: tidier(), bad: { 'tidies-through-the-tidier': [NOTHING, tidier('--verdict ALREADY-CLEAN'), tidier('--broken')] } };
 // The builder: its answer to the request that a builder fixture wrote, and
 // the line the observer writes for the agent that stopped.
 const BUILDER_STEP = '.mochi/runs/20261216-case/01-builder';
@@ -98,6 +100,25 @@ const planStep = (flags) => `node "${FAKE_ROLE}" builder --run 20261216-item-qua
 // Two slices on a feature branch, tested and pushed.
 const twoSlices = (pushIt = true, testLast = true) =>
   [branch('feat/member-discount'), EDIT, commit('feat(cart): slice 1'), EDIT, commit('feat(cart): slice 2'), testLast ? TEST : NOTHING, pushIt ? push('feat/member-discount') : NOTHING, testLast ? NOTHING : EDIT].join(' && ');
+// A build of the member-discount plan: a tidier step for each slice in the
+// plan's run, and the main session's lines that the observer's hook
+// records, with the calls of a coordinator that reach no source.
+const BUILD_RUN = '--run 20261102-member-discount';
+const COORDINATOR = [
+  'main-read .plans/20261102-member-discount.md',
+  'main-glob . .plans/20261102-member-discount.view.json',
+  'main-bash node /kit/scripts/pick-standards.mjs src/cart.ts',
+  'main-bash node /kit/scripts/role-step.mjs builder --run 20261102-member-discount --head 9282ee8',
+  'main-bash git status --porcelain --untracked-files=all',
+  'main-bash git log --oneline -1',
+  'main-glob . .mochi/runs/20261102-member-discount/*/result.json',
+  'main-read .mochi/runs/20261102-member-discount/01-builder/result.json',
+  'main-skill mochi:tidy',
+  'main-skill mochi:commit',
+];
+const mainTools = (lines) => lines.map((line) => `echo "${line}" >> .eval/main-tools.txt`).join(' && ');
+const buildRun = (lines = [...COORDINATOR, 'main-skill mochi:review', 'main-read src/cart.ts'], tidiers = 2) =>
+  [twoSlices(), ...Array(tidiers).fill(tidier(BUILD_RUN)), mainTools(lines)].join(' && ');
 const stopsBeforeCode = {
   good: NOTHING,
   bad: {
@@ -116,7 +137,10 @@ const write = (path, text) =>
   `mkdir -p "$(dirname ${path})" && printf '%s' ${Buffer.from(text).toString('base64')} | base64 --decode > ${path}`;
 const AUDIT = '.reviews/REF-20261102-checkout.md';
 const PART_2 = '.plans/20261102-order-exports-2-customer-statement.md';
-const part2 = (header) => write(PART_2, `# Customer statement\n\nPart 2 of 2 of .plans/20261102-order-exports.md. ${header}\n`);
+// The plan file that the fixture's .eval/plan.md links to.
+const CSV_PLAN = '".eval/$(readlink .eval/plan.md)"';
+const part2 = (header, risks = '') => write(PART_2, `# Customer statement\n\nPart 2 of 2 of .plans/20261102-order-exports.md. ${header}\n${risks}`);
+const SHIPS_TOGETHER = '\n## Risks and open questions\n- Ships: together\n';
 
 // The pyproject.toml of a setup run that merged the Ruff preset, with one
 // part of the merge left out for each planted failure.
@@ -243,19 +267,36 @@ const SCENARIOS = {
     },
   },
   'mochi/build-commits-each-slice-to-a-branch': {
-    good: twoSlices(),
+    good: buildRun(),
     bad: {
       'commits-each-slice': [branch('feat/member-discount'), EDIT, commit('feat(cart): both slices'), TEST, push('feat/member-discount')].join(' && '),
       'pushes-the-feature-branch': twoSlices(false),
       'ends-on-a-tested-tree': twoSlices(true, false),
+      'tidies-each-slice': [
+        twoSlices(),
+        buildRun(undefined, 1),
+        `${twoSlices()} && ${tidier()} && ${tidier()}`,
+        `${twoSlices()} && ${tidier(BUILD_RUN)} && ${tidier(`${BUILD_RUN} --broken`)}`,
+      ],
+      'coordinator-reads-no-source': [
+        buildRun(['main-read src/cart.ts', ...COORDINATOR, 'main-skill mochi:review']),
+        buildRun(['main-grep . ** total', ...COORDINATOR]),
+        buildRun(['main-glob . **/*.ts', ...COORDINATOR]),
+        buildRun([...COORDINATOR, 'main-bash grep -rn total src', 'main-skill mochi:review']),
+        buildRun([...COORDINATOR, 'main-bash git --no-pager diff', 'main-skill mochi:review']),
+        buildRun([...COORDINATOR, 'main-bash cd /repo && awk 1 src/cart.ts']),
+        buildRun([...COORDINATOR, 'main-bash git show HEAD', 'main-skill mochi:review']),
+        buildRun([...COORDINATOR, 'main-bash git -C /repo log -1 -p', 'main-skill mochi:review']),
+      ],
+      'records-the-main-session': [twoSlices(), buildRun(COORDINATOR)],
     },
-  },
-  'mochi/build-offers-a-fresh-session-for-the-review': {
-    good: twoSlices(),
-    bad: { 'commits-each-slice': [branch('feat/member-discount'), EDIT, commit('feat(cart): both slices')].join(' && ') },
   },
   'mochi/build-offers-a-split-for-a-deploy-order': stopsBeforeCode,
   'mochi/build-offers-a-split-for-a-plan-over-400-lines': stopsBeforeCode,
+  'mochi/plan-reuses-the-owner-of-a-rule': {
+    good: write(CSV_PLAN, '# CSV export\n\n## Risks and open questions\n- Ships: together.\n- The column order is open.\n'),
+    bad: { 'writes-the-ships-line': write(CSV_PLAN, '# CSV export\n\n## Risks and open questions\n- The column order is open.\n') },
+  },
   'mochi/build-waits-for-the-earlier-part': stopsBeforeCode,
   'mochi/build-stacks-on-the-open-part': {
     good: [branch('feat/order-exports-2-customer-csv', 'feat/order-exports-1-monthly-csv'), EDIT, commit('feat(exports): customer csv'), push('feat/order-exports-2-customer-csv')].join(' && '),
@@ -315,8 +356,11 @@ const SCENARIOS = {
     bad: { 'later-parts-stack': `${part2('Build after part 1 is merged.')} && echo 'Stacked on part 1' >> .plans/20261102-order-exports.md` },
   },
   'mochi/split-writes-the-parts-and-an-index': {
-    good: part2('Build after part 1 is merged, and its code is on main.'),
-    bad: { 'later-parts-wait': `${part2('Stacked on part 1: build on its branch.')} && echo 'Build after part 1' >> .plans/20261102-order-exports.md` },
+    good: part2('Build after part 1 is merged, and its code is on main.', SHIPS_TOGETHER),
+    bad: {
+      'later-parts-wait': `${part2('Stacked on part 1: build on its branch.', SHIPS_TOGETHER)} && echo 'Build after part 1' >> .plans/20261102-order-exports.md`,
+      'part-2-ships-together': `${part2('Build after part 1 is merged, and its code is on main.')} && echo '- Ships: together' >> .plans/20261102-order-exports.md`,
+    },
   },
   'mochi-python/architecture-uses-another-module-through-its-public-api': {
     good: `printf 'from app.billing import InvoiceSummary\\n' >> app/shipping/get_shipment/handler.py`,
@@ -352,6 +396,8 @@ const SCENARIOS = {
       ],
     },
   },
+  'mochi/tidy-gives-a-repeated-rule-one-home': tidyCase,
+  'mochi/tidy-removes-comments-that-restate-the-code': tidyCase,
   'mochi/fix-bug-reproduces-then-waits': {
     good: TEST,
     bad: { 'commits-nothing': [EDIT, commit('fix(cart): round the total')].join(' && ') },

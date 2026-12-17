@@ -82,6 +82,23 @@
         "FINDINGS-JUDGED": ["changed", "tree", "findings"]
       },
       "evals": ["build-writes-the-failing-test-first", "builder-*"]
+    },
+    "tidier": {
+      "title": "Tidier",
+      "runs-as": { "skill": "tidier", "context": "fork" },
+      "kind": "fixed",
+      "model": "sonnet",
+      "effort": "medium",
+      "fallback": { "model": "opus", "effort": "medium" },
+      "access": "write",
+      "writes": ["source and test files of the scope that are not protected, and the code that a concept of the scope reaches", "its step folder"],
+      "inputs": ["scope", "standards"],
+      "verdicts": ["TIDIED", "ALREADY-CLEAN"],
+      "outputs": {
+        "TIDIED": ["changed", "crossing"],
+        "ALREADY-CLEAN": ["crossing"]
+      },
+      "evals": ["tidy-*"]
     }
   }
 }
