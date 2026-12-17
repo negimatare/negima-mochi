@@ -20,8 +20,10 @@ const setUp = (edit) => {
   writeFileSync(mutant, edit(original));
   return { dir, original, mutant };
 };
-const prove = (dir, args) => {
-  const result = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, encoding: 'utf8', env: ENV });
+// PWD as a shell sets it: the folder as it was named, which on macOS is
+// not its real path ($TMPDIR is under /var, a link to /private/var).
+const prove = (dir, args, cwd = dir) => {
+  const result = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8', env: { ...ENV, PWD: cwd } });
   return { ...result, json: result.status === 0 ? JSON.parse(result.stdout) : undefined };
 };
 const unchanged = (dir, original) => assert.equal(readFileSync(join(dir, SOURCE), 'utf8'), original, 'the source file was never written');
@@ -164,6 +166,8 @@ test('a proof killed with SIGKILL leaves the project as it was', async () => {
   const pidFile = join(tempDir('prove-test-pid-'), 'pid');
   const { dir, original, mutant } = setUp(hang(pidFile));
   const child = spawn(process.execPath, [SCRIPT, SOURCE, mutant, '--timeout', '60', ...TEST], { cwd: dir, env: ENV });
+  let stderr = '';
+  child.stderr.on('data', (chunk) => (stderr += chunk));
   await new Promise((done) => {
     const wait = setInterval(() => {
       if (!existsSync(pidFile)) return;
@@ -175,6 +179,10 @@ test('a proof killed with SIGKILL leaves the project as it was', async () => {
   await new Promise((done) => child.on('exit', done));
   unchanged(dir, original);
   process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL');
+  // A SIGKILL can't clean up: the copy it named stays, so remove it here.
+  const copy = stderr.match(/scratch copy (\S+?)\.?$/m)?.[1];
+  assert.ok(copy, stderr);
+  rmSync(copy, { recursive: true, force: true });
 });
 
 test('the copy has the uncommitted work, leaves out a deleted file, and keeps a tracked symlink', () => {
@@ -247,4 +255,72 @@ test('a test command that names a path inside the project by its absolute path i
   assert.equal(status, 1);
   assert.match(stderr, /names a path inside the project/);
   unchanged(dir, original);
+});
+
+test('a source inside a linked dependency folder is refused, and the real one is never written', () => {
+  const { dir, mutant } = setUp((text) => text.replace(CHECK, ''));
+  sh(dir, 'printf "node_modules/\\n" >> .git/info/exclude');
+  mkdirSync(join(dir, 'node_modules/price-format'), { recursive: true });
+  writeFileSync(join(dir, 'node_modules/price-format/index.mjs'), 'export const format = (n) => `${n} EUR`;\n');
+  const { status, stderr } = prove(dir, ['node_modules/price-format/index.mjs', mutant, ...TEST]);
+  assert.equal(status, 1);
+  assert.match(stderr, /not a file of the project that git lists/);
+  assert.equal(readFileSync(join(dir, 'node_modules/price-format/index.mjs'), 'utf8'), 'export const format = (n) => `${n} EUR`;\n');
+});
+
+test('a run from inside a linked dependency folder is refused', () => {
+  const { dir, mutant } = setUp((text) => text.replace(CHECK, ''));
+  sh(dir, 'printf "node_modules/\\n" >> .git/info/exclude');
+  mkdirSync(join(dir, 'node_modules/price-format'), { recursive: true });
+  const { status, stderr } = prove(dir, [join(dir, SOURCE), mutant, ...TEST], join(dir, 'node_modules/price-format'));
+  assert.equal(status, 1);
+  assert.match(stderr, /not inside the copy/);
+});
+
+test('a pnpm store link in node_modules is a dependency, not a link back', () => {
+  const { dir, mutant } = setUp((text) => text.replace(CHECK, ''));
+  sh(dir, 'printf "node_modules/\\n" >> .git/info/exclude');
+  mkdirSync(join(dir, 'node_modules/.pnpm/left-pad@1.3.0/node_modules/left-pad'), { recursive: true });
+  symlinkSync('.pnpm/left-pad@1.3.0/node_modules/left-pad', join(dir, 'node_modules/left-pad'));
+  const { json } = prove(dir, [SOURCE, mutant, ...TEST]);
+  assert.equal(json.before, 'pass');
+  assert.equal(json.after, 'pass');
+});
+
+test('the project named by another spelling of its path is still a link back', () => {
+  const { dir, original, mutant } = setUp((text) => text.replace(CHECK, ''));
+  assert.notEqual(dir, realpathSync(dir), 'the temporary folder has one spelling only on this machine');
+  sh(dir, 'printf ".venv/\\n" >> .git/info/exclude');
+  const site = join(dir, '.venv/lib/python3.12/site-packages');
+  mkdirSync(site, { recursive: true });
+  writeFileSync(join(site, '_shop.pth'), `${dir}/src\n`);
+  const pth = prove(dir, [SOURCE, mutant, ...TEST]);
+  assert.equal(pth.status, 1);
+  assert.match(pth.stderr, /Dependencies link back to the project/);
+  rmSync(join(dir, '.venv'), { recursive: true });
+  const cd = prove(dir, [SOURCE, mutant, '--', 'sh', '-c', `cd ${dir} && node --test src/range.test.mjs`]);
+  assert.equal(cd.status, 1);
+  assert.match(cd.stderr, /names a path inside the project/);
+  const flag = prove(dir, [SOURCE, mutant, '--', process.execPath, `--test-rootdir=${dir}/src`, '--test', 'src/range.test.mjs']);
+  assert.equal(flag.status, 1, 'a path inside a flag');
+  unchanged(dir, original);
+});
+
+test('a tracked absolute symlink into the project is a link back', () => {
+  const { dir, original, mutant } = setUp((text) => text.replace(CHECK, ''));
+  symlinkSync(join(realpathSync(dir), 'src'), join(dir, 'lib'));
+  sh(dir, 'git add lib && git commit -q -m lib');
+  const { status, stderr } = prove(dir, [SOURCE, mutant, ...TEST]);
+  assert.equal(status, 1);
+  assert.match(stderr, /Dependencies link back to the project: lib/);
+  unchanged(dir, original);
+});
+
+test('an executable test script keeps its mode in the copy', () => {
+  const { dir, mutant } = setUp((text) => text.replace(CHECK, ''));
+  writeFileSync(join(dir, 'run-tests.sh'), '#!/bin/sh\nexec node --test src/range.test.mjs\n');
+  sh(dir, 'chmod 755 run-tests.sh');
+  const { json } = prove(dir, [SOURCE, mutant, '--', './run-tests.sh']);
+  assert.equal(json.before, 'pass', json.output);
+  assert.equal(json.after, 'pass');
 });

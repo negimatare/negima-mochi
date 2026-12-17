@@ -28,9 +28,12 @@
 //        records what round n reviews: the commit --head names, else the
 //        working tree as a tree ID (uncommitted and untracked files in it).
 //        Run it when the round starts.
-//   since --round <n> [--head <sha>]
-//        the change since round n-1: { from, to, files }, two tree IDs for
-//        `git diff <from> <to> -- <files>`. Uncommitted fixes count.
+//   since --round <n> [--head <sha>] [--whole]
+//        { from, to, files, whole }: two tree IDs for
+//        `git diff <from> <to> -- <files>`. Round 1, --whole, or a round
+//        after one that recorded nothing: the whole change, from the merge
+//        base. Otherwise what changed since round n-1 reviewed. Staged,
+//        uncommitted and untracked files all count.
 //   answer <finding id> --verdict fixed|wrong|intentional|not-worth-it
 //        --reason <text> [--evidence <text>] [--by builder|user]
 //   open [--tag important|pre-existing|nit] [--area <name>]
@@ -45,6 +48,9 @@
 // exit 2. The rules:
 // - IDs are the area's initial plus a number, and never change.
 // - A finding is never deleted: a refuted one becomes "dropped".
+// - A finding awaiting its vote counts as open, and blocks.
+// - A findings file that git tracks is refused: it came with a change.
+// - A tree or a ref read from the file goes to git only as an object ID.
 // - Nits are capped per round (review-presets.json "nit-cap").
 // - The builder cannot close a security finding with "intentional" or
 //   "not-worth-it": that answer needs the user.
@@ -52,7 +58,7 @@
 import { execFileSync } from 'node:child_process';
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addedLines } from './diff-lines.mjs';
 
@@ -61,6 +67,7 @@ const PRESETS = JSON.parse(readFileSync(join(HERE, 'review-presets.json'), 'utf8
 const TAGS = ['important', 'pre-existing', 'nit'];
 const RANK = { important: 3, 'pre-existing': 2, nit: 1 };
 const VERDICTS = ['fixed', 'wrong', 'intentional', 'not-worth-it'];
+const DEPTH_ORDER = ['quick', 'standard', 'deep'];
 const AREA_STATES = { pending: '', current: ' ▶', done: ' ✅', out: ' ⏸ (out of scope)' };
 const NEAR = 3;
 
@@ -77,6 +84,10 @@ const parse = (argv) => {
   const flags = {};
   const positional = [];
   for (let at = 0; at < rest.length; at++) {
+    if (rest[at] === '--whole') {
+      flags.whole = true;
+      continue;
+    }
     if (rest[at].startsWith('--')) {
       const value = rest[at + 1];
       if (value === undefined || value.startsWith('--')) throw new UsageError(`${rest[at]} needs a value`);
@@ -116,8 +127,32 @@ const workingTree = (root) => {
     rmSync(dir, { recursive: true, force: true });
   }
 };
-const treeOf = (root, head) =>
-  head ? execFileSync('git', ['rev-parse', `${head}^{tree}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() : workingTree(root);
+// An object ID, as git prints it: a value read back from the findings file
+// goes to git only when it is one, never as an option or a ref expression.
+const OBJECT_ID = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
+const objectId = (value, what) => {
+  if (typeof value !== 'string' || !OBJECT_ID.test(value)) throw new RuleError(`${what} is not an object ID: ${JSON.stringify(value)}`);
+  return value;
+};
+const gitIn = (root, ...argv) => execFileSync('git', ['-c', 'core.quotePath=false', ...argv], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 }).trim();
+// A ref given on the command line or kept in the file (the base): a commit,
+// or exit 1. Never read as an option.
+const commitOf = (root, ref, what) => {
+  if (typeof ref !== 'string' || !ref || ref.startsWith('-')) throw new RuleError(`${what} is not a ref: ${JSON.stringify(ref)}`);
+  try {
+    return gitIn(root, 'rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`);
+  } catch {
+    throw new RuleError(`${what} ${ref} is not a commit`);
+  }
+};
+const treeOf = (root, head) => (head ? gitIn(root, 'rev-parse', '--verify', '--end-of-options', `${commitOf(root, head, '--head')}^{tree}`) : workingTree(root));
+// The tree the change starts from: the merge base of the review's base and
+// its head (or HEAD, for a working tree).
+const startTree = (root, data, head) => {
+  const base = commitOf(root, data.base, 'the base');
+  const tip = head ? commitOf(root, head, '--head') : gitIn(root, 'rev-parse', '--verify', 'HEAD');
+  return gitIn(root, 'rev-parse', '--verify', '--end-of-options', `${gitIn(root, 'merge-base', '--end-of-options', base, tip)}^{tree}`);
+};
 
 const repoRoot = (repo) => execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 // REV-<YYYYMMDD>-<id>.json, compared as a string: the ID is never part of
@@ -140,7 +175,8 @@ const citedLines = (finding) => {
   return [...lines];
 };
 const near = (a, b) => citedLines(a).some((line) => citedLines(b).some((other) => Math.abs(line - other) <= NEAR));
-const same = (a, b) => a.path === b.path && a.class === b.class;
+// `other` says nothing about the bug, so two `other` findings are never one.
+const same = (a, b) => a.path === b.path && a.class === b.class && a.class !== 'other';
 
 // The initial of the area's folder ("TypeScript — server/" gives S), else of
 // its name.
@@ -191,9 +227,18 @@ const capNits = (data, n, fresh) => {
 
 const commands = {
   init(data, { flags }, context) {
-    if (data) return { output: { file: context.file, created: false, moved: null, ignored: context.ignored } };
-    if (!flags.base) throw new UsageError('init needs --base <ref>');
     if (flags.depth && !['quick', 'standard', 'deep'].includes(flags.depth)) throw new UsageError('--depth must be quick, standard or deep');
+    if (data) {
+      // A resumed review: the depth only goes up (a quick review resumed as
+      // deep votes as deep), and the rounds say where it stopped.
+      const raised = flags.depth && DEPTH_ORDER.indexOf(flags.depth) > DEPTH_ORDER.indexOf(data.depth) ? flags.depth : null;
+      if (raised) data.depth = raised;
+      const last = Math.max(0, ...data.rounds.map((round) => round.n), ...data.findings.map((finding) => finding.round));
+      const rounds = data.rounds.map((round) => ({ n: round.n, reviewed: round.reviewed ?? null }));
+      const output = { file: context.file, created: false, moved: null, ignored: context.ignored, depth: data.depth, raised: Boolean(raised), rounds, 'next-round': last + 1 };
+      return { data: raised ? data : undefined, output };
+    }
+    if (!flags.base) throw new UsageError('init needs --base <ref>');
     const fresh = { format: 1, id: flags.id, title: flags.title ?? null, base: flags.base, head: flags.head ?? null, depth: flags.depth ?? 'standard', date: today(), areas: [], rounds: [], findings: [] };
     return { data: fresh, output: { file: context.file, created: true, moved: null, ignored: context.ignored } };
   },
@@ -236,22 +281,28 @@ const commands = {
     // Same path, same class, lines near each other: one finding.
     const groups = [];
     for (const finding of incoming) {
-      const group = groups.find((entry) => same(entry.first, finding) && near(entry.first, finding));
+      // Two findings of one role are two findings: only another role's
+      // report of the same bug merges into it.
+      const group = groups.find((entry) => same(entry.first, finding) && near(entry.first, finding) && !entry.sources.has(finding.source));
       if (group) {
         group.sources.add(finding.source);
+        if (finding.claim !== group.first.claim) group.merged.push(finding);
         group.first.instances = [...new Set([...(group.first.instances ?? []), ...(finding.instances ?? [])])];
         if (finding.hint === 'important') group.first.hint = 'important';
         group.first.security ||= finding.security;
-      } else groups.push({ first: { ...finding }, sources: new Set([finding.source]) });
+      } else groups.push({ first: { ...finding }, sources: new Set([finding.source]), merged: [] });
     }
 
     const added = [];
     const dropped = [];
-    for (const { first, sources } of groups) {
+    const merged = [];
+    for (const { first, sources, merged: others } of groups) {
       const cited = first.added?.get(first.path);
       const tag =
         first.hint === 'nit' ? 'nit' : first.added && first.line && !(cited && cited.has(first.line)) ? 'pre-existing' : 'important';
-      const earlier = data.findings.filter((finding) => same(finding, first));
+      // Only findings that came before this merge: one finder's two findings
+      // are not repeats of each other.
+      const earlier = data.findings.filter((finding) => same(finding, first) && !added.includes(finding.id));
       const skipped = earlier.find((finding) => finding.state === 'skipped' && RANK[tag] <= RANK[finding.tag]);
       const open = earlier.find((finding) => finding.state === 'open' && near(finding, first));
       const reason = skipped
@@ -286,6 +337,11 @@ const commands = {
         answer: null,
         posted: null,
       };
+      for (const other of others) {
+        const entry = { finding: summary(other), reason: `merged into ${record.id}` };
+        merged.push(entry);
+        round.dropped.push(entry);
+      }
       if (skippedLower) record.matches = `${skippedLower.id} (skipped at a lower tag)`;
       if (fixed) record['fixed-before'] = fixed.id;
       data.findings.push(record);
@@ -296,7 +352,7 @@ const commands = {
       const finding = data.findings.find((entry) => entry.id === id);
       dropped.push({ finding: summary(finding), reason: finding.dropped });
     }
-    return { data, output: { round: n, added, dropped, 'results-not-done': notDone } };
+    return { data, output: { round: n, added, dropped, merged, 'results-not-done': notDone } };
   },
 
   tool(data, { flags }) {
@@ -417,20 +473,23 @@ const commands = {
     if (!Number.isInteger(n) || n < 1) throw new UsageError('reviewed --round <n> [--head <sha>]');
     if (n > PRESETS['round-cap']) throw new RuleError(`round ${n} is over the round cap of ${PRESETS['round-cap']}`);
     const round = roundOf(data, n);
-    round.reviewed = { head: flags.head ?? null, tree: treeOf(context.root, flags.head) };
+    round.reviewed = { head: flags.head ? commitOf(context.root, flags.head, '--head') : null, tree: treeOf(context.root, flags.head) };
     return { data, output: { round: n, ...round.reviewed } };
   },
 
   since(data, { flags }, context) {
     const n = Number(flags.round);
-    if (!Number.isInteger(n) || n < 2) throw new UsageError('since --round <n> [--head <sha>], from round 2');
-    const earlier = data.rounds.find((entry) => entry.n === n - 1)?.reviewed;
-    if (!earlier) throw new RuleError(`round ${n - 1} recorded nothing it reviewed: run reviewed --round ${n - 1} when a round starts`);
+    if (!Number.isInteger(n) || n < 1) throw new UsageError('since --round <n> [--head <sha>] [--whole]');
     const to = treeOf(context.root, flags.head);
-    const files = execFileSync('git', ['-c', 'core.quotePath=false', 'diff', '--name-only', '-z', earlier.tree, to], { cwd: context.root, encoding: 'utf8' })
+    // Round 1, --whole (what verifiers judge), or an earlier round that
+    // recorded nothing (an interrupted one): the whole change. Otherwise
+    // what changed since the tree the round before reviewed.
+    const earlier = n > 1 && !flags.whole ? data.rounds.find((entry) => entry.n === n - 1)?.reviewed : null;
+    const from = earlier ? objectId(earlier.tree, `round ${n - 1}'s reviewed tree`) : startTree(context.root, data, flags.head);
+    const files = gitIn(context.root, 'diff', '--name-only', '-z', '--end-of-options', from, to)
       .split('\0')
       .filter(Boolean);
-    return { output: { round: n, from: earlier.tree, to, files } };
+    return { output: { round: n, from, to, files, whole: !earlier } };
   },
 
   answer(data, { flags, positional }) {
@@ -451,14 +510,16 @@ const commands = {
 
   open(data, { flags }) {
     if (flags.tag && !TAGS.includes(flags.tag)) throw new UsageError('--tag must be important, pre-existing or nit');
-    const findings = data.findings.filter(
-      (finding) => finding.state === 'open' && !awaitingVote(finding) && (!flags.tag || finding.tag === flags.tag) && (!flags.area || finding.area === flags.area),
-    );
+    // A finding awaiting its vote is still open: it blocks until the vote
+    // refutes it.
+    const findings = data.findings
+      .filter((finding) => finding.state === 'open' && (!flags.tag || finding.tag === flags.tag) && (!flags.area || finding.area === flags.area))
+      .map((finding) => (awaitingVote(finding) ? { ...finding, awaiting: 'the vote' } : finding));
     return { output: { findings } };
   },
 
   render(data, _parsed, context) {
-    const open = data.findings.filter((finding) => finding.state === 'open' && !awaitingVote(finding));
+    const open = data.findings.filter((finding) => finding.state === 'open');
     const count = (tag) => open.filter((finding) => finding.tag === tag).length;
     const areaNames = [...new Set([...data.areas.map((area) => area.name), ...data.findings.map((finding) => finding.area)])];
     const stateOf = (name) => AREA_STATES[data.areas.find((area) => area.name === name)?.state ?? 'pending'];
@@ -554,8 +615,9 @@ const locked = (path, fn) => {
 const changeLines = (root) => (base, head) => {
   try {
     const git = (...argv) => execFileSync('git', ['-c', 'core.quotePath=false', ...argv], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 });
-    if (head) return addedLines(git('diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=0', `${base}...${head}`));
-    const lines = addedLines(git('diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=0', git('merge-base', base, 'HEAD').trim()));
+    if (typeof base !== 'string' || base.startsWith('-') || (head && (typeof head !== 'string' || head.startsWith('-')))) return null;
+    if (head) return addedLines(git('diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=0', '--end-of-options', `${base}...${head}`));
+    const lines = addedLines(git('diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=0', '--end-of-options', git('merge-base', '--end-of-options', base, 'HEAD').trim()));
     for (const path of git('ls-files', '--others', '--exclude-standard', '-z').split('\0').filter(Boolean)) {
       const text = readFileSync(join(root, path), 'utf8').replace(/\n$/, '');
       lines.set(path, new Map(text.split('\n').map((line, index) => [index + 1, line])));
@@ -588,6 +650,16 @@ const run = (argv, cwd = process.cwd()) => {
     }
   }
   if (!file && parsed.command !== 'init') throw new RuleError(`no findings file for ${parsed.flags.id}: run init first`);
+  // A findings file that git tracks came with a change, not from this
+  // script: its trees and refs would go to git as they are.
+  if (file) {
+    let tracked = false;
+    try {
+      execFileSync('git', ['ls-files', '--error-unmatch', '--', file], { cwd: root, stdio: 'ignore' });
+      tracked = true;
+    } catch {}
+    if (tracked) throw new RuleError(`${relative(root, file)} is tracked by git: a findings file is never resumed from a commit`);
+  }
   const ignored = () => {
     try {
       execFileSync('git', ['check-ignore', '-q', '.reviews/'], { cwd: root, stdio: 'ignore' });

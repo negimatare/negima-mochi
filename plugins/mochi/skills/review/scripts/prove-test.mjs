@@ -46,6 +46,13 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 
+const realOrNull = (path) => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return null;
+  }
+};
 const usage = (problem) => {
   console.error(`${problem}\nUsage: prove-test.mjs <source> <mutant> [--timeout <seconds>] -- <test command...>`);
   process.exit(2);
@@ -74,12 +81,22 @@ if (realpathSync(source) === realpathSync(mutant)) usage('The mutant is the sour
 if (readFileSync(source).equals(readFileSync(mutant))) usage('The mutant matches the source: nothing to prove.');
 
 let root;
+let given;
 try {
-  root = realpathSync(execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim());
+  given = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  root = realpathSync(given);
 } catch {
   refuse('Not inside a git repository');
 }
 const inside = (path) => path === root || path.startsWith(root + sep);
+// Every spelling of the project's path that a file or an argument may use:
+// the real one, git's, and the current folder's (/tmp and /private/tmp on
+// macOS are one folder).
+const cwdGiven = process.env.PWD && realOrNull(process.env.PWD) === realpathSync(process.cwd()) ? process.env.PWD : process.cwd();
+const spellings = [...new Set([root, given, cwdGiven.slice(0, cwdGiven.length - relative(root, realpathSync(process.cwd())).length).replace(/\/$/, '')])].filter(
+  (spelling) => spelling.length > 1,
+);
+const names = (text) => spellings.some((spelling) => text.includes(spelling));
 if (!inside(realpathSync(source))) usage(`${source} is not inside the project ${root}.`);
 const sourceAt = relative(root, realpathSync(source));
 const here = relative(root, realpathSync(process.cwd()));
@@ -87,18 +104,11 @@ if (here.startsWith('..')) usage('Run it from inside the project.');
 
 // A path inside the project, given whole, would run the real files.
 for (const arg of command) {
-  if (arg.includes(root) || (isAbsolute(arg) && existsSync(arg) && inside(realpathSync(arg))))
+  if (names(arg) || (isAbsolute(arg) && existsSync(arg) && inside(realpathSync(arg))))
     refuse(`The test command names a path inside the project (${arg}); give it relative to the current folder`);
 }
 
 const DEPENDENCIES = ['node_modules', '.venv', 'venv', 'vendor'];
-const realOrNull = (path) => {
-  try {
-    return realpathSync(path);
-  } catch {
-    return null;
-  }
-};
 // A dependency folder that links back to the project: the real source
 // would load instead of the copy's.
 const linksBack = () => {
@@ -109,10 +119,13 @@ const linksBack = () => {
         ? readdirSync(join(modules, name)).map((inner) => join(modules, name, inner))
         : [join(modules, name)],
     );
+    // A link into node_modules itself (pnpm's .pnpm store) is a dependency;
+    // a link to anywhere else in the project is a workspace package.
+    const store = realOrNull(modules);
     for (const entry of entries) {
       if (!lstatSync(entry).isSymbolicLink()) continue;
       const target = realOrNull(entry);
-      if (target && inside(target)) return relative(root, entry);
+      if (target && inside(target) && !(target === store || target.startsWith(store + sep))) return relative(root, entry);
     }
   }
   for (const venv of ['.venv', 'venv']) {
@@ -124,7 +137,7 @@ const linksBack = () => {
       for (const name of readdirSync(site)) {
         const path = join(site, name);
         if (name.endsWith('.pth') || name.startsWith('__editable__')) {
-          if (lstatSync(path).isFile() && readFileSync(path, 'utf8').includes(root)) return relative(root, path);
+          if (lstatSync(path).isFile() && names(readFileSync(path, 'utf8'))) return relative(root, path);
         } else if (name.endsWith('.dist-info') && existsSync(join(path, 'direct_url.json'))) {
           try {
             const direct = JSON.parse(readFileSync(join(path, 'direct_url.json'), 'utf8'));
@@ -139,6 +152,16 @@ const linksBack = () => {
 const back = linksBack();
 if (back) refuse(`Dependencies link back to the project: ${back}`);
 
+// The copy holds the files git lists; the source must be one of them, not a
+// file in a linked dependency folder, which is the real one.
+const listed = new Set(
+  execFileSync('git', ['ls-files', '-z', '-co', '--exclude-standard'], { cwd: root, encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean),
+);
+if (!listed.has(sourceAt)) refuse(`${source} is not a file of the project that git lists (a dependency folder is linked, not copied)`);
+class LinkBack extends Error {}
+
 let scratch = null;
 const cleanUp = () => {
   if (scratch) rmSync(scratch, { recursive: true, force: true });
@@ -146,10 +169,7 @@ const cleanUp = () => {
 };
 const makeCopy = () => {
   scratch = mkdtempSync(join(tmpdir(), 'prove-test-'));
-  const listed = execFileSync('git', ['ls-files', '-z', '-co', '--exclude-standard'], { cwd: root, encoding: 'utf8' })
-    .split('\0')
-    .filter(Boolean);
-  for (const path of new Set(listed)) {
+  for (const path of listed) {
     const from = join(root, path);
     const to = join(scratch, path);
     let stat;
@@ -159,7 +179,12 @@ const makeCopy = () => {
       continue; // listed, but deleted in the working tree
     }
     mkdirSync(dirname(to), { recursive: true });
-    if (stat.isSymbolicLink()) symlinkSync(readlinkSync(from), to);
+    if (stat.isSymbolicLink()) {
+      const link = readlinkSync(from);
+      // An absolute link into the project would reach the real files.
+      if (isAbsolute(link) && (names(link) || inside(realOrNull(link) ?? link))) throw new LinkBack(path);
+      symlinkSync(link, to);
+    }
     else if (stat.isDirectory()) cpSync(from, to, { recursive: true, verbatimSymlinks: true });
     else {
       copyFileSync(from, to);
@@ -228,8 +253,16 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
 
 try {
   makeCopy();
+  // The folders the runs use must be in the copy, not reached through a
+  // linked dependency folder.
+  const top = realpathSync(scratch);
+  for (const folder of [dirname(join(scratch, sourceAt)), join(scratch, here)]) {
+    const real = realOrNull(folder);
+    if (!real || !(real === top || real.startsWith(top + sep))) throw new Error(`${relative(scratch, folder) || '.'} is not inside the copy`);
+  }
 } catch (error) {
   cleanUp();
+  if (error instanceof LinkBack) refuse(`Dependencies link back to the project: ${error.message}`);
   refuse(`The scratch copy could not be made (${error.message})`);
 }
 let report;

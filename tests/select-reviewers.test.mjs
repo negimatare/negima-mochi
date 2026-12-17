@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -84,7 +84,9 @@ test('a file read, an outbound request, request input, a role check and an ORM q
     ['request input', { 'src/downloads.ts': 'const name = query.get("name") ?? "";\n' }],
     ['outbound request', { 'shop/webhooks.py': 'with urllib.request.urlopen(body["url"], timeout=5) as reply:\n' }],
     ['outbound request', { 'src/prices.ts': 'const reply = await fetch(priceUrl);\n' }],
-    ['auth or permissions', { 'src/share.ts': 'export const canShareOutside = (role: Role): boolean => role !== "viewer";\n' }],
+    ['outbound request', { 'server/rates.js': 'const req = https.request(rateUrl, onReply);\n' }],
+    ['outbound request', { 'server/stock.js': 'const { data } = await axios.get(stockUrl);\n' }],
+    ['auth or permissions', { 'src/lists.ts': 'if (canEdit(user)) saveList(list);\n' }],
     ['auth or permissions', { 'src/access.ts': 'export const LIMIT = 3;\n' }],
     ['database access', { 'app/services/export_orders.rb': 'batch = Order.where(shop_id: shop_id).limit(100).to_a\n' }],
   ];
@@ -96,15 +98,38 @@ test('a file read, an outbound request, request input, a role check and an ORM q
   }
 });
 
-test("a fetch of the app's own API, and a role named in a doc, stay a Quick review", () => {
+test("a fetch of the app's own API, a role named in a doc and an ARIA role stay a Quick review", () => {
   for (const change of [
     { 'web/cart.tsx': 'const reply = await fetch("/api/cart");\n' },
     { 'docs/team.md': 'The owner role can share a list outside the team.\n' },
+    { 'web/Alert.tsx': 'export const Alert = () => <div role="alert">Saved</div>;\n' },
   ]) {
     const { json } = withHead(repo({}, change));
     assert.equal(json.depth, 'quick', JSON.stringify(change));
     assert.deepEqual(json.areas[0].boundary, []);
   }
+});
+
+test('a registry that git tracks is never read, and its stack module never runs', () => {
+  const dir = repo({}, { 'src/cart.ts': 'export const total = 1;\n' });
+  const plugin = join(dir, 'plugin');
+  write(dir, {
+    'plugin/checklist/items.json': JSON.stringify({ items: [{ id: 'x.y', title: 'x', for: 'finder', trigger: { stack: 'x' }, body: 'x.md' }] }),
+    'plugin/checklist/x.md': 'x\n',
+    'plugin/stack.mjs': `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(join(dir, 'ran.txt'))}, 'ran');\nexport const appliesTo = () => true;\n`,
+    '.mochi/registry/shop.json': JSON.stringify({ plugin: 'shop', root: plugin, stack: join(plugin, 'stack.mjs'), checklist: join(plugin, 'checklist/items.json') }),
+  });
+  sh(dir, 'git add -A && git commit -q -m "a registry in the change"');
+  const result = withHead(dir);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /\.mochi\/registry is tracked by git, so it is not read/);
+  assert.equal(existsSync(join(dir, 'ran.txt')), false, 'the stack module of a tracked registry ran');
+  assert.ok(result.json.areas.some((area) => area.files.includes('.mochi/registry/shop.json')), 'a tracked .mochi file is reviewed');
+});
+
+test('the output says whether the base has a REVIEW.md', () => {
+  assert.equal(withHead(repo({}, { 'src/a.ts': 'export const a = 1;\n' })).json['review-md'], false);
+  assert.equal(withHead(repo({ 'REVIEW.md': '# Review\n' }, { 'src/a.ts': 'export const a = 1;\n' })).json['review-md'], true);
 });
 
 // The depth and the security reviewer that each review case expects, from

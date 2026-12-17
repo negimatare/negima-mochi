@@ -23,7 +23,9 @@
 // "stack" matches on the stack alone.
 //
 // Prints one JSON object: depth, reason, lines, areas (name, files, lines,
-// boundary, items, security, roles), voters, skipped, rules-from. Exit 1 with
+// boundary, items, security, roles), voters, skipped, rules-from, review-md
+// (whether the base has a REVIEW.md). A .mochi/registry that git tracks is
+// not read: its entries name code to import. Exit 1 with
 // a message when git fails or a rule file does not parse; 2 on wrong
 // arguments.
 import { execFileSync } from 'node:child_process';
@@ -135,9 +137,9 @@ const BOUNDARIES = [
       '**/access/**', '**/access.*', '**/policies/**', '**/policy.*', '**/roles.*',
     ],
     lines: [/authori[sz]|authenticat|permission|is_?admin|\bjwt\b|bearer|csrf|password|api[_-]?key|access[_-]?token|\bsecret\b|\blog_?in\b|\blog_?out\b|require_?auth|login_required|current_?user|\bowner_?id\b/i],
-    // A role check (`role !== "viewer"`, `canShareOutside(role)`); not in a
-    // doc, where a role is only a word.
-    codeLines: [/\broles?\b/, /\bcan[A-Z]\w*\(/],
+    // A permission check (`canShareOutside(role)`, `canEdit(user)`); not in a
+    // doc.
+    codeLines: [/\bcan[A-Z]\w*\(/],
   },
   {
     kind: 'request input',
@@ -228,7 +230,8 @@ const selectReviewers = async (options) => {
 
   // The rules, from the base.
   const atBase = (path) => attempt(() => gitRoot('show', `${options.base}:${path}`));
-  const reviewMd = sections(atBase('REVIEW.md') ?? '');
+  const reviewMdText = atBase('REVIEW.md');
+  const reviewMd = sections(reviewMdText ?? '');
   const sensitive = bulletsUnder(reviewMd, 'sensitive paths').map((rule) => ({ rule, test: pathRule(rule) }));
   const skipRules = bulletsUnder(reviewMd, 'skip').map((rule) => ({ rule, test: pathRule(rule) }));
   let floor = 'quick';
@@ -287,10 +290,19 @@ const selectReviewers = async (options) => {
       if (match) generated.add(match[1]);
     }
   }
+  // The review's own working state is left out, unless git tracks it: a
+  // change that commits a file under .mochi/ (a registry entry, say) is
+  // reviewed like any other.
+  const trackedState = new Set(
+    [
+      ...gitRoot('ls-files', '-z', '--', '.reviews', '.plans', '.mochi').split('\0'),
+      ...(options.head ? gitRoot('ls-tree', '-r', '-z', '--name-only', options.head, '--', '.reviews', '.plans', '.mochi').split('\0') : []),
+    ].filter(Boolean),
+  );
   const kept = paths.filter((path) => {
     const name = path.split('/').pop();
     let why = null;
-    if (WORKING_STATE.test(path)) why = 'working state';
+    if (WORKING_STATE.test(path) && !trackedState.has(path)) why = 'working state';
     else if (LOCKFILES.has(name)) why = 'lockfile';
     else if (generated.has(path) || GENERATED.some((pattern) => pattern.test(path))) why = 'generated';
     else {
@@ -390,8 +402,12 @@ const selectReviewers = async (options) => {
   // Checklist items.
   const sources = [];
   if (existsSync(CORE_ITEMS)) sources.push({ plugin: 'mochi', items: CORE_ITEMS, stack: null });
+  // A registry entry names code to import: read it only when git does not
+  // track it (SessionStart writes it; a change must not bring its own).
   const registryDir = join(root, '.mochi/registry');
-  if (existsSync(registryDir)) {
+  const registryTracked = gitRoot('ls-files', '--', '.mochi/registry').trim() !== '';
+  if (registryTracked) process.stderr.write('select-reviewers: .mochi/registry is tracked by git, so it is not read\n');
+  if (existsSync(registryDir) && !registryTracked) {
     for (const name of readdirSync(registryDir).filter((file) => file.endsWith('.json')).sort()) {
       let entry;
       try {
@@ -490,6 +506,7 @@ const selectReviewers = async (options) => {
     },
     skipped,
     'rules-from': options.base,
+    'review-md': reviewMdText !== null,
   };
 };
 
