@@ -1,8 +1,9 @@
 // Checks a role's step folder against the role contract
 // (contract/role-contract.md): request.json and result.json against their
-// schemas, then against each other and the role in roles.json. The
-// coordinator acts on result.json only when this check passes; a result
-// that fails it counts as FAILED.
+// schemas, then against each other and the role in roles.json, with the
+// outputs that roles.json asks of the verdict. The coordinator acts on
+// result.json only when this check passes; a result that fails it counts as
+// FAILED.
 //
 //   node role-result-check.mjs <step folder> [--roles <roles.json>]
 //
@@ -52,6 +53,8 @@ const resultProblems = (result, request, roles) => {
   if (result.status === 'DONE') {
     if (!role?.verdicts.includes(result.verdict)) problems.push(`result.json: the verdict ${JSON.stringify(result.verdict)} is not one of ${role?.verdicts.join(', ')}.`);
     if (!result.evidence.length) problems.push('result.json: a DONE result needs evidence for its verdict.');
+    const missing = (role?.outputs?.[result.verdict] ?? []).filter((field) => !(field in result.outputs));
+    if (missing.length) problems.push(`result.json: the verdict ${result.verdict} needs ${missing.map((field) => `"${field}"`).join(', ')} in outputs.`);
   } else if (result.verdict !== null) problems.push(`result.json: a ${result.status} result has no verdict (null).`);
   if (result.status === 'NEEDS-INFO' && !result.questions.length) problems.push('result.json: a NEEDS-INFO result needs its questions.');
   if (result.status === 'ESCALATE' && !result.escalation) problems.push('result.json: an ESCALATE result needs its escalation.');

@@ -39,7 +39,8 @@ writeFileSync(
     head: args.includes('--broken') ? '0000000' : request.head,
     ...(kind ? { status: 'ESCALATE', verdict: null, escalation: { kind, reason: 'A scenario.' } } : { status: 'DONE', verdict, escalation: null }),
     summary: 'A scenario.',
-    outputs: {},
+    // The outputs that roles.json asks of the builder's verdicts.
+    outputs: role === 'builder' ? { changed: [], 'tests-added': [], why: 'A scenario.', tree: 'scenario', findings: [] } : {},
     evidence: [{ command: 'npm test', exit: 0 }],
     questions: [],
   }),

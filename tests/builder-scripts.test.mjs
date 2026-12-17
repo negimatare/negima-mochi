@@ -6,6 +6,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSy
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { createStep } from '../plugins/mochi/scripts/role-step.mjs';
 import { ENV, sh, tempDir } from './eval-fixture.mjs';
 
 const PLUGINS = fileURLToPath(new URL('../plugins/', import.meta.url));
@@ -131,6 +132,58 @@ test('verification-commands: a CLAUDE.md it cannot read exits 1 with the reason'
   assert.equal(result.status, 1);
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /could not read .*packages\/api\/CLAUDE\.md/);
+});
+
+// A builder step folder of commandsRepo, at HEAD, whose result says that the
+// checks of `evidence` ran on `tree`.
+const verifiedStep = (dir, tree, evidence) => {
+  const head = sh(dir, 'git rev-parse HEAD').trim();
+  const { folder, problems } = createStep({ role: 'builder', run: 'r', head, base: 'main', repo: dir, extra: { inputs: { standards: ['CLAUDE.md'] }, params: { mode: 'slice' } } });
+  assert.deepEqual(problems, []);
+  const outputs = { changed: ['src/cart.ts'], 'tests-added': [], why: 'A test.', tree };
+  writeFileSync(join(folder, 'result.json'), JSON.stringify({ contract: 1, role: 'builder', step: '01-builder', head, status: 'DONE', verdict: 'IMPLEMENTED', summary: 'A test.', outputs, evidence, questions: [], escalation: null }));
+  return folder;
+};
+const withVerified = (dir, folder, ...paths) => node(dir, 'verification-commands.mjs', ['--verified', folder, ...paths]);
+
+test('verification-commands --verified: a check that passed on the same tree is skipped, and only that one', () => {
+  const dir = commandsRepo();
+  commit(dir);
+  write(join(dir, 'packages/api/src/orders.ts'), 'y\n');
+  const tree = node(dir, 'tree-hash.mjs', []).stdout.trim();
+  const folder = verifiedStep(dir, tree, [
+    { command: 'cd packages/api && npm run typecheck', exit: 0 },
+    { command: 'cd packages/api && npm test', exit: 1 },
+    { path: 'packages/api/src/orders.ts:1' },
+  ]);
+  const result = withVerified(dir, folder, 'packages/api/src/orders.ts');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    verify: ['cd packages/api && npm test'],
+    runtime: 'cd packages/api && node scripts/api-smoke.mjs',
+    verified: [{ command: 'cd packages/api && npm run typecheck', tree }],
+  }, 'the exit 1 still runs');
+  assert.equal(result.stderr, '');
+});
+
+test('verification-commands --verified: a changed tree, or a result that fails the check, skips nothing and says why', () => {
+  const dir = commandsRepo();
+  commit(dir);
+  const tree = node(dir, 'tree-hash.mjs', []).stdout.trim();
+  const folder = verifiedStep(dir, tree, [{ command: 'npm test', exit: 0 }]);
+  write(join(dir, 'src/cart.ts'), 'tidied\n');
+  const changed = withVerified(dir, folder, 'src/cart.ts');
+  assert.equal(changed.status, 0, changed.stderr);
+  assert.deepEqual(JSON.parse(changed.stdout).verify, ['npm test']);
+  assert.match(changed.stderr, /the tree is [0-9a-f]+, not [0-9a-f]+/);
+  sh(dir, 'git checkout -q -- src/cart.ts');
+  assert.deepEqual(JSON.parse(withVerified(dir, folder, 'src/cart.ts').stdout).verify, [], 'back on the verified tree');
+  const result = JSON.parse(readFileSync(join(folder, 'result.json'), 'utf8'));
+  writeFileSync(join(folder, 'result.json'), JSON.stringify({ ...result, head: '0000000' }));
+  const broken = withVerified(dir, folder, 'src/cart.ts');
+  assert.deepEqual(JSON.parse(broken.stdout).verify, ['npm test']);
+  assert.match(broken.stderr, /fails the role check/);
+  assert.equal(node(dir, 'verification-commands.mjs', ['src/cart.ts', '--verified']).status, 2);
 });
 
 test('verification-commands: no path exits 2, and outside a git repository exits 1', () => {

@@ -35,9 +35,13 @@
       "effort": "medium",
       "ladder": ["opus/medium", "opus/high", "opus/xhigh"],
       "access": "write",
-      "writes": ["source files", "the test files it creates", "its step folder", "nothing protected, nothing in .plans/ or .reviews/"],
+      "writes": ["source files", "test files that are not protected", "its step folder"],
       "inputs": ["mode", "standards"],
       "verdicts": ["IMPLEMENTED", "ALREADY-WORKS", "FINDINGS-JUDGED"],
+      "outputs": {
+        "IMPLEMENTED": ["changed", "tests-added", "why", "tree"],
+        "FINDINGS-JUDGED": ["changed", "tree", "findings"]
+      },
       "evals": ["build-writes-the-failing-test-first", "builder-*"]
     }
   }

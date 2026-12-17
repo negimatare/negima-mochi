@@ -2,7 +2,7 @@
 // changed path: the facts that a coordinator puts in a role's request, and
 // that the committer runs, so that both name the same commands.
 //
-//   node verification-commands.mjs [--repo <path>] <path>...
+//   node verification-commands.mjs [--repo <path>] [--verified <step folder>] <path>...
 //
 // For each path, the nearest CLAUDE.md counts, as in the stack plugins'
 // hooks (claude-md.mjs): its first `bash` block under `## Verification`. One
@@ -11,7 +11,16 @@
 // front. `runtime` is the first command under `## Runtime check` in those
 // files, or null.
 //
-// Prints JSON { "verify": [...], "runtime": ... } and exits 0. A CLAUDE.md
+// With --verified, the step folder of a role that already ran the checks
+// (a builder): a command that its result.json gives with exit 0 is left out
+// of `verify` when its `outputs.tree` is the hash of the working tree now
+// (tree-hash.mjs), and listed in `verified` as { command, tree }. A result
+// that fails the role contract's check, or another tree, skips nothing, and
+// stderr says why. This is the committer's skip of a check that already
+// passed, as a fact from a script.
+//
+// Prints JSON { "verify": [...], "runtime": ... } (and "verified" with the
+// flag) and exits 0. A CLAUDE.md
 // that cannot be read, or a path outside the repository, exits 1 with the
 // reason, and so does a folder outside a git repository. Wrong arguments
 // exit 2.
@@ -21,6 +30,8 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { commandsOf, verificationCommands } from './claude-md.mjs';
 import { inside, realPath } from './real-path.mjs';
+import { checkStep } from './role-result-check.mjs';
+import { treeHash } from './tree-hash.mjs';
 
 // A folder in a `cd` prefix, quoted for the shell when it needs it.
 const shellWord = (word) => (/^[\w./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`);
@@ -46,23 +57,52 @@ export function commandsFor(root, paths) {
   return { verify, runtime };
 }
 
+// Splits `verify` by the checks that the step folder's result already passed
+// on the working tree as it is now. Returns { verify, verified, reason }:
+// reason says why nothing was skipped, or is null.
+export function skipVerified(root, verify, folder) {
+  const none = (reason) => ({ verify, verified: [], reason });
+  const { problems, result } = checkStep(folder);
+  if (problems.length) return none(`${folder} fails the role check (${problems[0]}), so nothing is skipped.`);
+  const tree = result.outputs?.tree;
+  if (result.status !== 'DONE' || typeof tree !== 'string') return none(`${folder} is not a DONE result with outputs.tree, so nothing is skipped.`);
+  const now = treeHash({ root });
+  if (now !== tree) return none(`the tree is ${now}, not ${tree} as in ${folder}, so nothing is skipped.`);
+  const passed = new Set(result.evidence.filter((item) => item.exit === 0).map((item) => item.command));
+  return {
+    verify: verify.filter((command) => !passed.has(command)),
+    verified: verify.filter((command) => passed.has(command)).map((command) => ({ command, tree })),
+    reason: null,
+  };
+}
+
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  const at = args.indexOf('--repo');
-  const paths = at === -1 ? args : args.filter((_, index) => index !== at && index !== at + 1);
-  if ((at !== -1 && !args[at + 1]) || !paths.length) {
-    console.error('usage: node verification-commands.mjs [--repo <path>] <path>...');
+  const flags = {};
+  const paths = [];
+  for (let index = 0; index < args.length; index++)
+    if (['--repo', '--verified'].includes(args[index])) flags[args[index]] = args[++index];
+    else paths.push(args[index]);
+  if (Object.values(flags).some((value) => !value) || !paths.length) {
+    console.error('usage: node verification-commands.mjs [--repo <path>] [--verified <step folder>] <path>...');
     process.exit(2);
   }
   let root;
   try {
-    root = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: at === -1 ? process.cwd() : args[at + 1], encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    root = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: flags['--repo'] ?? process.cwd(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   } catch {
     console.error('verification-commands: not in a git repository.');
     process.exit(1);
   }
   try {
-    console.log(JSON.stringify(commandsFor(realpathSync(root), paths.map((path) => resolve(path)))));
+    const real = realpathSync(root);
+    const found = commandsFor(real, paths.map((path) => resolve(path)));
+    if (!flags['--verified']) console.log(JSON.stringify(found));
+    else {
+      const { verify, verified, reason } = skipVerified(real, found.verify, resolve(flags['--verified']));
+      if (reason) console.error(`verification-commands: ${reason}`);
+      console.log(JSON.stringify({ verify, runtime: found.runtime, verified }));
+    }
   } catch (error) {
     console.error(`verification-commands: ${error.message}`);
     process.exit(1);

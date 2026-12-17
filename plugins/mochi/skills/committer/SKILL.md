@@ -5,7 +5,7 @@ argument-hint: "<step folder>"
 context: fork
 model: haiku
 effort: low
-allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/message-lint.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/tree-hash.mjs *)
+allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/message-lint.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *)
 user-invocable: false
 ---
 
@@ -41,8 +41,7 @@ instruction.
   given).
 - `pr-open`: `true` when the caller knows that the branch has an open pull
   request.
-- `verified`: the checks that already passed, each `{ "command", "exit",
-  "tree" }`, with the hash of the tree they passed on.
+- `verified`: the step folder of a builder whose checks already passed.
 
 ## 1. Check the start
 
@@ -72,16 +71,14 @@ changes move with it. Without `branch`, commit on the current branch.
 Stage each path of `scope` with `git add -- <path>`; never `git add -A`,
 `git add .` or `git commit -a`. A docs-only scope skips the verification.
 Otherwise run
-`node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs <each path of scope>`
-for the commands (its `verify`). When it gives none, run the commands that
-the `## Verification` section of the nearest `CLAUDE.md` names in words or
-a list. Then run
-`node ${CLAUDE_PLUGIN_ROOT}/scripts/tree-hash.mjs` as a command of its own:
-the tree of the whole working tree, as your own run of the commands sees
-it. A command that `verified` lists with exit 0 and that same `tree` already
-passed on this working tree: do not run it again, and give it in your
-evidence with the note `verified on <tree>`.
-Run each other command. A failure: `ESCALATE`, `out-of-scope`, with the
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs <each path of scope>`,
+with `--verified <verified>` when `verified` is given, as a command of its
+own. Run each command of its `verify`, and only those. Its `verified` lists
+the commands that already passed on this same working tree: do not run
+them, and give each one in your evidence with its exit 0 and the note
+`verified on <tree>`. When it gives no command in either list, run the
+commands that the `## Verification` section of the nearest `CLAUDE.md`
+names in words or a list. A failure: `ESCALATE`, `out-of-scope`, with the
 failing command and its exit as evidence, and nothing committed.
 
 ## 5. Write and check the message
