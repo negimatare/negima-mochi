@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ENV, scaffold, tempDir } from './eval-fixture.mjs';
+import { ENV, scaffold, sh, tempDir } from './eval-fixture.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../plugins/mochi/skills/review/scripts/prove-test.mjs', import.meta.url));
 const SOURCE = 'src/range.mjs';
@@ -24,7 +24,14 @@ const prove = (dir, args) => {
   const result = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, encoding: 'utf8', env: ENV });
   return { ...result, json: result.status === 0 ? JSON.parse(result.stdout) : undefined };
 };
-const unchanged = (dir, original) => assert.equal(readFileSync(join(dir, SOURCE), 'utf8'), original, 'the source file is restored');
+const unchanged = (dir, original) => assert.equal(readFileSync(join(dir, SOURCE), 'utf8'), original, 'the source file was never written');
+const proveAsync = (dir, args) =>
+  new Promise((done) => {
+    const child = spawn(process.execPath, [SCRIPT, ...args], { cwd: dir, env: ENV });
+    let stdout = '';
+    child.stdout.on('data', (chunk) => (stdout += chunk));
+    child.on('exit', (status) => done({ status, json: status === 0 ? JSON.parse(stdout) : undefined }));
+  });
 
 test('a test that still passes with the guard removed confirms the finding', () => {
   const { dir, original, mutant } = setUp((text) => text.replace(CHECK, ''));
@@ -100,13 +107,15 @@ test('a proof stopped by a signal stops the tests and restores the file', async 
   let killed = false;
   child.stderr.on('data', (chunk) => {
     stderr += chunk;
-    // The script names its copy just before the mutant goes in; the test
-    // process writes its pid once it runs the mutant.
-    if (!killed && /copy of /.test(stderr)) {
+    // The script names its scratch copy once the mutant is in it; the test
+    // process writes its pid once it runs the mutant. While it runs, the
+    // project still has the source.
+    if (!killed && /scratch copy /.test(stderr)) {
       killed = true;
       const wait = setInterval(() => {
         if (!existsSync(pidFile)) return;
         clearInterval(wait);
+        unchanged(dir, original);
         child.kill('SIGTERM');
       }, 100);
     }
@@ -137,5 +146,105 @@ test('wrong arguments exit 2 and change nothing', () => {
   assert.equal(prove(dir, [SOURCE, join(dir, 'nope.mjs'), ...TEST]).status, 2, 'no such mutant');
   writeFileSync(mutant, original);
   assert.equal(prove(dir, [SOURCE, mutant, ...TEST]).status, 2, 'the mutant changes nothing');
+  unchanged(dir, original);
+});
+
+test('three proofs of one source at the same time each prove it, and the source is never written', async () => {
+  const { dir, original, mutant } = setUp((text) => text.replace(CHECK, ''));
+  const runs = await Promise.all([1, 2, 3].map(() => proveAsync(dir, [SOURCE, mutant, ...TEST])));
+  for (const { status, json } of runs) {
+    assert.equal(status, 0);
+    assert.equal(json.before, 'pass');
+    assert.equal(json.after, 'pass');
+  }
+  unchanged(dir, original);
+});
+
+test('a proof killed with SIGKILL leaves the project as it was', async () => {
+  const pidFile = join(tempDir('prove-test-pid-'), 'pid');
+  const { dir, original, mutant } = setUp(hang(pidFile));
+  const child = spawn(process.execPath, [SCRIPT, SOURCE, mutant, '--timeout', '60', ...TEST], { cwd: dir, env: ENV });
+  await new Promise((done) => {
+    const wait = setInterval(() => {
+      if (!existsSync(pidFile)) return;
+      clearInterval(wait);
+      child.kill('SIGKILL');
+      done();
+    }, 100);
+  });
+  await new Promise((done) => child.on('exit', done));
+  unchanged(dir, original);
+  process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL');
+});
+
+test('the copy has the uncommitted work, leaves out a deleted file, and keeps a tracked symlink', () => {
+  const { dir, mutant } = setUp((text) => text.replace(CHECK, ''));
+  sh(dir, 'ln -s range.mjs src/alias.mjs && git add src/alias.mjs && git commit -q -m alias && echo note > src/new.txt && git rm -q --cached CLAUDE.md && git commit -q -m x && git checkout -q HEAD~1 -- CLAUDE.md && rm CLAUDE.md');
+  const check = 'const fs = require("node:fs"); process.exit(fs.lstatSync("src/alias.mjs").isSymbolicLink() && fs.existsSync("src/new.txt") && !fs.existsSync("CLAUDE.md") ? 0 : 1);';
+  const { json } = prove(dir, [SOURCE, mutant, '--', process.execPath, '-e', check]);
+  assert.equal(json.before, 'pass', json.output);
+});
+
+test('the tests run with UV_NO_SYNC=1', () => {
+  const { dir, mutant } = setUp((text) => text.replace(CHECK, ''));
+  const { json } = prove(dir, [SOURCE, mutant, '--', process.execPath, '-e', 'process.exit(process.env.UV_NO_SYNC === "1" ? 0 : 1)']);
+  assert.equal(json.before, 'pass');
+});
+
+// Each way the dependencies can load the real source instead of the copy.
+const links = {
+  'a workspace package in node_modules': (dir) => {
+    mkdirSync(join(dir, 'packages/prices'), { recursive: true });
+    mkdirSync(join(dir, 'node_modules'));
+    symlinkSync('../packages/prices', join(dir, 'node_modules/prices'));
+  },
+  'a scoped workspace package in node_modules': (dir) => {
+    mkdirSync(join(dir, 'packages/prices'), { recursive: true });
+    mkdirSync(join(dir, 'node_modules/@shop'), { recursive: true });
+    symlinkSync('../../packages/prices', join(dir, 'node_modules/@shop/prices'));
+  },
+  'a .pth file that names the project': (dir) => {
+    const site = join(dir, '.venv/lib/python3.12/site-packages');
+    mkdirSync(site, { recursive: true });
+    writeFileSync(join(site, '_shop.pth'), `${realpathSync(dir)}/src\n`);
+  },
+  'an __editable__ finder that names the project': (dir) => {
+    const site = join(dir, '.venv/lib/python3.12/site-packages');
+    mkdirSync(site, { recursive: true });
+    writeFileSync(join(site, '__editable___shop_0_1_finder.py'), `MAPPING = {'shop': '${realpathSync(dir)}/src/shop'}\n`);
+  },
+  'a direct_url.json of an editable install': (dir) => {
+    const info = join(dir, 'venv/lib/python3.12/site-packages/shop-0.1.dist-info');
+    mkdirSync(info, { recursive: true });
+    writeFileSync(join(info, 'direct_url.json'), JSON.stringify({ url: 'file:///somewhere/shop', dir_info: { editable: true } }));
+  },
+};
+for (const [name, make] of Object.entries(links)) {
+  test(`${name} is refused before any run`, () => {
+    const { dir, original, mutant } = setUp((text) => text.replace(CHECK, ''));
+    sh(dir, 'printf "node_modules/\\n.venv/\\nvenv/\\n" >> .git/info/exclude');
+    make(dir);
+    const { status, stderr } = prove(dir, [SOURCE, mutant, ...TEST]);
+    assert.equal(status, 1);
+    assert.match(stderr, /Dependencies link back to the project: \S+.*proves nothing/);
+    unchanged(dir, original);
+  });
+}
+
+test('a dependency folder that does not link back is linked into the copy, and the proof runs', () => {
+  const { dir, mutant } = setUp((text) => text.replace(CHECK, ''));
+  sh(dir, 'printf "node_modules/\\n" >> .git/info/exclude');
+  mkdirSync(join(dir, 'node_modules/left-pad'), { recursive: true });
+  writeFileSync(join(dir, 'node_modules/left-pad/index.js'), 'module.exports = 1;\n');
+  const check = 'process.exit(require("node:fs").existsSync("node_modules/left-pad/index.js") ? 0 : 1)';
+  const { json } = prove(dir, [SOURCE, mutant, '--', process.execPath, '-e', check]);
+  assert.equal(json.before, 'pass');
+});
+
+test('a test command that names a path inside the project by its absolute path is refused', () => {
+  const { dir, original, mutant } = setUp((text) => text.replace(CHECK, ''));
+  const { status, stderr } = prove(dir, [SOURCE, mutant, '--', process.execPath, '--test', join(dir, 'src/range.test.mjs')]);
+  assert.equal(status, 1);
+  assert.match(stderr, /names a path inside the project/);
   unchanged(dir, original);
 });

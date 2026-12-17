@@ -38,7 +38,7 @@
       "writes": ["its step folder"],
       "inputs": ["area", "standards"],
       "verdicts": ["FINDINGS", "NO-FINDINGS"],
-      "evals": ["review-*", "finder-*"]
+      "evals": ["review-*"]
     },
     "verifier": {
       "title": "Verifier",
@@ -51,7 +51,7 @@
       "writes": ["its step folder"],
       "inputs": ["finding", "claim"],
       "verdicts": ["CONFIRMED", "REFUTED"],
-      "evals": ["review-*", "verifier-*"]
+      "evals": ["review-*"]
     },
     "security-reviewer": {
       "title": "Security reviewer",

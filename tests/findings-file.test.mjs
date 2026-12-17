@@ -184,8 +184,11 @@ test('two refutations drop a finding, an unclear vote counts as refuted, and it 
   assert.deepEqual(voted.refuted, ['S-1']);
   const [one] = data(dir).findings;
   assert.equal(one.state, 'dropped');
-  assert.equal(one.dropped, 'refuted by the vote, 0–2');
-  assert.match(readFileSync(ok(dir, 'render', '--id', '42'), 'utf8'), /^- \[~\] S-1 Important  server\/orders\.ts:41 — .* \(dropped: refuted by the vote, 0–2\)$/m);
+  assert.equal(one.dropped, 'refuted by the vote, 0–2: read the code');
+  assert.match(
+    readFileSync(ok(dir, 'render', '--id', '42'), 'utf8'),
+    /^- \[~\] S-1 Important  server\/orders\.ts:41 — .* \(dropped: refuted by the vote, 0–2: read the code\)$/m,
+  );
 });
 
 test('a vote before candidates, or for an unknown finding, exits 1', () => {
@@ -427,4 +430,62 @@ test('a tool finding without its claim or evidence, or with a bad line, exits 2'
   assert.equal(run(dir, ...base, '--claim', 'x').status, 2);
   assert.equal(run(dir, ...base, '--claim', 'x', '--evidence', 'y', '--line', '0').status, 2);
   assert.equal(run(dir, ...base, '--claim', 'x', '--evidence', 'y', '--line', '4a').status, 2);
+});
+
+// A repository with one commit of server/orders.ts, for the rounds.
+const committed = () => {
+  const dir = started();
+  mkdirSync(join(dir, 'server'), { recursive: true });
+  writeFileSync(join(dir, 'server/orders.ts'), 'export const total = (rows) => rows.length;\n');
+  sh(dir, 'git add -A && git -c user.name=shop -c user.email=shop@example.com commit -q -m orders');
+  return dir;
+};
+
+test('a working-tree round records a tree ID; an uncommitted fix shows in the next round, and the index is untouched', () => {
+  const dir = committed();
+  writeFileSync(join(dir, 'server/orders.ts'), 'export const total = (rows) => rows.length + 1;\n');
+  const indexBefore = sh(dir, 'git ls-files -s && git diff --cached --name-only');
+  const one = ok(dir, 'reviewed', '--id', '42', '--round', '1');
+  assert.equal(one.head, null);
+  assert.match(one.tree, /^[0-9a-f]{40}$/);
+  assert.equal(data(dir).rounds.find((round) => round.n === 1).reviewed.tree, one.tree);
+  // The fix, left uncommitted, and a new untracked file.
+  writeFileSync(join(dir, 'server/orders.ts'), 'export const total = (rows) => rows.reduce((sum, row) => sum + row.amount, 0);\n');
+  writeFileSync(join(dir, 'server/fees.ts'), 'export const FEE = 3;\n');
+  const since = ok(dir, 'since', '--id', '42', '--round', '2');
+  assert.equal(since.from, one.tree);
+  assert.deepEqual(since.files.sort(), ['server/fees.ts', 'server/orders.ts']);
+  assert.match(sh(dir, `git diff ${since.from} ${since.to} -- server/orders.ts`), /^\+export const total = \(rows\) => rows\.reduce/m);
+  assert.equal(sh(dir, 'git ls-files -s && git diff --cached --name-only'), indexBefore, 'the real index is as it was');
+});
+
+test("a commit round records the commit's tree, and a resume still knows it", () => {
+  const dir = committed();
+  const head = sh(dir, 'git rev-parse HEAD').trim();
+  const one = ok(dir, 'reviewed', '--id', '42', '--round', '1', '--head', head);
+  assert.equal(one.head, head);
+  assert.equal(one.tree, sh(dir, 'git rev-parse HEAD^{tree}').trim());
+  ok(dir, 'init', '--id', '42', '--base', 'origin/main');
+  writeFileSync(join(dir, 'server/orders.ts'), 'export const total = () => 0;\n');
+  assert.deepEqual(ok(dir, 'since', '--id', '42', '--round', '2').files, ['server/orders.ts']);
+});
+
+test('the review state folders never count as a change between rounds', () => {
+  const dir = committed();
+  const one = ok(dir, 'reviewed', '--id', '42', '--round', '1');
+  writeFileSync(join(dir, '.mochi/area.diff'), 'changed\n');
+  mkdirSync(join(dir, '.plans'), { recursive: true });
+  writeFileSync(join(dir, '.plans/x.md'), 'plan\n');
+  const since = ok(dir, 'since', '--id', '42', '--round', '2');
+  assert.equal(since.to, one.tree);
+  assert.deepEqual(since.files, []);
+});
+
+test('since needs the earlier round recorded, and a round over the cap is refused', () => {
+  const dir = committed();
+  const missing = run(dir, 'since', '--id', '42', '--round', '2');
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /round 1 recorded nothing it reviewed/);
+  assert.equal(run(dir, 'since', '--id', '42', '--round', '1').status, 2);
+  assert.equal(run(dir, 'reviewed', '--id', '42', '--round', '4').status, 1);
 });

@@ -93,8 +93,8 @@ the user once that `.reviews/` is not ignored by git.
 
 When `created` is false, this is a resumed review. Read it with
 `findings-file.mjs open --id <id>`: continue from its open findings, and
-review only the areas that are not `done` and the commits after the last
-round. The next round is the last round plus one.
+review only the areas that are not `done` and what changed since the last
+round (step 5's `since`). The next round is the last round plus one.
 
 Mark each area with `findings-file.mjs area --id <id> "<name>" --state
 current` before its round, and `--state out` for one the user put out of
@@ -130,10 +130,17 @@ it sets only for that app is not a finding here.
 
 ## 5. Run the round
 
-All areas run in one round, with no stop between them. For each area,
-write its diff to one file, so the roles do not each recompute it:
+All areas run in one round, with no stop between them. First record what
+the round reviews, so a later round can review only what changed since:
+`node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs reviewed --id <id> --round <n>`
+(with `--head <sha>` when select-reviewers had one). For each area, write
+its diff to one file, so the roles do not each recompute it. Round 1:
 `git diff <base ref>...HEAD -- <area files> > "$TMPDIR/review-<area slug>.diff"`
-(append `git diff -- <area files>` for uncommitted work).
+(append `git diff -- <area files>` for uncommitted work). A later round:
+run `findings-file.mjs since --id <id> --round <n>`, then
+`git diff <from> <to> -- <area files>` with its `from` and `to`, and drop
+an area with none of its `files`; uncommitted fixes are in it. Never use
+`<sha>...HEAD` for a later round: it misses what is not committed.
 
 **The domain reviewers.** Until the domain reviewers become checklist
 items, each one that applies runs as one more finder: its own agent, with a
@@ -194,8 +201,11 @@ role and the area (`finder (opus/medium) — TypeScript server/`):
   area's first finder, and this prompt: "Run as the finder role for the
   step folder `<step folder>`: read its `request.json`, apply your
   checklist to its area, and write its `result.json` as the Report section
-  of `${CLAUDE_PLUGIN_ROOT}/agents/finder.md` says, with `role: finder`.
-  Your own Output section does not apply. Reply with that file's one line."
+  of `${CLAUDE_PLUGIN_ROOT}/agents/finder.md` says, with `role: finder`
+  and a `class` from its class list. Your own Output section does not
+  apply: a `must` becomes `hint: important`, an `imo` or a `nit` becomes
+  `hint: nit`, and your `Mutation:` line goes in `evidence`. Reply with that
+  file's one line."
 
 When an agent type is not available, launch a general-purpose agent told to
 follow its file in `${CLAUDE_PLUGIN_ROOT}/agents/` (the one whose `name`
@@ -204,7 +214,8 @@ matches) with that step folder, and say so.
 When they reply, run
 `node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <step folder>` on
 each; a check that fails counts as `FAILED`, and its findings are lost:
-name it in the report. Then merge them all:
+name it in the report. Then merge the folders whose check passed, and only
+those (one bad folder makes the whole merge refuse):
 
 `node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs merge --id <id> --round <n> <step folder>...`
 
@@ -240,7 +251,10 @@ Then show the user, in this order:
 5. the **Pre-existing** findings, as proposed issues: bugs the change did
    not bring in, for a later change;
 6. one line each for the findings the vote refuted, with the reason the
-   findings file gives.
+   findings file gives;
+7. the findings that a verifier proved by running the tests (its reason
+   starts with `prove-test:`), and the result: say which were proven and
+   which proved nothing.
 
 An open Important finding blocks merging. Only the user can close a
 security finding as `intentional` or `not-worth-it`. Do not paste the
@@ -300,9 +314,9 @@ first, before the other fixes:
 
 After the fixes, run the verification commands listed in the project's
 `CLAUDE.md`, then `render` again. When the user asks for another round, or
-in autonomous mode while Important findings were fixed, run step 5 again on
-the new diff only (`git diff <last reviewed head>...HEAD`), with `prior`, as
-round `<n + 1>`. The findings file refuses a round over the cap of 3: then
+in autonomous mode while Important findings were fixed, run step 5 again as
+round `<n + 1>`, on what changed since round `<n>` (step 5's `since`), with
+`prior`. The findings file refuses a round over the cap of 3: then
 say which Important findings are still open, and stop.
 
 ## 8. Comment on the pull request
@@ -318,5 +332,9 @@ review, with
 `gh api -X POST repos/<owner>/<repo>/pulls/<n>/reviews --input <file>`
 (`event: "COMMENT"`, a `body` with the scope reviewed and one line on what
 works, and the `comments` array, each with `path`, `line`, `side: "RIGHT"`
-and `body`). Give the user its URL, and record it with
+and `body`). A finding with no line, or with a line that is not an added
+or context line of the pull request's diff (a pre-existing finding, a
+removed line), goes in the review's `body` with its `path:line`, not in
+`comments`: an inline comment on such a line can make GitHub refuse the
+whole review. Give the user its URL, and record it with
 `findings-file.mjs posted --id <id> <finding id>... --comment <url>`.

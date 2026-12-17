@@ -35,9 +35,13 @@ step folder.
    change the claim names to `$TMPDIR` from Bash (never to the source
    file), then run
    `node ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/prove-test.mjs <source> <mutant> -- <test command>`.
-   `after: pass` confirms the claim; `after: fail` with an assertion
-   refutes it; anything else proves nothing. `restored: false`: say so in
-   the summary.
+   It runs the tests in a scratch copy of the project, so your working tree
+   is never touched. `after: pass` confirms the claim; `after: fail` with
+   an assertion refutes it; anything else proves nothing, and so does an
+   exit 1 (it refused, for example because the dependencies link back to
+   the project: say the reason). Start your `reason` with the result:
+   `prove-test: before pass, after pass` or
+   `prove-test: proves nothing (<why>)`.
 4. Decide:
    - `CONFIRMED`: the code does what the claim says, with the consequence
      it names or a real one close to it.
@@ -48,7 +52,9 @@ step folder.
    hole, a crash, or a behaviour that matters left unprotected), `nit`
    (optional), or `pre-existing`: the bug was there before the change,
    **and** the change did not make it reachable. A flaw the change copies
-   from existing code is not pre-existing: the change ships it.
+   from existing code is not pre-existing: the change ships it. A missing
+   test for a rare-path guard (a race, a restart, an input that production
+   cannot send) supports `nit` at most.
 
 ## Report
 

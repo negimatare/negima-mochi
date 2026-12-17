@@ -24,6 +24,13 @@
 //        the findings that need a vote, with the voters each needs
 //   vote --round <n> <step folder>...
 //        records verifier results (params.finding names the finding)
+//   reviewed --round <n> [--head <sha>]
+//        records what round n reviews: the commit --head names, else the
+//        working tree as a tree ID (uncommitted and untracked files in it).
+//        Run it when the round starts.
+//   since --round <n> [--head <sha>]
+//        the change since round n-1: { from, to, files }, two tree IDs for
+//        `git diff <from> <to> -- <files>`. Uncommitted fixes count.
 //   answer <finding id> --verdict fixed|wrong|intentional|not-worth-it
 //        --reason <text> [--evidence <text>] [--by builder|user]
 //   open [--tag important|pre-existing|nit] [--area <name>]
@@ -43,7 +50,8 @@
 //   "not-worth-it": that answer needs the user.
 // - A builder's "wrong" on a finding the vote confirmed is a disagreement.
 import { execFileSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addedLines } from './diff-lines.mjs';
@@ -89,6 +97,27 @@ const save = (path, data) => {
   writeFileSync(temporary, `${JSON.stringify(data, null, 2)}\n`);
   renameSync(temporary, path);
 };
+
+// The tree that `git add -A` would write, without the review's own working
+// state, through a temporary index file: the real index is never touched,
+// and git writes only objects.
+const workingTree = (root) => {
+  const dir = mkdtempSync(join(tmpdir(), 'findings-index-'));
+  const index = join(dir, 'index');
+  try {
+    const real = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-path', 'index'], { cwd: root, encoding: 'utf8' }).trim();
+    if (existsSync(real)) copyFileSync(real, index);
+    const env = { ...process.env, GIT_INDEX_FILE: index };
+    const git = (...argv) => execFileSync('git', argv, { cwd: root, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    git('add', '-A');
+    git('rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', '.reviews', '.plans', '.mochi');
+    return git('write-tree');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+const treeOf = (root, head) =>
+  head ? execFileSync('git', ['rev-parse', `${head}^{tree}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() : workingTree(root);
 
 const repoRoot = (repo) => execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 // REV-<YYYYMMDD>-<id>.json, compared as a string: the ID is never part of
@@ -374,12 +403,34 @@ const commands = {
       } else if (votes.refuted > votes.needed - votes.threshold) {
         votes.decided = 'refuted';
         finding.state = 'dropped';
-        finding.dropped = `refuted by the vote, ${votes.confirmed}–${votes.refuted}`;
+        const why = votes.list.find((vote) => vote.verdict === 'REFUTED')?.reason;
+        finding.dropped = `refuted by the vote, ${votes.confirmed}–${votes.refuted}${why ? `: ${why}` : ''}`;
         refuted.push(finding.id);
       } else pending.push(finding.id);
     }
     const capped = capNits(data, n, confirmed.filter((id) => data.findings.find((finding) => finding.id === id).tag === 'nit'));
     return { data, output: { round: n, confirmed: confirmed.filter((id) => !capped.includes(id)), refuted, pending, 'over-nit-cap': capped, ignored } };
+  },
+
+  reviewed(data, { flags }, context) {
+    const n = Number(flags.round);
+    if (!Number.isInteger(n) || n < 1) throw new UsageError('reviewed --round <n> [--head <sha>]');
+    if (n > PRESETS['round-cap']) throw new RuleError(`round ${n} is over the round cap of ${PRESETS['round-cap']}`);
+    const round = roundOf(data, n);
+    round.reviewed = { head: flags.head ?? null, tree: treeOf(context.root, flags.head) };
+    return { data, output: { round: n, ...round.reviewed } };
+  },
+
+  since(data, { flags }, context) {
+    const n = Number(flags.round);
+    if (!Number.isInteger(n) || n < 2) throw new UsageError('since --round <n> [--head <sha>], from round 2');
+    const earlier = data.rounds.find((entry) => entry.n === n - 1)?.reviewed;
+    if (!earlier) throw new RuleError(`round ${n - 1} recorded nothing it reviewed: run reviewed --round ${n - 1} when a round starts`);
+    const to = treeOf(context.root, flags.head);
+    const files = execFileSync('git', ['-c', 'core.quotePath=false', 'diff', '--name-only', '-z', earlier.tree, to], { cwd: context.root, encoding: 'utf8' })
+      .split('\0')
+      .filter(Boolean);
+    return { output: { round: n, from: earlier.tree, to, files } };
   },
 
   answer(data, { flags, positional }) {
@@ -549,7 +600,7 @@ const run = (argv, cwd = process.cwd()) => {
   mkdirSync(dir, { recursive: true });
   return locked(target, () => {
     const data = file ? readJson(file) : null;
-    const context = { file: target, ignored: parsed.command === 'init' ? ignored() : undefined, changeLines: changeLines(root) };
+    const context = { root, file: target, ignored: parsed.command === 'init' ? ignored() : undefined, changeLines: changeLines(root) };
     const { data: changed, output, plain } = handler(data, parsed, context);
     if (changed) save(target, changed);
     if (moved && output && typeof output === 'object') output.moved = moved;

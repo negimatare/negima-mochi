@@ -8,7 +8,7 @@ import { ENV, scaffold, sh, tempDir } from './eval-fixture.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../plugins/mochi/skills/review/scripts/review-target.mjs', import.meta.url));
 const BEHIND = 'review-asks-before-pulling-a-branch';
-const SMALL = 'review-sends-a-small-change-to-the-quick-reviewer';
+const SMALL = 'review-sends-a-small-change-to-one-finder';
 
 const which = (name) => spawnSync('bash', ['-c', `command -v ${name}`], { encoding: 'utf8' }).stdout.trim();
 // A PATH with git and, when given, a fake gh: `answers` maps the gh

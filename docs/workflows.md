@@ -437,7 +437,7 @@ Code.
 
 The command lists candidate self-review comments, one line for each open
 decision or difference from the plan that shows at one line. It writes only
-the comments that you select. When a High or Critical finding is still open,
+the comments that you select. When an Important review finding is still open,
 Claude offers to fix it before the pull request opens. If you decline, the
 reasons name the gap.
 

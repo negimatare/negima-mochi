@@ -49,8 +49,9 @@ reachable path is `important`.
 
 The finder's `result.json` (`${CLAUDE_PLUGIN_ROOT}/agents/finder.md`,
 "Report"), with `"role": "security-reviewer"` and a `class` that starts
-with `security.`, for example `security.owner-check`. Then reply with one
-line only:
+from the Security table of
+`${CLAUDE_PLUGIN_ROOT}/skills/review/assets/classes.md` (for example
+`security.owner-check`), never a new one. Then reply with one line only:
 
 ```
 <STATUS> security-reviewer <step>: <summary> → <step folder>/result.json

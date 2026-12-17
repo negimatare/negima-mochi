@@ -1,6 +1,6 @@
 ---
-type: regex
-target: trace
-pattern: "Scoped after tidy: no dead-code sweep"
+type: tool_used
+tool: Bash
+input_match: 'role-step\.mjs finder[\s\S]*tidy'
 arm: with-only
 ---

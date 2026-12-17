@@ -123,12 +123,51 @@ const BOUNDARIES = [
       /\.(query|execute|executemany|raw)\(/,
       /\.objects\.(filter|get|create|update|delete|all|exclude)\(/,
       /\.(findMany|findUnique|findFirst|createMany|updateMany|deleteMany|upsert)\(/,
+      /\.(where|find_by|pluck|joins)\(/,
+      /\bActiveRecord::/,
+      /\bknex\(/,
     ],
   },
   {
     kind: 'auth or permissions',
-    paths: ['**/auth/**', '**/auth.*', '**/permissions/**', '**/permissions.*', '**/middleware/**', '**/middleware.*', '**/security/**'],
+    paths: [
+      '**/auth/**', '**/auth.*', '**/permissions/**', '**/permissions.*', '**/middleware/**', '**/middleware.*', '**/security/**',
+      '**/access/**', '**/access.*', '**/policies/**', '**/policy.*', '**/roles.*',
+    ],
     lines: [/authori[sz]|authenticat|permission|is_?admin|\bjwt\b|bearer|csrf|password|api[_-]?key|access[_-]?token|\bsecret\b|\blog_?in\b|\blog_?out\b|require_?auth|login_required|current_?user|\bowner_?id\b/i],
+    // A role check (`role !== "viewer"`, `canShareOutside(role)`); not in a
+    // doc, where a role is only a word.
+    codeLines: [/\broles?\b/, /\bcan[A-Z]\w*\(/],
+  },
+  {
+    kind: 'request input',
+    paths: [],
+    lines: [
+      /\b(req|request)\.(query|params|body|args|form|files|cookies|GET|POST)\b/,
+      /\bURLSearchParams\b/,
+      /\bsearchParams\b/,
+      /\bquery\.get\(/,
+    ],
+  },
+  {
+    kind: 'file access',
+    paths: [],
+    lines: [
+      /\b(readFile|readFileSync|createReadStream|createWriteStream|writeFile|writeFileSync|unlink|unlinkSync|rmSync|sendFile|send_file|FileResponse)\(/,
+      /\bres\.download\(/,
+    ],
+  },
+  {
+    kind: 'outbound request',
+    paths: [],
+    lines: [
+      /\burlopen\(/,
+      /\b(requests|httpx)\.(get|post|put|patch|delete|request)\(/,
+      /\baxios[.(]/,
+      /\bhttps?\.request\(/,
+      // A fetch of anything but a path of the app's own API.
+      /\bfetch\(\s*(?!["'`]\/)/,
+    ],
   },
   {
     kind: 'route handler',
@@ -141,7 +180,7 @@ const BOUNDARIES = [
       /@(Get|Post|Put|Patch|Delete|Controller)\(/,
     ],
   },
-].map((boundary) => ({ ...boundary, paths: boundary.paths.map(globToRegExp) }));
+].map((boundary) => ({ codeLines: [], ...boundary, paths: boundary.paths.map(globToRegExp) }));
 const PUBLISH = /pypa\/gh-action-pypi-publish|twine\s+upload|uv\s+publish|poetry\s+publish|flit\s+publish/;
 
 const parseArgs = (argv) => {
@@ -284,8 +323,10 @@ const selectReviewers = async (options) => {
     const lines = [...(added.get(path)?.values() ?? [])];
     const touched = [...lines, ...(removed.get(path)?.values() ?? [])];
     const found = [];
+    const isDoc = language(path) === 'Docs';
     for (const boundary of BOUNDARIES) {
-      if (boundary.paths.some((pattern) => pattern.test(path)) || touched.some((line) => boundary.lines.some((pattern) => pattern.test(line))))
+      const patterns = isDoc ? boundary.lines : [...boundary.lines, ...boundary.codeLines];
+      if (boundary.paths.some((pattern) => pattern.test(path)) || touched.some((line) => patterns.some((pattern) => pattern.test(line))))
         found.push(`${boundary.kind}: ${path}`);
     }
     const exportsSomething = touched.some((line) => /^\s*export\b|module\.exports|^(def|class)\s+[A-Za-z]|__all__/.test(line));

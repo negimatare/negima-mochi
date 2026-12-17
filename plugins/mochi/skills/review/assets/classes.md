@@ -1,0 +1,56 @@
+# Finding classes
+
+The findings file merges two findings when they have the same path and the
+same `class`, so a finder and the security reviewer give each finding one
+of these classes, never a new one. The domain IDs are the checklist item
+IDs (`tests.*`, `docs.*`, `data.*`, `a11y.*`), so a finding keeps its class
+when its checklist becomes an item.
+
+## Bugs
+
+| Class | The bug |
+|---|---|
+| `bug.logic` | the code does not do what its callers expect: a wrong value, an inverted condition, a wrong unit, an off-by-one |
+| `bug.error-path` | an error swallowed, turned into success, or not handled on a path that can fail |
+| `bug.async-state` | state that another task can read or write across an `await`, a callback or a background job |
+| `bug.resource-lifecycle` | a consumer that still holds a resource the change replaced or deleted |
+| `bug.performance` | an N+1 call, unbounded growth, or work repeated in a loop that could run once |
+| `bug.copied-logic` | a flaw that copied or adapted code brings in |
+| `bug.intent` | the change does not do what its intent says |
+| `code.looks-wired-but-dead` | code that looks used but is never reached (plain dead code is cleanup, not a finding) |
+
+## Tests and docs
+
+| Class | The bug |
+|---|---|
+| `tests.cannot-fail` | a test that passes whatever the code does |
+| `tests.unprotected-behaviour` | a behaviour that matters with no test |
+| `tests.unprotected-guard` | a guard with no test (a rare path: a nit at most) |
+| `tests.bent-test` | a test changed to pass instead of the code being fixed |
+| `tests.flake-source` | a test that depends on time, order or the network |
+| `docs.claim-false` | a doc or a pull request description that says something false |
+| `docs.comment-false` | a comment that says something false |
+
+## Data and accessibility
+
+`data.index-use`, `data.unbounded-reads`, `data.fan-out`,
+`data.statement-limits`, `data.replica-primary`, `data.writes-and-migrations`;
+`a11y.name`, `a11y.announcement`, `a11y.focus`, `a11y.colour-only`,
+`a11y.order`.
+
+## Security
+
+| Class | The bug |
+|---|---|
+| `security.owner-check` | a read or a write of another user's record with no owner check |
+| `security.injection` | input that reaches a query, a command or a template unescaped |
+| `security.path-traversal` | a file path built from input |
+| `security.ssrf` | a request to a URL taken from input |
+| `security.secret-exposure` | a secret that reaches the client, a log or the repository |
+| `security.auth-bypass` | a route or an action reachable without the auth it needs |
+| `security.unsafe-deserialization` | input deserialized into objects or code |
+
+## Anything else
+
+`other`: say what it is in `claim`. An `other` finding is never merged with
+another.
