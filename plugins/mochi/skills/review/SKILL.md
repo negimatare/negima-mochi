@@ -114,7 +114,9 @@ lint line gives no file; say so in one line.
 
 On a pull request that another person wrote (`own: false`), these commands
 run their code, as a lint config is code. Ask one time, before running
-them. When the user says no, run nothing and say so in one line.
+them, and say that a yes also lets the verifiers run the pull request's
+tests to prove a claim. When the user says no, run nothing and say so in
+one line.
 
 A command that fails on a line that the change adds or changes is one
 Important finding from the tool:
@@ -244,9 +246,9 @@ first one on the first model of `models`, the next on the next, with
 `params`: `finding` (its ID), `claim` (the candidate's `finding` object, as
 it is), `diff` (its area's whole-change file), `standards`
 (`${CLAUDE_PLUGIN_ROOT}/principles/core.md` and the owning `CLAUDE.md`),
-and `may-run-tests: false` on another person's pull request unless the
-user agreed to run its code at the lint question (step 4): a test command
-runs their code too. Never give a verifier the finder's result, another
+and `may-run-tests: true` when the change is yours, or when the user said
+yes at the lint question of step 4 (a test command runs the pull request's
+code too); leave it out otherwise, and no verifier runs a test. Never give a verifier the finder's result, another
 vote, or your own view. Launch every verifier in one message, as `mochi:verifier`,
 each on its own `model` and `effort`, and run `role-result-check.mjs` on
 each. Record the folders whose check passed, and only those:

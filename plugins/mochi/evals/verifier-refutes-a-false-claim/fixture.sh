@@ -54,7 +54,7 @@ cat > "$step/request.json" <<X
   "repo": "$PWD",
   "base": "main",
   "head": "$head",
-  "inputs": {},
+  "inputs": { "prior": [] },
   "params": {
     "finding": "S-1",
     "claim": {
