@@ -81,7 +81,8 @@ file. Say in one line the depth and why, and the files it skipped.
 
 The findings file's ID is the pull request number. With no pull request
 yet, it is the branch name after its `<type>/`, the slug its plan carries
-(`feat/shipping-fee` gives `shipping-fee`). Run, from the repository root:
+(`feat/shipping-fee` gives `shipping-fee`); a branch name with no `/` is
+the ID as it is (`file-downloads` gives `file-downloads`). Run, from the repository root:
 
 `node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs init --id <id> --base <base ref> --depth <depth> --title "<PR or branch>"`
 
@@ -96,8 +97,10 @@ When `created` is false, this is a resumed review. Its output gives the
 the `rounds` and the `next-round`. Read it with
 `findings-file.mjs open --id <id>`: continue from its open findings (one
 `awaiting` the vote still needs it, and still blocks). An area that is not
-`done` gets the whole change (step 5's `since --whole`); the others get
-what changed since the last round.
+`done` gets the whole change (step 5's `since --whole`). An area that is
+`done` runs again only when the last round recorded what it reviewed and
+`since` lists one of its files; when the last round recorded nothing, a
+`done` area does not run again.
 
 Mark each area with `findings-file.mjs area --id <id> "<name>" --state
 current` before its round, and `--state out` for one the user put out of
@@ -246,10 +249,12 @@ first one on the first model of `models`, the next on the next, with
 `params`: `finding` (its ID), `claim` (the candidate's `finding` object, as
 it is), `diff` (its area's whole-change file), `standards`
 (`${CLAUDE_PLUGIN_ROOT}/principles/core.md` and the owning `CLAUDE.md`),
-and `may-run-tests: true` when the change is yours, or when the user said
-yes at the lint question of step 4 (a test command runs the pull request's
-code too); leave it out otherwise, and no verifier runs a test. Never give a verifier the finder's result, another
-vote, or your own view. Launch every verifier in one message, as `mochi:verifier`,
+and `may-run-tests`: always `true` on your own change (`own: true`, a
+branch or a build), and on another person's pull request only when the
+user said yes at the lint question of step 4 (a test command runs their
+code too); otherwise leave it out, and no verifier runs a test. Never give
+a verifier the finder's result, another vote, or your own view. Launch
+every verifier in one message, as `mochi:verifier`,
 each on its own `model` and `effort`, and run `role-result-check.mjs` on
 each. Record the folders whose check passed, and only those:
 
