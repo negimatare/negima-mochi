@@ -268,8 +268,9 @@ Then show the user, in this order:
 1. one line on what the change does well, from the finders' `good`;
 2. the `Open:` line;
 3. the **Important** findings, the security ones first, each with its ID,
-   `path:line`, claim and fix;
-4. up to 3 nits;
+   `path:line`, claim and fix, as the findings file gives them (never add
+   a fix of your own, such as an optional test);
+4. up to 3 nits, each with its fix as the findings file gives it;
 5. the **Pre-existing** findings, as proposed issues: bugs the change did
    not bring in, for a later change;
 6. one line each for the findings the vote refuted, with the reason the

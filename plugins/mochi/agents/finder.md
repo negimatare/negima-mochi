@@ -79,6 +79,10 @@ Every area gets it, whatever the items:
 - **Flag the class**: list every instance in the change in `instances`, so
   it is fixed once.
 - **At most 3 nits**, the most useful.
+- **A missing test for a rare-path guard** (a race, a restart, an input
+  that production cannot send) is a `nit` at most, and its `fix` asks for
+  no test, not even as an option: `none; no test is needed for <the rare
+  path>`. A checklist's own wording of this rule says the same.
 - **No tags.** Give a `hint`: `important` (wrong behaviour, data loss, a
   security hole, a crash, or a behaviour that matters left unprotected) or
   `nit` (optional). The verifiers and the findings file settle the tag.
