@@ -1,0 +1,115 @@
+// PreToolUse on Bash, Write, Edit, MultiEdit and NotebookEdit: holds the
+// kit's read-only roles to reading, and keeps every agent from answering a
+// finding as the user. Who calls comes from role-caller.mjs.
+//
+// - Any agent (an agent_id in the input): a findings-file.mjs `answer` with a
+//   --by other than `builder` is blocked. Only the main session records the
+//   user's answer. It is checked in the raw text and in the words, so that
+//   quoting hides it from neither.
+// - A read-only role (contract/role-contract.md, `access`): the file tools
+//   write only inside its own step folder, never its request.json; Bash runs
+//   only read commands (read-commands.mjs).
+// - The main session, the write and git roles and agents the kit does not
+//   know: nothing else.
+//
+// A blocked call exits 2 with a reason on stderr that says what to do
+// instead; the role sees it and goes on. Input that is not a hook's exits 0.
+import { readFileSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { bindRun, callerOf, writeTarget } from './role-caller.mjs';
+import { parseCommands } from './shell-commands.mjs';
+
+const FILE_TOOLS = { Write: 'file_path', Edit: 'file_path', MultiEdit: 'file_path', NotebookEdit: 'notebook_path' };
+
+const BY_USER =
+  'Only the main session records the user\'s answer to a finding. Answer as `--by builder`, or leave the finding for the coordinator to ask the user.';
+
+// Whether a command line answers a finding as anyone but the builder: an
+// `answer` of findings-file.mjs with a --by whose value is not the word
+// builder. A word that holds a command line itself (sh -c "...") is read
+// too.
+export const answersAsUser = (text, depth = 0) => {
+  if (/findings-file/.test(text) && /\banswer\b/.test(text))
+    for (const [, value] of text.matchAll(/--by(?:=|\s+)(\S*)/g)) if (value.replace(/^['"]|['"]$/g, '') !== 'builder') return true;
+  if (depth > 3) return /findings-file/.test(text);
+  for (const { words } of parseCommands(text).commands) {
+    const values = words.map(({ value }) => value);
+    if (values.some((value) => /findings-file\.mjs$/.test(value)) && values.includes('answer'))
+      for (let at = 0; at < values.length; at += 1) {
+        if (values[at].startsWith('--by=')) return true;
+        if (values[at] === '--by' && values[at + 1] !== 'builder') return true;
+      }
+    for (const value of values) if (/findings-file/.test(value) && /\s/.test(value) && answersAsUser(value, depth + 1)) return true;
+  }
+  return false;
+};
+
+const who = (caller) => (caller.role ? `the ${caller.role} role` : `the agent ${caller.name}`);
+
+// The reason a write to `path` is blocked for a read-only caller, or null;
+// `binds` collects the run a fallback write binds the agent to.
+export const writeProblem = (caller, path, binds) => {
+  const { problem, folder, run } = writeTarget(caller, path);
+  if (run) binds.add(run);
+  if (!problem) return null;
+  const where = folder ?? caller.folder;
+  const reasons = {
+    path: `${path} is not a plain path (a \`..\` segment, or a name that starts with -).`,
+    request: 'request.json is your coordinator\'s request, and stays as it wrote it.',
+    run: 'that folder belongs to another run than the one you write in.',
+    outside: `${path} is outside your step folder.`,
+    none: 'you have no step folder, so you write no file.',
+  };
+  const instead = where
+    ? `Write only inside your step folder ${where} (never its request.json), with the Write tool or a quoted heredoc (cat > ${where}/<file> <<'EOF').`
+    : caller.fallback
+      ? 'Write only inside your open step folder, below .mochi/runs/.'
+      : 'Put what you found in your reply.';
+  return `mochi: ${who(caller)} is read-only, so this write is blocked: ${reasons[problem]} ${instead}`;
+};
+
+const checks = (caller, input, binds) => {
+  const command = input.tool_name === 'Bash' ? input.tool_input?.command : undefined;
+  if (typeof command === 'string' && answersAsUser(command)) return `mochi: this call is blocked. ${BY_USER}`;
+  if (caller.kind !== 'agent' || caller.access !== 'read-only') return null;
+  const key = FILE_TOOLS[input.tool_name];
+  if (key) return writeProblem(caller, input.tool_input?.[key], binds);
+  return null;
+};
+
+// The reason this call is blocked, or null. A fallback write that is let
+// through binds the agent to its run (role-caller.mjs). A check that throws
+// blocks a read-only caller and lets anyone else through.
+export const decide = (input) => {
+  const caller = callerOf(input);
+  if (caller.kind === 'main') return null;
+  const readOnly = caller.kind === 'agent' && caller.access === 'read-only';
+  const binds = new Set();
+  try {
+    const reason = checks(caller, input, binds);
+    if (reason) return reason;
+    if (binds.size > 1) return 'mochi: this call writes into two runs; a read-only role writes in one step folder.';
+    if (binds.size === 1 && !bindRun(caller.repo, caller.agentId, [...binds][0]))
+      return 'mochi: the run that this write binds you to cannot be recorded, so the write is blocked. Put what you found in your reply.';
+    return null;
+  } catch (error) {
+    return readOnly ? `mochi: the read-only check failed (${error.message}), so this call is blocked.` : null;
+  }
+};
+
+// The real path on both sides: the plugin can sit below a symbolic link,
+// such as /tmp or /var on macOS.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  let reason = null;
+  try {
+    const input = JSON.parse(readFileSync(0, 'utf8'));
+    if (input?.agent_id) reason = decide(input);
+  } catch {
+    // No usable hook input, or no caller to look up: let the call through.
+  }
+  if (reason) {
+    process.stderr.write(reason);
+    process.exit(2);
+  }
+  process.exit(0);
+}

@@ -31,9 +31,10 @@
 // agent to the first run it writes in (bindRun()).
 import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readRegistry } from './pick-standards.mjs';
+import { inside, realPath } from './real-path.mjs';
 import { hostileState } from './state-dirs.mjs';
 
 export const ROOT = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
@@ -188,3 +189,42 @@ export const callerOf = (input, root = ROOT) => {
   return { ...caller, folder: boundFolder(message, repo, roles) };
 };
 
+
+const sameFile = (a, b) => {
+  try {
+    const [x, y] = [statSync(a), statSync(b)];
+    return x.dev === y.dev && x.ino === y.ino;
+  } catch {
+    return false;
+  }
+};
+
+// Whether a read-only caller may write `path` (absolute, or relative to its
+// folder): { folder, run } when it may (run is set when a fallback write
+// binds the agent to that run), or { problem } with one of: 'path' (no
+// path, a `..` segment, or a name that starts with -), 'request' (the
+// folder's request.json, by device and inode, so that a case variant on a
+// disk that folds case is caught too), 'outside', 'run' (a folder of
+// another run than the one the agent is bound to) or 'none' (no folder).
+export const writeTarget = (caller, path) => {
+  if (typeof path !== 'string' || !path) return { problem: 'path' };
+  if (path.split(/[\\/]/).includes('..') || basename(path).startsWith('-')) return { problem: 'path' };
+  const target = realPath(isAbsolute(path) ? path : resolve(caller.cwd, path));
+  let folder = caller.folder;
+  let run = null;
+  if (!folder && caller.fallback) {
+    const runs = join(caller.repo, '.mochi/runs');
+    const parts = inside(runs, target) ? relative(runs, target).split(sep) : [];
+    const found = parts.length >= 3 ? stepFolder(caller.repo, join(runs, parts[0], parts[1])) : null;
+    if (found && !existsSync(join(found.folder, 'result.json'))) {
+      const bound = boundRun(caller.repo, caller.agentId);
+      if (bound && bound !== found.run) return { problem: 'run' };
+      folder = found.folder;
+      run = bound ? null : found.run;
+    }
+  }
+  if (!folder) return { problem: caller.fallback ? 'outside' : 'none' };
+  if (target === folder || !inside(folder, target)) return { problem: 'outside' };
+  if (sameFile(target, join(folder, 'request.json'))) return { problem: 'request' };
+  return { folder, run };
+};
