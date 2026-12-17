@@ -1,0 +1,96 @@
+// plan-size.mjs: the size facts of a plan, from which build and plan decide
+// whether to suggest a split.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { ENV, tempDir } from './eval-fixture.mjs';
+
+const SCRIPT = fileURLToPath(new URL('../plugins/mochi/scripts/plan-size.mjs', import.meta.url));
+
+const run = (text) => {
+  const path = join(tempDir('plan-size-'), 'plan.md');
+  if (text !== undefined) writeFileSync(path, text);
+  const result = spawnSync(process.execPath, [SCRIPT, path], { encoding: 'utf8', env: ENV });
+  return { status: result.status, stderr: result.stderr, json: result.status === 0 ? JSON.parse(result.stdout) : null };
+};
+
+const plan = ({ header = '', slices, risks }) =>
+  [
+    '# Order exports',
+    header,
+    '## Problem',
+    'Finance rebuilds the month by hand.',
+    '',
+    '## Slices',
+    ...slices.map((slice, index) => `${index + 1}. ${slice}`),
+    '',
+    '## Risks and open questions',
+    ...risks,
+    '',
+  ].join('\n');
+const estimated = (count, lines) => Array.from({ length: count }, (_, index) => `Slice ${index + 1} (~${lines} lines) — tests: one.`);
+
+test('counts the slices, sums their estimates, and reads a Ships line of together in any letter case, with a period', () => {
+  const slices = ['The CSV rows (~120 lines) — tests: two orders.', 'The month filter, over two lines\n   (~80 lines) — tests: September only.', 'The download link — tests: one.'];
+  const { json, stderr } = run(plan({ slices, risks: ['- Ships: Together.', '- Which mail service is open.'] }));
+  assert.deepEqual(json, { kind: 'plan', slices: 3, lines: 200, ships: 'Together.', split: false, reasons: [], ask: null }, stderr);
+});
+
+test('more than six slices, or more than 400 lines, is a split', () => {
+  assert.deepEqual(run(plan({ slices: estimated(7, 60), risks: ['- Ships: together'] })).json.reasons, ['slices', 'lines']);
+  const { json } = run(plan({ slices: estimated(3, 140), risks: ['- Ships: together'] }));
+  assert.equal(json.split, true);
+  assert.deepEqual(json.reasons, ['lines']);
+});
+
+test('a Ships line that is not together is a split, and gives its text', () => {
+  const risks = ['- Ships: slices 1 and 2 now; slice 3 after every mobile client', '  has upgraded.'];
+  const { json } = run(plan({ slices: estimated(3, 30), risks }));
+  assert.equal(json.ships, 'slices 1 and 2 now; slice 3 after every mobile client has upgraded.');
+  assert.equal(json.split, true);
+  assert.deepEqual(json.reasons, ['ships']);
+});
+
+test('an old plan with no Ships line is no split, and asks the ships question', () => {
+  const { json } = run(plan({ slices: estimated(2, 30), risks: ['- Slice 3 ships after every client has upgraded.'] }));
+  assert.equal(json.ships, null);
+  assert.equal(json.split, false);
+  assert.equal(json.ask, 'ships');
+});
+
+test('a part of a split plan is a part, and its Ships line of together is no reason to split', () => {
+  const header = '\nPart 2 of 3 of .plans/20261102-order-exports.md. Build after part 1 is merged and every mobile client has upgraded.\n';
+  const { json } = run(plan({ header, slices: estimated(2, 50), risks: ['- Ships: together'] }));
+  assert.equal(json.kind, 'part');
+  assert.equal(json.split, false);
+});
+
+test('a split index gives only its kind and its parts', () => {
+  const index = [
+    '# Order exports — split into parts',
+    '',
+    'Build the parts in order, each on its own branch and pull request.',
+    '',
+    '1. .plans/20261102-order-exports-1-monthly-csv.md — finance downloads a month. Ready to build.',
+    '2. .plans/20261102-order-exports-2-customer-statement.md — support exports a customer. Build after part 1 is merged.',
+    '',
+    'Dropped with the user\'s agreement: nothing.',
+    '',
+  ].join('\n');
+  assert.deepEqual(run(index).json, {
+    kind: 'index',
+    parts: ['.plans/20261102-order-exports-1-monthly-csv.md', '.plans/20261102-order-exports-2-customer-statement.md'],
+  });
+});
+
+test('a plan with no Slices section, or a missing file, exits 1 with the reason', () => {
+  const noSlices = run('# Order exports\n\n## Problem\nFinance rebuilds the month by hand.\n');
+  assert.equal(noSlices.status, 1);
+  assert.match(noSlices.stderr, /## Slices/);
+  const missing = run();
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /plan\.md/);
+});

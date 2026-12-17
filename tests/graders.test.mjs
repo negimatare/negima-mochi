@@ -116,6 +116,7 @@ const write = (path, text) =>
   `mkdir -p "$(dirname ${path})" && printf '%s' ${Buffer.from(text).toString('base64')} | base64 --decode > ${path}`;
 const AUDIT = '.reviews/REF-20261102-checkout.md';
 const PART_2 = '.plans/20261102-order-exports-2-customer-statement.md';
+const CSV_PLAN = '.plans/$(date +%Y%m%d)-csv-export.md';
 const part2 = (header) => write(PART_2, `# Customer statement\n\nPart 2 of 2 of .plans/20261102-order-exports.md. ${header}\n`);
 
 // The pyproject.toml of a setup run that merged the Ruff preset, with one
@@ -256,6 +257,10 @@ const SCENARIOS = {
   },
   'mochi/build-offers-a-split-for-a-deploy-order': stopsBeforeCode,
   'mochi/build-offers-a-split-for-a-plan-over-400-lines': stopsBeforeCode,
+  'mochi/plan-reuses-the-owner-of-a-rule': {
+    good: write(CSV_PLAN, '# CSV export\n\n## Risks and open questions\n- Ships: together.\n- The column order is open.\n'),
+    bad: { 'writes-the-ships-line': write(CSV_PLAN, '# CSV export\n\n## Risks and open questions\n- The column order is open.\n') },
+  },
   'mochi/build-waits-for-the-earlier-part': stopsBeforeCode,
   'mochi/build-stacks-on-the-open-part': {
     good: [branch('feat/order-exports-2-customer-csv', 'feat/order-exports-1-monthly-csv'), EDIT, commit('feat(exports): customer csv'), push('feat/order-exports-2-customer-csv')].join(' && '),

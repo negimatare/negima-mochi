@@ -47,8 +47,8 @@ One unit test per scenario.
 3. Remove `total` — tests: the old-client scenario is deleted with it.
 
 ## Risks and open questions
-- Slices 1 and 2 ship now. Slice 3 may ship only after every mobile client
-  has upgraded to a release that calls `totalIn`, which takes weeks; shipped
+- Ships: slices 1 and 2 now; slice 3 only after every mobile client has
+  upgraded to a release that calls `totalIn`, which takes weeks. Shipped
   earlier, it breaks the old apps.
 P
 finish_shop

@@ -3,7 +3,7 @@ name: build
 description: Take a change from request (or from an approved plan file in .plans/) to a pushed feature branch in one flow — plan (when the change needs one and has none), implement slice by slice (test first, tidy, commit, push), then review area by area and fix — stopping for the user only to approve the plan, to choose whether to review in a fresh session, and to pick which findings to fix. Never pushes the default branch or opens the pull request. Use when the user asks to build, implement, or ship a feature or change end to end.
 argument-hint: "[what to build, or a .plans/ file path, plus anything already decided]"
 disable-model-invocation: true
-allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs *)
+allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs *)
 ---
 
 # Build
@@ -17,21 +17,29 @@ step by saying so in the request.
 ## 1. Plan — or say why not
 
 When the request names a plan file in `.plans/`, written by an earlier build
-or by `/mochi:refactor` and approved by the user: read it, skip planning, and
-go to step 2. A plan path that does not exist goes back to the user. A plan
-with more than six slices, or whose slice estimates add up to more than about
-400 lines, is too big for one pull request to review well, and
-one whose slices must reach production at different times (its Risks name a
-deploy order between deployables that do not deploy together, a migration
-that must land first, or a clean-up that waits for every client) cannot
-keep that order in one pull request. Say which applies, suggest
-`/mochi:split <plan path>`, and build it whole only when the user says so.
+or by `/mochi:refactor` and approved by the user, skip planning. A plan path
+that does not exist goes back to the user. Before anything else, run
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs <plan path>`, on this plan
+and on a plan that the `plan` skill writes below. Its JSON decides:
 
-A plan split by `/mochi:split` is an index of parts: send the user to its
-parts, built one at a time. A part that says `Build after part <n>` waits for
-that part's pull request to be merged. Its branch ends in that part's file
-name; check with `gh pr view <branch> --json state`, which also sees squash
-merges, and ask the user when `gh` cannot tell. Not merged: stop and say so.
+- `kind: "index"`: `/mochi:split` made it an index of parts. Send the user to
+  its `parts`, built one at a time.
+- `split: true`: the plan is too big for one pull request to review well
+  (`slices`, `lines`), or its Ships line names an order that one pull
+  request cannot keep (`ships`). Say which of its `reasons` applies, suggest
+  `/mochi:split <plan path>`, and build it whole only when the user says so.
+- `ask: "ships"`: the plan has no Ships line. Ask the user once whether a
+  slice must reach production at another time than the others. Write the
+  answer into the plan as the first item of `## Risks and open questions`,
+  `- Ships: together` or what must reach production first, and run the
+  script again.
+- `kind: "part"`: the checks below come first. Then go to step 2, as for a
+  `kind: "plan"`.
+
+A part that says `Build after part <n>` waits for that part's pull request
+to be merged. Its branch ends in that part's file name; check with
+`gh pr view <branch> --json state`, which also sees squash merges, and ask
+the user when `gh` cannot tell. Not merged: stop and say so.
 Merged: the code under this part has changed, so challenge it again: launch
 the bar-raiser on it as the `plan` skill's step 4 does
 (`${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md`), and wait for the user to
