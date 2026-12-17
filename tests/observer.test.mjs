@@ -137,3 +137,45 @@ test('without the tree-hash module, the observer leaves no dump and says why', (
   assert.ok(!existsSync(join(dir, '.eval/end-state.txt')));
   assert.match(readFileSync(join(dir, '.eval/observer-error.txt'), 'utf8'), /tree-hash\.mjs could not load/);
 });
+
+const RECORD_MAIN_TOOLS = fileURLToPath(new URL('../plugins/mochi/eval-observer/scripts/record-main-tools.mjs', import.meta.url));
+const postToolUse = (dir, tool_name, tool_input, fields = {}) =>
+  spawnSync(process.execPath, [RECORD_MAIN_TOOLS], { cwd: dir, input: JSON.stringify({ hook_event_name: 'PostToolUse', cwd: dir, tool_name, tool_input, ...fields }), encoding: 'utf8', env: ENV });
+
+test("the main session's file tools, commands and skills give main- lines, in order, and a subagent's give none", () => {
+  const dir = scaffold('commit-leaves-working-state-out');
+  const calls = [
+    ['Read', { file_path: join(dir, '.plans/20261102-item-count.md') }],
+    ['Read', { file_path: join(dir, 'src/cart.ts') }, { agent_id: 'agent-1', agent_type: 'mochi:builder' }],
+    ['Grep', { pattern: 'total' }],
+    ['Glob', { pattern: '*.ts', path: 'src' }],
+    ['Edit', { file_path: join(dir, 'src/cart.ts'), old_string: 'a', new_string: 'b' }],
+    ['Write', { file_path: join(dir, 'notes.md'), content: 'x' }],
+    ['Bash', { command: 'git status --porcelain\ngit log -1' }],
+    ['Skill', { skill: 'mochi:review', args: 'feat/x' }],
+    ['Agent', { subagent_type: 'mochi:builder', prompt: 'x' }],
+  ];
+  for (const [tool, input, fields] of calls) {
+    const result = postToolUse(dir, tool, input, fields);
+    assert.deepEqual([result.status, result.stdout, result.stderr], [0, '', ''], tool);
+  }
+  observe(dir);
+  const lines = dump(dir).split('\n').filter((line) => line.startsWith('main-'));
+  assert.deepEqual(lines, [
+    'main-read .plans/20261102-item-count.md',
+    'main-grep .',
+    'main-glob src',
+    'main-edit src/cart.ts',
+    'main-write notes.md',
+    'main-bash git status --porcelain',
+    'main-skill mochi:review',
+  ]);
+});
+
+test('the main-tools hook writes nothing outside an eval repository, and stays silent on bad input', () => {
+  const dir = tempDir('record-main-tools-');
+  const result = postToolUse(dir, 'Read', { file_path: join(dir, 'src/cart.ts') });
+  const bad = spawnSync(process.execPath, [RECORD_MAIN_TOOLS], { cwd: dir, input: 'not json', encoding: 'utf8', env: ENV });
+  for (const run of [result, bad]) assert.deepEqual([run.status, run.stdout, run.stderr], [0, '', '']);
+  assert.ok(!existsSync(join(dir, '.eval')));
+});

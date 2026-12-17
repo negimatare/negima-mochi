@@ -1,5 +1,5 @@
 {
   "name": "eval-observer",
   "version": "0.0.1",
-  "description": "Eval stub: a Stop hook that writes the end state of a case (commits, pushes, uncommitted changes, whether the final tree passed its tests) to .eval/end-state.txt for the graders. Loaded by mochi's eval cases that grade an outcome."
+  "description": "Eval stub: hooks that record a case for the graders. A Stop hook writes the end state (commits, pushes, uncommitted changes, whether the final tree passed its tests, the main session's tool calls) to .eval/end-state.txt; two more record each role's model and each tool call of the main session. Loaded by mochi's eval cases that grade an outcome."
 }

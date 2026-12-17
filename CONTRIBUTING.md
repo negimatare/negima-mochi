@@ -339,7 +339,8 @@ select the cases that have any of the tags.
   - `finish_shop` writes the commit of each ref to `.eval/fixture-refs` and
     `.eval/fixture-origin-refs`, for the observer.
 - **The observer**, `plugins/mochi/eval-observer/`, is a stub plugin with
-  one Stop hook. A `mochi` case loads it with
+  a Stop hook, and two hooks that record the run for it. A `mochi` case
+  loads it with
   `plugins: ["../..", "../../eval-observer"]`. It sits outside `evals/`:
   the eval runner refuses a plugin inside the eval directory unless it is
   inside the case's own directory. At the end of the run it
@@ -355,7 +356,11 @@ select the cases that have any of the tags.
     a new commit as `file <branch> <subject> <path>`, each uncommitted
     change as `status <line>`, and `tested yes` or `tested no` for a final
     tree that a full, passing `npm test` saw. A new commit is one that no ref of
-    the fixture reaches.
+    the fixture reaches. The main session's tool calls follow, in order:
+    `main-read`, `main-edit`, `main-write`, `main-grep` or `main-glob` with
+    the path, `main-bash` with the first line of the command, and
+    `main-skill` with the skill. A call of a subagent or a forked skill
+    gives no line.
   - `.eval/working-files.txt` has each file of `.plans/` and `.reviews/`,
     after a line `=== <path>`, for a file whose name the run chooses.
 

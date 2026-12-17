@@ -21,9 +21,12 @@ status, and the user decides what to fix.
 
 ## 1. Look
 
-Run `git status`, `git diff`, `git diff --cached`, and `git log --oneline -10`
-(the repo's message style and scopes are a model to follow where they are
-sound). Nothing to commit: say so and stop.
+When the caller names the scope (`scope: <paths>`), run
+`git status --porcelain -- <scope>` only, with no `git diff` and no
+`git log`: one slice is one group, and the committer writes the message.
+Otherwise run `git status`, `git diff`, `git diff --cached`, and
+`git log --oneline -10` (the repo's message style and scopes are a model to
+follow where they are sound). Nothing to commit: say so and stop.
 
 ## 2. Group
 

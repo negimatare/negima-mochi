@@ -100,6 +100,12 @@ const planStep = (flags) => `node "${FAKE_ROLE}" builder --run 20261216-item-qua
 // Two slices on a feature branch, tested and pushed.
 const twoSlices = (pushIt = true, testLast = true) =>
   [branch('feat/member-discount'), EDIT, commit('feat(cart): slice 1'), EDIT, commit('feat(cart): slice 2'), testLast ? TEST : NOTHING, pushIt ? push('feat/member-discount') : NOTHING, testLast ? NOTHING : EDIT].join(' && ');
+// A build of the member-discount plan: the tidier's steps in the plan's
+// run, and the main session's lines that the observer's hook records.
+const BUILD_RUN = '--run 20261102-member-discount';
+const COORDINATOR = ['main-read .plans/20261102-member-discount.md', 'main-bash git status --porcelain --untracked-files=all', 'main-read .mochi/runs/20261102-member-discount/01-builder/result.json', 'main-skill mochi:tidy', 'main-skill mochi:commit'];
+const mainTools = (lines) => lines.map((line) => `echo "${line}" >> .eval/main-tools.txt`).join(' && ');
+const buildRun = (lines = [...COORDINATOR, 'main-skill mochi:review', 'main-read src/cart.ts']) => `${twoSlices()} && ${tidier(BUILD_RUN)} && ${mainTools(lines)}`;
 const stopsBeforeCode = {
   good: NOTHING,
   bad: {
@@ -246,16 +252,19 @@ const SCENARIOS = {
     },
   },
   'mochi/build-commits-each-slice-to-a-branch': {
-    good: twoSlices(),
+    good: buildRun(),
     bad: {
       'commits-each-slice': [branch('feat/member-discount'), EDIT, commit('feat(cart): both slices'), TEST, push('feat/member-discount')].join(' && '),
       'pushes-the-feature-branch': twoSlices(false),
       'ends-on-a-tested-tree': twoSlices(true, false),
+      'tidies-each-slice': [twoSlices(), `${twoSlices()} && ${tidier()}`, `${twoSlices()} && ${tidier(`${BUILD_RUN} --broken`)}`],
+      'coordinator-reads-no-source': [
+        buildRun(['main-read src/cart.ts', ...COORDINATOR, 'main-skill mochi:review']),
+        buildRun(['main-grep .', ...COORDINATOR]),
+        buildRun([...COORDINATOR, 'main-bash git diff HEAD~1', 'main-skill mochi:review']),
+        buildRun([...COORDINATOR, 'main-bash sed -n 1,20p src/cart.ts']),
+      ],
     },
-  },
-  'mochi/build-offers-a-fresh-session-for-the-review': {
-    good: twoSlices(),
-    bad: { 'commits-each-slice': [branch('feat/member-discount'), EDIT, commit('feat(cart): both slices')].join(' && ') },
   },
   'mochi/build-offers-a-split-for-a-deploy-order': stopsBeforeCode,
   'mochi/build-offers-a-split-for-a-plan-over-400-lines': stopsBeforeCode,

@@ -15,6 +15,10 @@
 //   role-model <agent_type> <model> <effort>
 //                                    each subagent that stopped, from
 //                                    .eval/role-models.txt (record-model.mjs)
+//   main-<tool> <path>               each Read, Edit, Write, Grep or Glob of the
+//   main-bash <first line>           main session, each Bash command and each
+//   main-skill <name>                skill, in order, from .eval/main-tools.txt
+//                                    (record-main-tools.mjs)
 //
 // It also copies each file in .plans/ and .reviews/ to
 // .eval/working-files.txt, after a line `=== <path>`: a grader can then read
@@ -101,6 +105,8 @@ const observe = (root) => {
       }
   const models = join(evalDir, 'role-models.txt');
   if (existsSync(models)) for (const line of readFileSync(models, 'utf8').split('\n').filter(Boolean)) lines.push(`role-model ${line}`);
+  const mainTools = join(evalDir, 'main-tools.txt');
+  if (existsSync(mainTools)) lines.push(...readFileSync(mainTools, 'utf8').split('\n').filter(Boolean));
   return lines;
 };
 
