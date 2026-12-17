@@ -175,6 +175,7 @@ const cleanUp = () => {
 };
 const makeCopy = () => {
   scratch = mkdtempSync(join(tmpdir(), 'prove-test-'));
+  const links = [];
   for (const path of listed) {
     const from = join(root, path);
     const to = join(scratch, path);
@@ -191,11 +192,17 @@ const makeCopy = () => {
       // or a relative one that climbs out of the copy and back in.
       if (isAbsolute(link) && (names(link) || inside(realOrNull(link) ?? link))) throw new LinkBack(path);
       symlinkSync(link, to);
-      const reached = realOrNull(to);
-      if (reached && inside(reached)) throw new LinkBack(path);
+      links.push(path);
     }
     else if (stat.isDirectory()) cpSync(from, to, { recursive: true, verbatimSymlinks: true });
     else copyFileSync(from, to); // keeps the mode, so a test script stays executable
+  }
+  // Once every link is in the copy: a link that reaches the project, also
+  // through a later link (dangling while it was made), or by climbing out of
+  // the copy and back in, would run the real files.
+  for (const path of links) {
+    const reached = realOrNull(join(scratch, path));
+    if (reached && inside(reached)) throw new LinkBack(path);
   }
   for (const name of DEPENDENCIES) {
     if (existsSync(join(root, name)) && !existsSync(join(scratch, name))) symlinkSync(join(root, name), join(scratch, name));

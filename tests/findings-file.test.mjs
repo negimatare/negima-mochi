@@ -687,3 +687,29 @@ test('every git call that takes a revision ends the options first', () => {
   assert.ok(calls.length >= 4, `found ${calls.length} calls`);
   for (const call of calls) if (!call.includes("'--show-toplevel'") && !call.includes("'HEAD'")) assert.match(call, /'--end-of-options'/, call);
 });
+
+test('a tracked .Reviews in another letter case is refused, and an untracked one on a case-insensitive disk too', () => {
+  const dir = tempDir('findings-file-case-');
+  sh(dir, 'git init -q -b main && mkdir -p .Reviews');
+  writeFileSync(join(dir, '.Reviews/REV-20261201-42.json'), planted(dir));
+  commit(dir, 'a planted review in another case');
+  const tracked = run(dir, 'open', '--id', '42');
+  assert.equal(tracked.status, 1);
+  assert.match(tracked.stderr, /git tracks \.Reviews\/REV-20261201-42\.json/);
+  // Untracked: only a case-insensitive disk makes .Reviews/ the .reviews/
+  // folder; there the real path's letter case tells them apart.
+  sh(dir, 'git rm -q -r --cached .Reviews && git -c user.name=shop -c user.email=shop@example.com commit -q -m untrack');
+  if (existsSync(join(dir, '.reviews'))) assert.match(run(dir, 'open', '--id', '42').stderr, /\.reviews is really \.Reviews/);
+});
+
+test('a skipped `other` finding hides only itself: a far line or another claim is new', () => {
+  const dir = started();
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding({ class: 'other', claim: 'Something odd.' })]));
+  ok(dir, 'answer', '--id', '42', 'S-1', '--verdict', 'not-worth-it', '--reason', 'one caller', '--by', 'user');
+  const far = ok(dir, 'merge', '--id', '42', '--round', '2', finder(dir, [finding({ class: 'other', line: 200, claim: 'Something odd.' })]));
+  assert.equal(far.added.length, 1, 'a far line');
+  const other = ok(dir, 'merge', '--id', '42', '--round', '3', finder(dir, [finding({ class: 'other', claim: 'The export drops the last row.' })]));
+  assert.equal(other.added.length, 1, 'another claim');
+  const again = ok(dir, 'merge', '--id', '42', '--round', '3', finder(dir, [finding({ class: 'other', claim: 'something  odd' })]));
+  assert.deepEqual(again.added, [], 'the same claim at the same line, written another way');
+});

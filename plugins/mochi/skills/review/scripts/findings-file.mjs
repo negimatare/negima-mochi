@@ -63,7 +63,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addedLines } from './diff-lines.mjs';
-import { hostileState } from './state-dirs.mjs';
+import { hostileState } from '../../../scripts/state-dirs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PRESETS = JSON.parse(readFileSync(join(HERE, 'review-presets.json'), 'utf8'));
@@ -190,6 +190,14 @@ const same = (a, b) => a.path === b.path && a.class === b.class;
 // the bug is: two `other` findings are two. Across rounds, `same` still
 // matches an `other` finding with its earlier self (a repeat, a skip).
 const mergeable = (a, b) => same(a, b) && a.class !== 'other';
+// An earlier `other` finding is the same one only at a near line with the
+// same claim: its class says nothing, so a skip of one never hides another.
+const claimText = (finding) => {
+  let text = String(finding.claim ?? '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+  while (text.endsWith('.') || text.endsWith('!')) text = text.slice(0, -1).trimEnd();
+  return text;
+};
+const sameEarlier = (earlier, finding) => same(earlier, finding) && (finding.class !== 'other' || (near(earlier, finding) && claimText(earlier) === claimText(finding)));
 
 // The initial of the area's folder ("TypeScript — server/" gives S), else of
 // its name.
@@ -332,7 +340,7 @@ const commands = {
         first.hint === 'nit' ? 'nit' : first.added && first.line && !(cited && cited.has(first.line)) ? 'pre-existing' : 'important';
       // Only findings that came before this merge: one finder's two findings
       // are not repeats of each other.
-      const earlier = data.findings.filter((finding) => same(finding, first) && !added.includes(finding.id));
+      const earlier = data.findings.filter((finding) => sameEarlier(finding, first) && !added.includes(finding.id));
       const skipped = earlier.find((finding) => finding.state === 'skipped' && RANK[tag] <= RANK[finding.tag]);
       const open = earlier.find((finding) => finding.state === 'open' && near(finding, first));
       const reason = skipped

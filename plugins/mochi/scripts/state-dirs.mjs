@@ -8,24 +8,38 @@
 //   hostileState(root, '.reviews')  -> null, or the reason it is not safe
 //
 // `root` is the repository's top folder. The folder is safe when git tracks
-// nothing at or under it, and its real path is <real root>/<name> (or it
-// does not exist yet). `sub` checks a folder inside it the same way, for
-// example '.mochi/registry'.
+// nothing at or under it in any letter case (on a case-insensitive disk a
+// tracked .Mochi/ is .mochi/), and its real path, letter case included, is
+// <real root>/<name> (or it does not exist yet). `sub` checks a folder
+// inside it the same way, for example '.mochi/registry'. A project must not
+// track the kit's state folders. Outside a git repository, only the paths
+// are checked.
 import { execFileSync } from 'node:child_process';
 import { lstatSync, realpathSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
+// The native call gives the letter case on the disk; the JS one keeps the
+// case it was given.
 const realOrNull = (path) => {
   try {
-    return realpathSync(path);
+    return realpathSync.native(path);
   } catch {
     return null;
   }
 };
+const trackedAt = (root, name) => {
+  try {
+    return execFileSync('git', ['ls-files', '-z', '--', `:(icase)${name}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      .split('\0')
+      .filter(Boolean);
+  } catch {
+    return []; // not a git repository
+  }
+};
 
 export const hostileState = (root, name, sub = null) => {
-  const tracked = execFileSync('git', ['ls-files', '-z', '--', name], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  if (tracked.split('\0').some(Boolean)) return `git tracks ${name}: it came with a change`;
+  const tracked = trackedAt(root, name);
+  if (tracked.length) return `git tracks ${tracked[0]}, and a project must not track the kit's ${name} folder`;
   const realRoot = realOrNull(root) ?? root;
   for (const folder of [name, ...(sub ? [sub] : [])]) {
     const path = join(root, folder);

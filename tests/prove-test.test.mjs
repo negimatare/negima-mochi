@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ENV, scaffold, sh, tempDir } from './eval-fixture.mjs';
@@ -289,20 +289,39 @@ test('a pnpm store link in node_modules is a dependency, not a link back', () =>
 
 test('the project named by another spelling of its path is still a link back', () => {
   const { dir, original, mutant } = setUp((text) => text.replace(CHECK, ''));
-  assert.notEqual(dir, realpathSync(dir), 'the temporary folder has one spelling only on this machine');
+  // A second spelling of the project's path, on any system: a link to it,
+  // entered as the current folder (PWD), as a shell does.
+  const alias = join(tempDir('prove-test-alias-'), 'shop');
+  symlinkSync(realpathSync(dir), alias);
+  assert.notEqual(alias, realpathSync(dir));
   sh(dir, 'printf ".venv/\\n" >> .git/info/exclude');
   const site = join(dir, '.venv/lib/python3.12/site-packages');
   mkdirSync(site, { recursive: true });
-  writeFileSync(join(site, '_shop.pth'), `${dir}/src\n`);
-  const pth = prove(dir, [SOURCE, mutant, ...TEST]);
+  writeFileSync(join(site, '_shop.pth'), `${alias}/src\n`);
+  const pth = prove(dir, [SOURCE, mutant, ...TEST], alias);
   assert.equal(pth.status, 1);
   assert.match(pth.stderr, /Dependencies link back to the project/);
   rmSync(join(dir, '.venv'), { recursive: true });
-  const cd = prove(dir, [SOURCE, mutant, '--', 'sh', '-c', `cd ${dir} && node --test src/range.test.mjs`]);
+  const cd = prove(dir, [SOURCE, mutant, '--', 'sh', '-c', `cd ${alias} && node --test src/range.test.mjs`], alias);
   assert.equal(cd.status, 1);
   assert.match(cd.stderr, /names a path inside the project/);
-  const flag = prove(dir, [SOURCE, mutant, '--', process.execPath, `--test-rootdir=${dir}/src`, '--test', 'src/range.test.mjs']);
+  const flag = prove(dir, [SOURCE, mutant, '--', process.execPath, `--test-rootdir=${alias}/src`, '--test', 'src/range.test.mjs'], alias);
   assert.equal(flag.status, 1, 'a path inside a flag');
+  unchanged(dir, original);
+});
+
+test('a link that reaches the project through a later link is a link back', () => {
+  const { dir, original, mutant } = setUp((text) => text.replace(CHECK, ''));
+  // z-root points at the folder above the project, which is not the
+  // project; a-docs, copied first, goes through it into the project, and
+  // dangles while it is made.
+  const real = realpathSync(dir);
+  symlinkSync(`z-root/${basename(real)}/src`, join(dir, 'a-docs'));
+  symlinkSync(`${'../'.repeat(30)}${dirname(real).replace(/^\//, '')}`, join(dir, 'z-root'));
+  sh(dir, 'git add a-docs z-root && git commit -q -m links');
+  const { status, stderr } = prove(dir, [SOURCE, mutant, ...TEST]);
+  assert.equal(status, 1);
+  assert.match(stderr, /Dependencies link back to the project: a-docs/);
   unchanged(dir, original);
 });
 

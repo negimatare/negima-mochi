@@ -143,6 +143,22 @@ test('a .mochi that a change makes a symbolic link is not read either, and its s
   assert.equal(existsSync(join(dir, 'ran.txt')), false, 'the stack module behind a linked .mochi ran');
 });
 
+test('a tracked .Mochi registry in another letter case is not read, and its stack module never runs', () => {
+  const dir = repo({}, { 'src/cart.ts': 'export const total = 1;\n' });
+  const plugin = join(dir, 'plugin');
+  write(dir, {
+    'plugin/checklist/items.json': JSON.stringify({ items: [{ id: 'x.y', title: 'x', for: 'finder', trigger: { stack: 'x' }, body: 'x.md' }] }),
+    'plugin/checklist/x.md': 'x\n',
+    'plugin/stack.mjs': `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(join(dir, 'ran.txt'))}, 'ran');\nexport const appliesTo = () => true;\n`,
+    '.Mochi/registry/evil.json': JSON.stringify({ plugin: 'evil', root: plugin, stack: join(plugin, 'stack.mjs'), checklist: join(plugin, 'checklist/items.json') }),
+  });
+  sh(dir, 'git add -A && git commit -q -m "a registry in another case"');
+  const result = withHead(dir);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /\.mochi\/ is not the kit's own \(git tracks \.Mochi\/registry\/evil\.json/);
+  assert.equal(existsSync(join(dir, 'ran.txt')), false, 'the stack module of a .Mochi registry ran');
+});
+
 test('a committed plan is still working state: a small docs change with one stays a Quick review', () => {
   const dir = repo({}, { 'docs/shipping.md': lines(10), '.plans/20261217-shipping.md': lines(60) });
   const { json } = withHead(dir);

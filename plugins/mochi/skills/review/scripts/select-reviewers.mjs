@@ -34,7 +34,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { addedLines, removedLines } from './diff-lines.mjs';
-import { hostileState } from './state-dirs.mjs';
+import { hostileState } from '../../../scripts/state-dirs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PRESETS_FILE = join(HERE, 'review-presets.json');

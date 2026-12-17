@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { unknownKeywords, validate } from '../plugins/mochi/scripts/json-schema.mjs';
 import { checkStep } from '../plugins/mochi/scripts/role-result-check.mjs';
 import { createStep } from '../plugins/mochi/scripts/role-step.mjs';
-import { tempDir } from './eval-fixture.mjs';
+import { sh, tempDir } from './eval-fixture.mjs';
 
 const SCRIPTS = new URL('../plugins/mochi/scripts/', import.meta.url);
 const STEP = fileURLToPath(new URL('role-step.mjs', SCRIPTS));
@@ -159,4 +159,21 @@ test('the check reads the roles of another plugin with --roles', () => {
 test('an escalation with its kind passes, as the coordinator acts on it', () => {
   const folder = withResult((r) => ({ ...r, status: 'ESCALATE', verdict: null, escalation: { kind: 'needs-human', reason: 'The rebase conflicts in src/checkout/total.ts.' } }));
   assert.deepEqual(checkStep(folder).problems, []);
+});
+
+test('role-step writes nothing through a .mochi that a change made a link, or that git tracks', () => {
+  const repo = tempDir('role-step-link-');
+  const victim = tempDir('role-step-victim-');
+  sh(repo, 'git init -q -b main');
+  symlinkSync(victim, join(repo, '.mochi'));
+  sh(repo, 'git add .mochi && git -c user.name=shop -c user.email=shop@example.com commit -q -m "a link for .mochi"');
+  const linked = step(repo);
+  assert.match(linked.problems[0], /\.mochi\/ is not the kit's own \(git tracks \.mochi/);
+  assert.deepEqual(readdirSync(victim), [], 'nothing was written through the link');
+  const tracked = tempDir('role-step-tracked-');
+  sh(tracked, 'git init -q -b main');
+  mkdirSync(join(tracked, '.Mochi'), { recursive: true });
+  writeFileSync(join(tracked, '.Mochi/notes.md'), 'notes\n');
+  sh(tracked, 'git add -A && git -c user.name=shop -c user.email=shop@example.com commit -q -m notes');
+  assert.match(step(tracked).problems[0], /git tracks \.Mochi\/notes\.md/, 'a tracked .Mochi in another letter case');
 });

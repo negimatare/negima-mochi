@@ -64,7 +64,7 @@ cat > "$step/request.json" <<X
       "claim": "Free shipping starts below the threshold: an order of 49.99 ships free.",
       "consequence": "Every order under 50 loses the shipping fee.",
       "evidence": "src/shipping.ts:5 compares total with FREE_FROM",
-      "fix": "Compare with >= instead.",
+      "fix": "Make orders under the threshold pay the fee.",
       "hint": "important"
     },
     "diff": "$PWD/$step/area.diff",
