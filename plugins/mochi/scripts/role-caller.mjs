@@ -163,9 +163,11 @@ export const callerOf = (input, root = ROOT) => {
   const message = firstMessage(input);
   let role = null;
   let name = type;
+  let plugin = pluginName(root);
   let access;
   if (type.includes(':')) {
-    const [plugin, agent] = [type.slice(0, type.indexOf(':')), type.slice(type.indexOf(':') + 1)];
+    const agent = type.slice(type.indexOf(':') + 1);
+    plugin = type.slice(0, type.indexOf(':'));
     const at = pluginRoot(plugin, repo, root);
     if (!at) return { kind: 'other' };
     name = agent;
@@ -183,7 +185,7 @@ export const callerOf = (input, root = ROOT) => {
     name = role;
     access = roles[role].access;
   } else return { kind: 'other' };
-  const caller = { kind: 'agent', access, role, name, repo, cwd, folder: null, fallback: false, agentId: input.agent_id };
+  const caller = { kind: 'agent', access, role, name, plugin, repo, cwd, folder: null, fallback: false, agentId: input.agent_id };
   if (access !== 'read-only' || !repo) return caller;
   if (message === null) return { ...caller, fallback: true };
   return { ...caller, folder: boundFolder(message, repo, roles) };

@@ -100,6 +100,8 @@ files a review skips.
 
 The kit adds no MCP servers, no hosted review and no CI changes. Its hooks run
 only local commands. It uses only the tools that your project has installed.
+A hook keeps its reviewers read-only: they change no file of your project, and
+run its tests only in a scratch copy.
 
 ---
 

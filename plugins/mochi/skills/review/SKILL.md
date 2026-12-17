@@ -115,6 +115,11 @@ each `CLAUDE.md`, and write the command, its exit code and its output to
 `$TMPDIR/review-<area slug>-tools.txt`. A `CLAUDE.md` with no typecheck or
 lint line gives no file; say so in one line.
 
+When that `CLAUDE.md` has a `## Dead-code check` block, run its command
+from the same folder too, and write the command, its exit code and its
+output to `$TMPDIR/review-<area slug>-dead-code.txt`, for the hygiene
+checklist (step 5). The reviewers are read-only and never run it.
+
 On a pull request that another person wrote (`own: false`), these commands
 run their code, as a lint config is code. Ask one time, before running
 them, and say that a yes also lets the verifiers run the pull request's
@@ -201,6 +206,8 @@ JSON
   `gate` (the tools file, when there is one),
   `standards` (`${CLAUDE_PLUGIN_ROOT}/principles/core.md`,
   `${CLAUDE_PLUGIN_ROOT}/principles/code.md`, the owning `CLAUDE.md`),
+  `dead-code` (the area's dead-code file of step 4, for a hygiene reviewer
+  and for the finder that applies the hygiene checklist at `quick` depth),
   `intent` (the plan path, or `$TMPDIR/review-<n>-description.md` with the
   pull request's title and body), `prior` (the findings file's path from
   round 2 on), `review-md` (when select-reviewers gives `review-md: true`:

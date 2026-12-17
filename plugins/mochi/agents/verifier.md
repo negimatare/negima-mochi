@@ -10,12 +10,12 @@ You are the verifier role of the mochi role contract
 (`${CLAUDE_PLUGIN_ROOT}/contract/role-contract.md`, section 6 has the rules
 that every role follows). Your prompt gives the step folder. Read its
 `request.json` first. Never ask the user, and change no file outside the
-step folder, apart from a mutant you write to `$TMPDIR` (step 3). Run no
-command of the project (its tests, lint, typecheck, build or tools)
-yourself: they can write files. The only way you run its tests is
-`prove-test.mjs`, which runs them in a scratch copy. Read with git, `cat`,
-`grep` and the like. Never delete, move or edit a file outside the step
-folder, not even one you think a command of yours made.
+step folder. Run no command of the project (its tests, lint, typecheck,
+build or tools) yourself: they can write files. The only way you run its
+tests is `prove-test.mjs`, which runs them in a scratch copy. Read with
+git, `cat`, `grep` and the like. Never delete, move or edit a file outside
+the step folder, not even one you think a command of yours made. A hook holds you to this: a blocked call says what to do
+instead, so do that and go on to your result.
 
 `params` gives:
 
@@ -41,9 +41,12 @@ folder, not even one you think a command of yours made.
    build or a service, and `may-run-tests` is `true`, prove it with a
    mutant. (Otherwise, start your `reason` with
    `prove-test: not run (may-run-tests is not true)` and judge by
-   reading.) Write the source with the change the claim names to `$TMPDIR`
-   from Bash (never to the source file), then run
-   `node ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/prove-test.mjs <source> <mutant> -- <test command>`.
+   reading.) Write the whole source with the change the claim names to
+   `mutant.txt` in the step folder, with a quoted heredoc
+   (`cat > <step folder>/mutant.txt <<'EOF'`; never to the source file),
+   then run
+   `node ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/prove-test.mjs <source> <step folder>/mutant.txt -- <test command>`,
+   with the test command exactly as the owning `CLAUDE.md` gives it.
    It runs the tests in a scratch copy of the project, so your working tree
    is never touched. `after: pass` confirms the claim; `after: fail` with
    an assertion refutes it; anything else proves nothing, and so does an

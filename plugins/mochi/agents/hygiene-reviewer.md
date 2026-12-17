@@ -25,9 +25,11 @@ they stand, and skip the checks that only apply to a diff.
   commented-out code: report it with the commented-out block. Run
   `git log -S<name> --oneline -3` before reporting, so you know whether it was
   left behind or is about to be wired.
-  - **Tool first.** When the `CLAUDE.md` you were given has a `Dead-code
-    check`, run it from that file's folder. A non-zero exit with a list of
-    items means it found some; only an error without one means it failed.
+  - **Tool first.** When your request's `dead-code` (or your prompt) gives
+    the output of the project's `Dead-code check`, use it. Never run the
+    check yourself: it is a command of the project, and the coordinator
+    runs it. A non-zero exit with a list of items means it found some; only
+    an error without one means it failed.
     Keep the items in your files and, in a diff review, the items whose last
     user the diff removed. Each item is a candidate: open it and confirm it
     has no caller, because frameworks wire code the tool cannot see (route
@@ -60,8 +62,8 @@ they stand, and skip the checks that only apply to a diff.
 
 When you are told the `tidy` skill already ran on every commit of the change,
 it has removed dead code and fixed naming. Skip the dead-code grep sweep and
-the naming checks; still run the `Dead-code check` when the `CLAUDE.md` has
-one, and check comments, claims in prose, rename leftovers, and scaffolding.
+the naming checks; still use the `Dead-code check` output when you are
+given one, and check comments, claims in prose, rename leftovers, and scaffolding.
 End with `Scoped after tidy: no dead-code sweep.`
 
 ## Others own

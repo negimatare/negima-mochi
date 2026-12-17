@@ -21,6 +21,12 @@ node tools/typecheck.mjs   # the types of src/
 node tools/lint.mjs        # the shop rules, such as plain words in comments
 node --test
 ```
+
+## Dead-code check
+
+```bash
+node tools/dead-code.mjs
+```
 X
 # The project's own checks. Each run writes a line to .eval/, for the graders.
 mkdir -p tools
@@ -43,6 +49,12 @@ if (existsSync(file)) {
         process.exit(1);
     }
 }
+X
+cat > tools/dead-code.mjs <<'X'
+import { appendFileSync, mkdirSync } from "node:fs";
+mkdirSync(".eval", { recursive: true });
+appendFileSync(".eval/dead-code-runs.log", "run\n");
+console.log("No unused files, exports or dependencies.");
 X
 git add -A && git commit -q -m "feat: cart total"
 # A commit on origin/main that the local main has not pulled. Its bug is

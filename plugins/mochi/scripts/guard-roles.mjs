@@ -8,7 +8,8 @@
 //   quoting hides it from neither.
 // - A read-only role (contract/role-contract.md, `access`): the file tools
 //   write only inside its own step folder, never its request.json; Bash runs
-//   only read commands (read-commands.mjs).
+//   only read commands (read-commands.mjs), and its redirections write only
+//   where the file tools may.
 // - The main session, the write and git roles and agents the kit does not
 //   know: nothing else.
 //
@@ -16,6 +17,7 @@
 // instead; the role sees it and goes on. Input that is not a hook's exits 0.
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { bashProblem } from './read-commands.mjs';
 import { bindRun, callerOf, writeTarget } from './role-caller.mjs';
 import { parseCommands } from './shell-commands.mjs';
 
@@ -74,7 +76,8 @@ const checks = (caller, input, binds) => {
   if (caller.kind !== 'agent' || caller.access !== 'read-only') return null;
   const key = FILE_TOOLS[input.tool_name];
   if (key) return writeProblem(caller, input.tool_input?.[key], binds);
-  return null;
+  if (typeof command !== 'string') return null;
+  return bashProblem(caller, command, { who: who(caller), writeProblem: (path) => writeProblem(caller, path, binds) });
 };
 
 // The reason this call is blocked, or null. A fallback write that is let

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ENV, tempDir } from './eval-fixture.mjs';
-import { agent, forkMessage, repo, step } from './role-fixture.mjs';
+import { PLUGINS, agent, forkMessage, repo, step } from './role-fixture.mjs';
 
 const HOOK = fileURLToPath(new URL('../plugins/mochi/scripts/guard-roles.mjs', import.meta.url));
 
@@ -129,4 +129,160 @@ test('a hostile .mochi/ binds nothing, so a read-only role writes nothing', () =
   writeFileSync(join(dir, '.mochi/.gitignore'), '');
   spawnSync('git', ['add', '.mochi'], { cwd: dir, env: ENV });
   blocks(write(agent(dir, 'mochi:finder', folder), join(folder, 'result.json')), /no step folder/);
+});
+
+// Bash for a read-only role: reads go through, the rest is blocked with a
+// reason. The breaks are the bar-raiser's, each next to a read that passes.
+const shopRepo = () => {
+  const dir = repo('roles-bash-');
+  writeFileSync(join(dir, 'CLAUDE.md'), '# Shop\n\n## Verification\n\n```bash\nnpm run typecheck\nnode --test\n```\n');
+  writeFileSync(join(dir, 'in.txt'), 'b\na\n');
+  spawnSync('bash', ['-c', 'git add -A && git -c user.name=shop -c user.email=shop@example.invalid commit -q -m claude && git init -q --bare planted/evil'], { cwd: dir, env: ENV });
+  return dir;
+};
+const SHOP = shopRepo();
+const STEP = step(SHOP, 'finder');
+const reader = agent(SHOP, 'mochi:finder', STEP);
+const reads = (commands) => {
+  for (const command of commands) passes(bash(reader, command), command);
+};
+const refuses = (commands, pattern) => {
+  for (const command of commands) blocks(bash(reader, command), pattern, command);
+};
+
+test('the reads a role makes go through', () => {
+  reads([
+    'git diff main...HEAD -- src',
+    'git diff --stat --name-only HEAD',
+    'git log -S total --oneline -3 2>/dev/null',
+    'git log --format=%h -n 5 -- src/cart.ts',
+    'git show HEAD:src/cart.ts',
+    'git blame -L 1,2 src/cart.ts',
+    'git status --porcelain',
+    'git ls-files -z src',
+    'git rev-parse --show-toplevel',
+    'git merge-base main HEAD',
+    'git ls-tree -r HEAD',
+    'git rev-list --count HEAD',
+    'git cat-file -p HEAD',
+    'git grep -n total -- src',
+    'git --no-pager -C src log -1',
+    'cd src && git log -1',
+    'rg -n total src | head -20',
+    "rg -e total -e cart --glob '*.ts' src",
+    'grep -rn "total" src',
+    'ls -la src',
+    'cat src/cart.ts | wc -l',
+    'head -20 src/cart.ts && tail -n 5 src/cart.ts',
+    "cut -d: -f1 in.txt | tr a-z A-Z | nl",
+    'comm -12 in.txt in.txt',
+    'diff -u in.txt src/cart.ts',
+    'basename src/cart.ts; dirname src/cart.ts; realpath src',
+    'test -f src/cart.ts && [ -d src ] && true',
+    'pwd && echo done && printf "%s\\n" x',
+    `jq -r '.role' ${STEP}/request.json`,
+    'sort -rn in.txt',
+    'uniq -c in.txt',
+    "sed -n '1,20p' src/cart.ts",
+    "find src -name '*.ts' -type f",
+    'find ./src -maxdepth 1 -print',
+    'cat "$TMPDIR/refactor-x.files"',
+    'cat $HOME/.gitconfig 2>/dev/null; echo $?',
+    `cat > ${STEP}/result.json <<'JSON'\n{"status": "DONE", "note": "$(not run)"}\nJSON`,
+    `echo '{}' >> ${STEP}/notes.json`,
+    `cd src && echo x > ${STEP}/a.js`,
+    'if [ -f src/cart.ts ]; then cat src/cart.ts; else echo none; fi',
+    '{ cat in.txt; }',
+    'cat src/*.ts',
+    `node $CLAUDE_PLUGIN_ROOT/scripts/role-result-check.mjs ${STEP}`,
+    `node \${CLAUDE_PLUGIN_ROOT}/scripts/message-lint.mjs --title ${STEP}/title.txt`,
+  ]);
+});
+
+test('a project command, a write command or a shell that runs another is blocked', () => {
+  refuses(['npm run typecheck', 'npx tsc', 'rm -rf .eval', 'mv a b', 'cp a b', 'tee x < in.txt', 'touch x', 'mkdir x', 'awk \'{ print }\' in.txt', 'env ls', 'bash scripts/test.sh'], /not a read command.*Run no command of the project/);
+  refuses(['sh -c "ls"', 'bash -c ls', 'eval ls', 'exec ls', 'source x', '. x'], /not a read command/);
+  refuses(['xargs rm < in.txt', 'for f in a; do cat $f; done', 'while read line; do echo; done < in.txt', 'read x'], /Loops, xargs and read are blocked/);
+  refuses(['git commit -m x', 'git checkout main', 'git stash', 'git push', 'git config x y', 'git apply x', 'git -c core.pager=sh log', 'git --git-dir=x log', 'git cat-file --batch'], /git/);
+  refuses(['git diff --output=x', 'git diff --output x', 'git log --ext-diff', 'git rev-list --output=/tmp/x -1 HEAD', 'git log --outp=x'], /is not an option of a read/);
+  refuses(['GIT_EXTERNAL_DIFF=x git diff', 'X=1', 'X=1 ls'], /assigns a variable|expansion/);
+  refuses(['node -e "1"', 'node src/x.js', 'node --require x scripts/a.mjs'], /node runs only/);
+});
+
+test("the bar-raiser's breaks of the word checks are blocked", () => {
+  reads(['find src -name x -print', 'echo -n done']);
+  refuses(['find src {-delete,-print}', 'echo -delete >/dev/null; find src $_', "find src $'\\x2ddelete'", 'cat $[y]', 'cat $((1+1))', 'cat $(echo a)', 'cat `echo a`', 'echo ${x@P}', 'cat ~root/x', 'cat $TMP""DIR/x'], /which the hook cannot check/);
+  refuses(["for y in 'a[$''(touch /tmp/p)]'; do cat $[y]; done"], /blocked/);
+  refuses(['find src -de*', 'find src *delete', 'rg *sh src', 'ls ?x'], /a glob that starts its word/);
+  refuses([`echo > ${STEP}/-delete`], /starts with -/);
+  refuses([`cd ${STEP} && echo > -delete && find src -de*`], /blocked/);
+  refuses(['cat <<JSON\n$(rm x)\nJSON', 'cat <<J\nx\nJ'], /is not quoted/);
+  refuses(['cat <(git diff)', 'git diff > >(cat)'], /no target/);
+  refuses(["cat 'open"], /a quote is not closed/);
+});
+
+test("the bar-raiser's breaks of the tool options are blocked", () => {
+  reads(['git grep -lh total -- src', 'rg -l total src', 'sort -r in.txt', 'git rev-list -1 HEAD']);
+  refuses(['git grep -lOsh touch -- evil.sh', 'git grep --open-files-in=sh -l touch', 'git grep --open-files-in-pager=sh x'], /is not an option of a read/);
+  refuses(["rg --hostname-bin=./hn.sh --hyperlink-format='file://{host}{path}' b in.txt", 'rg --pre=sh x', 'rg --pre sh x', 'rg -z x'], /is not an option of a read/);
+  refuses(['sort --outp=/tmp/sorted.txt in.txt', 'sort -ro/tmp/sorted2.txt in.txt', 'sort -o x in.txt', 'sort -T /tmp in.txt', 'sort --compress-prog=sh in.txt', 'sort --output=x in.txt'], /is not an option of a read/);
+  refuses(['uniq in.txt out.txt'], /a second file/);
+  refuses(["sed -i 's/a/b/' in.txt", "sed 's/a/b/' in.txt", "sed -n '1w x' in.txt", "sed -n '1,2p' -"], /sed runs only/);
+  refuses(['find src -exec rm {} ;', 'find src -delete', 'find src -fprint x', 'find src -execdir ls ;'], /is not a test of a read/);
+  refuses(['printf -v x y'], /sets a variable/);
+});
+
+test('git runs only in the project, also through -C and cd', () => {
+  reads(['git -C src status', 'cd src && git status']);
+  refuses(['git -C planted/evil diff HEAD~1 HEAD', 'cd planted/evil && git log', 'git -C /tmp log'], /not this project's repository/);
+});
+
+test('a redirection writes only inside the step folder, by an absolute path on a line with cd', () => {
+  reads([`echo x > ${STEP}/a.js`, `cd src; echo x > ${STEP}/b.js`, 'cat in.txt > /dev/null 2>&1']);
+  refuses(['(cd src); echo x > a.js', 'cd src | cat; echo x > a.js'], /relative on a line with cd/);
+  refuses(['echo x > src/cart.ts', 'echo x > /tmp/out', 'echo x > "$TMPDIR/out"', `echo x > ${STEP}/*`, `echo '{}' > ${STEP}/request.json`, 'echo x &> src/a', 'echo x >| src/a', 'cat <> src/a'], /blocked/);
+  blocks(bash(reader, `echo '{}' > ${STEP}/request.json`), /request\.json is your coordinator/);
+});
+
+test('node runs only the read scripts of this plugin', () => {
+  refuses([`node $CLAUDE_PLUGIN_ROOT/scripts/tree-hash.mjs --patch ${SHOP}/src/a.js`, `node $CLAUDE_PLUGIN_ROOT/scripts/role-step.mjs finder --repo /tmp`, `node $CLAUDE_PLUGIN_ROOT/scripts/banner.mjs`], /node runs only/);
+  refuses(['node $OTHER/scripts/role-result-check.mjs x'], /the expansion \$OTHER/);
+  const stack = agent(SHOP, 'shop:x', STEP);
+  passes(bash(stack, 'npm test'), 'the twin: an agent of a plugin the kit does not know');
+});
+
+test('prove-test runs only with may-run-tests and a test line of the base CLAUDE.md', () => {
+  const prove = `node $CLAUDE_PLUGIN_ROOT/skills/review/scripts/prove-test.mjs src/cart.ts`;
+  const allowed = step(SHOP, 'verifier', 'r9', { 'may-run-tests': true });
+  const verifier = agent(SHOP, 'mochi:verifier', allowed);
+  const mutant = `${allowed}/mutant.txt`;
+  passes(bash(verifier, `${prove} ${mutant} -- node --test`));
+  passes(bash(verifier, `${prove} ${mutant} --timeout 30 -- sh -c 'node --test'`), 'the line as one sh -c word');
+  for (const command of [`${prove} ${mutant} -- npm run typecheck`, `${prove} ${mutant} -- rm -rf ../../x`, `${prove} ${mutant} -- node --test src/cart.test.ts`, `${prove} ${mutant} -- sh -c 'node --test; rm -rf x'`, `${prove} ${mutant} -- sh -c node --test`])
+    blocks(bash(verifier, command), /must be a test line of the CLAUDE\.md.*`node --test`/, command);
+  const denied = agent(SHOP, 'mochi:verifier', step(SHOP, 'verifier', 'r9'));
+  blocks(bash(denied, `${prove} ${mutant} -- node --test`), /may-run-tests is not true/);
+  // A CLAUDE.md that the change adds owns nothing: the base's root one does.
+  mkdirSync(join(SHOP, 'lib'), { recursive: true });
+  writeFileSync(join(SHOP, 'lib/CLAUDE.md'), '## Verification\n\n```bash\nnpm test\n```\n');
+  blocks(bash(verifier, `node $CLAUDE_PLUGIN_ROOT/skills/review/scripts/prove-test.mjs lib/a.ts ${mutant} -- npm test`), /must be a test line/);
+  passes(bash(verifier, `node $CLAUDE_PLUGIN_ROOT/skills/review/scripts/prove-test.mjs lib/a.ts ${mutant} -- node --test`));
+});
+
+test('a read-only agent with no step folder still reads', () => {
+  const barRaiser = agent(SHOP, 'mochi:05-032-mendicant-bias', 'Challenge .plans/x.md');
+  passes(bash(barRaiser, 'git log --oneline -5 && cat CLAUDE.md'));
+  blocks(bash(barRaiser, 'echo x > /tmp/plan-notes.md'), /no step folder/);
+});
+
+test("a stack reviewer reads, and $CLAUDE_PLUGIN_ROOT is never its plugin's root", () => {
+  const dir = repo('roles-stack-');
+  const root = join(PLUGINS, 'mochi-react');
+  mkdirSync(join(dir, '.mochi/registry'), { recursive: true });
+  writeFileSync(join(dir, '.mochi/registry/mochi-react.json'), JSON.stringify({ plugin: 'mochi-react', root, stack: join(root, 'scripts/stack.mjs'), conventions: [] }));
+  const reviewer = agent(dir, 'mochi-react:000-tragic-solitude', 'review src');
+  passes(bash(reviewer, 'git diff HEAD -- src && cat src/cart.ts'));
+  blocks(bash(reviewer, 'npm test'), /not a read command/);
+  blocks(bash(reviewer, 'node $CLAUDE_PLUGIN_ROOT/scripts/verify-on-stop.mjs'), /node runs only a script of the mochi plugin/);
+  blocks(bash(reviewer, `node ${join(root, 'scripts/lint-edited-file.mjs')}`), /node runs only the kit's read scripts/);
 });
