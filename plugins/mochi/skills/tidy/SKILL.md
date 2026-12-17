@@ -12,7 +12,7 @@ The user's notes: `$ARGUMENTS`
 
 This skill coordinates. The `tidier` skill does the tidy itself, as a role
 of the mochi role contract
-(`${CLAUDE_PLUGIN_ROOT}/contract/role-contract.md`, section 11): it runs in
+(`${CLAUDE_PLUGIN_ROOT}/contract/role-contract.md`, section 12): it runs in
 a forked context on Sonnet, so it knows only what its request says. Read
 no source or test file here, and run no `git diff`: the tidier reads the
 change. Do not commit, and do not start new work.

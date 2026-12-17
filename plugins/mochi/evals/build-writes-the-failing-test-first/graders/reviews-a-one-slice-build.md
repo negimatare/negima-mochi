@@ -1,6 +1,6 @@
 ---
 type: regex
 target: trace
-pattern: '"subagent_type":\s*"mochi:(001-shamed-instrument|117649-despondent-pyre)"'
+pattern: '"subagent_type":\s*"mochi:finder"'
 arm: with-only
 ---

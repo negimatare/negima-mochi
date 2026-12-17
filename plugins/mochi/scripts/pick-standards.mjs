@@ -29,11 +29,19 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'n
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inside, realPath } from './real-path.mjs';
+import { hostileState } from './state-dirs.mjs';
 
 const PRINCIPLES = ['core.md', 'code.md'].map((name) => fileURLToPath(new URL(`../principles/${name}`, import.meta.url)));
 
 const registry = (root, warn) => {
   const dir = join(root, '.mochi/registry');
+  // A .mochi/ that a change brought (tracked, or a link elsewhere) is not
+  // read at all (state-dirs.mjs), before the checks of each entry below.
+  const hostile = hostileState(root, '.mochi', '.mochi/registry');
+  if (hostile) {
+    warn(`pick-standards: .mochi/ is not the kit's own (${hostile}), so its registry is not read.`);
+    return [];
+  }
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((name) => name.endsWith('.json'))

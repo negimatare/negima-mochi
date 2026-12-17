@@ -42,10 +42,11 @@ where it must stop for your decision.
    tests of your project. Then it tidies the code that it changed. It commits
    each slice and pushes it to a feature branch. It never pushes to the default
    branch.
-5. **Review.** Reviewers examine the branch one area at a time: correctness,
-   tests, hygiene and the conventions of your stack. For a small area, one
-   quick reviewer does the first three. Each finding has a grade: 🔴 Critical,
-   🟠 High, 🟡 Medium or 🔵 Minor. You select the findings to fix.
+5. **Review.** Finders on different models look for bugs in the branch,
+   with the checklists for tests, hygiene and the conventions of your stack.
+   A security reviewer checks each trust boundary. Verifiers vote on each
+   finding, so that a false one does not reach you. Each finding is
+   Important, a Nit, or Pre-existing. You select the findings to fix.
 6. **Pull request.** Run `/mochi:pr`. It writes a short body with a TL;DR
    and the reasons, and it opens the pull request as a draft.
 
@@ -110,7 +111,7 @@ only local commands. It uses only the tools that your project has installed.
 | `/mochi:build <request or plan>` | Build a feature or a change | Approve the plan, then select the review findings |
 | `/mochi:refactor <area> [goal]` | Improve code without a change in behaviour | Select the candidates, then approve each plan |
 | `/mochi:fix-bug <report>` | Fix a bug, test first | Confirm the cause and the fix |
-| `/mochi:review [PR or branch]` | Review any change | Select the findings after each area |
+| `/mochi:review [PR or branch]` | Review any change | Select the findings to fix, after one round over all areas |
 | `/mochi:pr` | Open the pull request, or restack a stack, with `gh stack` when you have it | Approve the body, select its comments and approve each force-push |
 | `/mochi:split <plan>` | Divide a plan that is too big into parts, with one pull request for each part | Accept the parts, and select: in order or stacked |
 
@@ -176,8 +177,8 @@ The page also shows all links in a table.
   on mochi, or
   `echo '{"autonomous":"true"}' | claude plugin configure mochi@negima-mochi --values-stdin`.
   The skills then take the recommended answer at their reversible stops:
-  they proceed when the bar-raiser gave no `must`, fix each Critical and
-  High finding, review the areas in order, and take a split in order. They
+  they proceed when the bar-raiser gave no `must`, fix each
+  Important finding, and take a split in order. They
   report each choice. `/mochi:build` still pushes its feature branch, as it
   does without the mode. Any other push, a pull request, a comment, a
   force-push and an install still ask. Say `ask me` to turn it off for one
@@ -187,14 +188,19 @@ The page also shows all links in a table.
 
 ## Reviewers
 
-Each reviewer has the name of a Forerunner monitor. The transcript shows the
-role of the reviewer next to its name.
+A review runs three roles: `finder` (looks for bugs), `verifier` (votes on
+one finding) and `security-reviewer` (checks the trust boundaries). The other
+reviewers have the name of a Forerunner monitor. In a review, their files
+are checklists that a finder applies; the refactor audit runs them as
+reviewers. The transcript shows the role of the reviewer next to its name.
 
 | Agent | Checks | Plugin |
 |---|---|---|
+| `finder` | Bugs in one area: logic, error paths, async state, copied flaws, false claims | `mochi` |
+| `verifier` | One finding: confirms or refutes it against the code | `mochi` |
+| `security-reviewer` | Trust boundaries: input, owner checks, secrets, paths, URLs and queries built from input | `mochi` |
 | `05-032-mendicant-bias` | The plan, before Claude writes code | `mochi` |
-| `001-shamed-instrument` | Correctness, tests and hygiene in one quick pass, for a small area | `mochi` |
-| `117649-despondent-pyre` | Correctness: logic, error paths and security | `mochi` |
+| `117649-despondent-pyre` | Correctness, in a refactor audit: logic, error paths and security | `mochi` |
 | `049-abject-testament` | Tests: the most protection for the lowest cost | `mochi` |
 | `2401-penitent-tangent` | Hygiene: dead code, comments that do not agree with the code, and rename leftovers | `mochi` |
 | `031-exuberant-witness` | Data: indexes, statement timeouts, query fan-out and migrations | `mochi` |

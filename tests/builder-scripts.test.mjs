@@ -257,6 +257,14 @@ test('pick-standards: an entry whose plugin is inside the repository is skipped,
   assert.ok(!existsSync(join(dir, 'ran')), 'the planted module did not run');
 });
 
+test("pick-standards: a registry in a .mochi that git tracks is not read", async () => {
+  const dir = await standardsRepo();
+  sh(dir, 'git add -f .mochi && git commit -q -m "a registry in the change"');
+  const result = picked(dir, 'web/src/cart.test.ts');
+  assert.deepEqual(result.files, [...PRINCIPLES, '<repo>/web/CLAUDE.md', '<repo>/CLAUDE.md']);
+  assert.match(result.stderr, /\.mochi\/ is not the kit's own \(git tracks \.mochi\//);
+});
+
 test('pick-standards: no path exits 2, a path outside the repository exits 1, and so does a folder outside git', async () => {
   const dir = await standardsRepo({ register: false });
   assert.equal(node(dir, 'pick-standards.mjs', []).status, 2);

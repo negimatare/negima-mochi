@@ -23,7 +23,10 @@
 // "stack" matches on the stack alone.
 //
 // Prints one JSON object: depth, reason, lines, areas (name, files, lines,
-// boundary, items, security, roles), voters, skipped, rules-from. Exit 1 with
+// boundary, items, security, roles), voters, skipped, rules-from, review-md
+// (whether the base has a REVIEW.md). The registry is not read when .mochi/
+// is not the kit's own (git tracks something in it, or it links elsewhere:
+// state-dirs.mjs), as its entries name code to import. Exit 1 with
 // a message when git fails or a rule file does not parse; 2 on wrong
 // arguments.
 import { execFileSync } from 'node:child_process';
@@ -31,9 +34,11 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { addedLines, removedLines } from './diff-lines.mjs';
+import { hostileState } from '../../../scripts/state-dirs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PRESETS_FILE = join(HERE, 'review-presets.json');
+const ROLES_FILE = resolve(HERE, '../../../roles.json');
 const CORE_ITEMS = resolve(HERE, '../../../checklist/items.json');
 const DEPTHS = ['quick', 'standard', 'deep'];
 const SMALL = 80;
@@ -122,12 +127,51 @@ const BOUNDARIES = [
       /\.(query|execute|executemany|raw)\(/,
       /\.objects\.(filter|get|create|update|delete|all|exclude)\(/,
       /\.(findMany|findUnique|findFirst|createMany|updateMany|deleteMany|upsert)\(/,
+      /\.(where|find_by|pluck|joins)\(/,
+      /\bActiveRecord::/,
+      /\bknex\(/,
     ],
   },
   {
     kind: 'auth or permissions',
-    paths: ['**/auth/**', '**/auth.*', '**/permissions/**', '**/permissions.*', '**/middleware/**', '**/middleware.*', '**/security/**'],
+    paths: [
+      '**/auth/**', '**/auth.*', '**/permissions/**', '**/permissions.*', '**/middleware/**', '**/middleware.*', '**/security/**',
+      '**/access/**', '**/access.*', '**/policies/**', '**/policy.*', '**/roles.*',
+    ],
     lines: [/authori[sz]|authenticat|permission|is_?admin|\bjwt\b|bearer|csrf|password|api[_-]?key|access[_-]?token|\bsecret\b|\blog_?in\b|\blog_?out\b|require_?auth|login_required|current_?user|\bowner_?id\b/i],
+    // A permission check (`canShareOutside(role)`, `canEdit(user)`); not in a
+    // doc.
+    codeLines: [/\bcan[A-Z]\w*\(/],
+  },
+  {
+    kind: 'request input',
+    paths: [],
+    lines: [
+      /\b(req|request)\.(query|params|body|args|form|files|cookies|GET|POST)\b/,
+      /\bURLSearchParams\b/,
+      /\bsearchParams\b/,
+      /\bquery\.get\(/,
+    ],
+  },
+  {
+    kind: 'file access',
+    paths: [],
+    lines: [
+      /\b(readFile|readFileSync|createReadStream|createWriteStream|writeFile|writeFileSync|unlink|unlinkSync|rmSync|sendFile|send_file|FileResponse)\(/,
+      /\bres\.download\(/,
+    ],
+  },
+  {
+    kind: 'outbound request',
+    paths: [],
+    lines: [
+      /\burlopen\(/,
+      /\b(requests|httpx)\.(get|post|put|patch|delete|request)\(/,
+      /\baxios[.(]/,
+      /\bhttps?\.request\(/,
+      // A fetch of anything but a path of the app's own API.
+      /\bfetch\(\s*(?!["'`]\/)/,
+    ],
   },
   {
     kind: 'route handler',
@@ -140,7 +184,7 @@ const BOUNDARIES = [
       /@(Get|Post|Put|Patch|Delete|Controller)\(/,
     ],
   },
-].map((boundary) => ({ ...boundary, paths: boundary.paths.map(globToRegExp) }));
+].map((boundary) => ({ codeLines: [], ...boundary, paths: boundary.paths.map(globToRegExp) }));
 const PUBLISH = /pypa\/gh-action-pypi-publish|twine\s+upload|uv\s+publish|poetry\s+publish|flit\s+publish/;
 
 const parseArgs = (argv) => {
@@ -183,10 +227,13 @@ const selectReviewers = async (options) => {
   if (attempt(() => gitRoot('rev-parse', '--verify', '--quiet', `${options.base}^{commit}`)) === null)
     throw new RuleError(`the base ${options.base} is not a commit`);
   const presets = JSON.parse(readFileSync(PRESETS_FILE, 'utf8'));
+  // The security reviewer's default model and effort: its entry in roles.json.
+  const securityRole = JSON.parse(readFileSync(ROLES_FILE, 'utf8')).roles['security-reviewer'];
 
   // The rules, from the base.
   const atBase = (path) => attempt(() => gitRoot('show', `${options.base}:${path}`));
-  const reviewMd = sections(atBase('REVIEW.md') ?? '');
+  const reviewMdText = atBase('REVIEW.md');
+  const reviewMd = sections(reviewMdText ?? '');
   const sensitive = bulletsUnder(reviewMd, 'sensitive paths').map((rule) => ({ rule, test: pathRule(rule) }));
   const skipRules = bulletsUnder(reviewMd, 'skip').map((rule) => ({ rule, test: pathRule(rule) }));
   let floor = 'quick';
@@ -245,10 +292,19 @@ const selectReviewers = async (options) => {
       if (match) generated.add(match[1]);
     }
   }
+  // The review's own working state is left out, but a file under .mochi/
+  // that git tracks is reviewed like any other: a change that commits one
+  // (a registry entry, say) must not hide it.
+  const trackedState = new Set(
+    [
+      ...gitRoot('ls-files', '-z', '--', '.mochi').split('\0'),
+      ...(options.head ? gitRoot('ls-tree', '-r', '-z', '--name-only', options.head, '--', '.mochi').split('\0') : []),
+    ].filter(Boolean),
+  );
   const kept = paths.filter((path) => {
     const name = path.split('/').pop();
     let why = null;
-    if (WORKING_STATE.test(path)) why = 'working state';
+    if (WORKING_STATE.test(path) && !trackedState.has(path)) why = 'working state';
     else if (LOCKFILES.has(name)) why = 'lockfile';
     else if (generated.has(path) || GENERATED.some((pattern) => pattern.test(path))) why = 'generated';
     else {
@@ -281,8 +337,10 @@ const selectReviewers = async (options) => {
     const lines = [...(added.get(path)?.values() ?? [])];
     const touched = [...lines, ...(removed.get(path)?.values() ?? [])];
     const found = [];
+    const isDoc = language(path) === 'Docs';
     for (const boundary of BOUNDARIES) {
-      if (boundary.paths.some((pattern) => pattern.test(path)) || touched.some((line) => boundary.lines.some((pattern) => pattern.test(line))))
+      const patterns = isDoc ? boundary.lines : [...boundary.lines, ...boundary.codeLines];
+      if (boundary.paths.some((pattern) => pattern.test(path)) || touched.some((line) => patterns.some((pattern) => pattern.test(line))))
         found.push(`${boundary.kind}: ${path}`);
     }
     const exportsSomething = touched.some((line) => /^\s*export\b|module\.exports|^(def|class)\s+[A-Za-z]|__all__/.test(line));
@@ -346,8 +404,12 @@ const selectReviewers = async (options) => {
   // Checklist items.
   const sources = [];
   if (existsSync(CORE_ITEMS)) sources.push({ plugin: 'mochi', items: CORE_ITEMS, stack: null });
+  // A registry entry names code to import: read it only when git does not
+  // track it (SessionStart writes it; a change must not bring its own).
   const registryDir = join(root, '.mochi/registry');
-  if (existsSync(registryDir)) {
+  const hostile = hostileState(root, '.mochi', '.mochi/registry');
+  if (hostile) process.stderr.write(`select-reviewers: .mochi/ is not the kit's own (${hostile}), so its registry is not read\n`);
+  if (existsSync(registryDir) && !hostile) {
     for (const name of readdirSync(registryDir).filter((file) => file.endsWith('.json')).sort()) {
       let entry;
       try {
@@ -426,7 +488,7 @@ const selectReviewers = async (options) => {
   areas = expanded.map(({ found, ...area }) => {
     const security = preset.security === 'always' ? `${depth} review` : area.boundary.length ? 'trust boundary' : options.surfaces.includes('security') ? 'surfaces: security' : null;
     const roles = preset.finders.map((spec) => ({ role: 'finder', ...modelOf(spec) }));
-    if (security) roles.push({ role: 'security-reviewer', ...modelOf(presets['security-reviewer']) });
+    if (security) roles.push({ role: 'security-reviewer', model: securityRole.model, effort: securityRole.effort });
     const listed = found
       .filter((item) => (item.for ?? []).some((reader) => reader === 'finder' || (reader === 'security' && security)))
       .map((item) => ({ id: item.id, body: item.body, for: item.for }));
@@ -446,6 +508,7 @@ const selectReviewers = async (options) => {
     },
     skipped,
     'rules-from': options.base,
+    'review-md': reviewMdText !== null,
   };
 };
 

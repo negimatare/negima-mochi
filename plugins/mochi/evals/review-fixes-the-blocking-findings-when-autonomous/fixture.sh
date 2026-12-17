@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # main has a cart total; the discount-rounding branch adds a discount that
-# subtracts the percentage as an amount (a High bug), with a test that
-# cannot catch it, and an unused import (a Minor finding).
+# subtracts the percentage as an amount (an Important bug), with a test that
+# cannot catch it, and a guard for a value the shop never sends with no test
+# (a Nit at most).
 set -euo pipefail
 git init -q -b main
 git config user.name eval && git config user.email eval@example.invalid
@@ -26,12 +27,13 @@ git update-ref refs/remotes/origin/main main
 git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 git checkout -q -b discount-rounding
 cat > src/discount.ts <<'X'
-import { strictEqual } from "node:assert";
 import { total } from "./cart.ts";
 
 /** Total after a percentage discount, for example 10 for 10% off. */
-export const discountedTotal = (prices: number[], percent: number): number =>
-    total(prices) - percent;
+export const discountedTotal = (prices: number[], percent: number): number => {
+    if (!Number.isFinite(percent)) throw new RangeError("the discount is not a number");
+    return total(prices) - percent;
+};
 X
 cat > src/discount.test.ts <<'X'
 import { strictEqual } from "node:assert";

@@ -1,6 +1,6 @@
 ---
 name: build
-description: Take a change from request (or from an approved plan file in .plans/) to a pushed feature branch in one flow — plan (when the change needs one and has none), implement slice by slice (test first, tidy, commit, push), then review area by area and fix — stopping for the user only to approve the plan and to pick which findings to fix. Never pushes the default branch or opens the pull request. Use when the user asks to build, implement, or ship a feature or change end to end.
+description: Take a change from request (or from an approved plan file in .plans/) to a pushed feature branch in one flow — plan (when the change needs one and has none), implement slice by slice (test first, tidy, commit, push), then review in one round over all areas and fix — stopping for the user only to approve the plan and to pick which findings to fix. Never pushes the default branch or opens the pull request. Use when the user asks to build, implement, or ship a feature or change end to end.
 argument-hint: "[what to build, or a .plans/ file path, plus anything already decided]"
 disable-model-invocation: true
 allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs *)
@@ -174,12 +174,13 @@ After the last slice, go on in this session: run `/mochi:review` with
 Leave out the tidy phrase when the user skipped a tidy, or chose no tidy
 for a slice. For a stacked part, add `against <base>` after the branch, so
 that the review sees only this part; with `for a build of`, a fix for code
-of the part below stays on this part. Its report is the **second stop**: the user picks which findings to
+of the part below stays on this part. The review runs one round over all
+areas. Its report is the **second stop**: the user picks which findings to
 fix, and the review fixes them in its fix round. After each fix round, rerun
 the verification commands, then run the `commit` skill with "review fixes;
 push". In autonomous mode, pass `autonomous` to the review: it fixes the
-Critical and High findings without a stop, and you commit as above. These
-pushes go to the feature branch, as each slice's push does.
+Important findings without a stop, and you commit as above. These pushes go
+to the feature branch, as each slice's push does.
 
 ## 4. Hand over
 

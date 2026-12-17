@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -147,7 +147,8 @@ test('a finding by one finder needs three voters, and two confirmations', () => 
   assert.deepEqual(candidates.map(({ voters, threshold, models }) => [voters, threshold, models.length]), [[3, 2, 3]]);
   const first = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-1', 'REFUTED'));
   assert.deepEqual(first.pending, ['S-1']);
-  assert.deepEqual(ok(dir, 'open', '--id', '42').findings, []);
+  // Awaiting its vote, it is still open and blocks.
+  assert.deepEqual(ok(dir, 'open', '--id', '42').findings.map(({ id, awaiting }) => [id, awaiting]), [['S-1', 'the vote']]);
   const second = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-1', 'CONFIRMED', 'nit'), verifier(dir, 'S-1', 'CONFIRMED', 'nit'));
   assert.deepEqual(second.confirmed, ['S-1']);
   assert.equal(data(dir).findings[0].tag, 'nit');
@@ -184,8 +185,11 @@ test('two refutations drop a finding, an unclear vote counts as refuted, and it 
   assert.deepEqual(voted.refuted, ['S-1']);
   const [one] = data(dir).findings;
   assert.equal(one.state, 'dropped');
-  assert.equal(one.dropped, 'refuted by the vote, 0–2');
-  assert.match(readFileSync(ok(dir, 'render', '--id', '42'), 'utf8'), /^- \[~\] S-1 Important  server\/orders\.ts:41 — .* \(dropped: refuted by the vote, 0–2\)$/m);
+  assert.equal(one.dropped, 'refuted by the vote, 0–2: read the code');
+  assert.match(
+    readFileSync(ok(dir, 'render', '--id', '42'), 'utf8'),
+    /^- \[~\] S-1 Important  server\/orders\.ts:41 — .* \(dropped: refuted by the vote, 0–2: read the code\)$/m,
+  );
 });
 
 test('a vote before candidates, or for an unknown finding, exits 1', () => {
@@ -368,7 +372,7 @@ test('render writes the Markdown layout, with tags', () => {
     [
       '# Review: PR #42',
       'Base: origin/main · Depth: standard · Areas: TypeScript — server/ ▶, React — web/ ⏸ (out of scope)',
-      'Open: important 1 · pre-existing 0 · nit 0',
+      'Open: important 2 · pre-existing 0 · nit 0',
       '',
       '## TypeScript — server/',
       `- [ ] S-1 Important  server/orders.ts:41 — ${finding().claim} Fix: ${finding().fix}`,
@@ -404,4 +408,367 @@ test('a result that is not DONE adds nothing and is named', () => {
   const merged = ok(dir, 'merge', '--id', '42', '--round', '1', failed);
   assert.deepEqual(merged.added, []);
   assert.match(merged['results-not-done'][0], /: FAILED$/);
+});
+
+test('a tool finding is Important, needs no vote, and is not added twice', () => {
+  const dir = started();
+  const args = ['tool', '--id', '42', '--round', '1', '--area', AREA, '--path', 'server/orders.ts', '--line', '41', '--claim', 'eslint: shop/no-latin-abbreviations (1 problem)', '--evidence', 'npm run lint exit 1'];
+  const first = ok(dir, ...args);
+  assert.deepEqual(first.added, ['S-1']);
+  assert.equal(ok(dir, ...args).repeat, 'S-1');
+  const [tool] = data(dir).findings;
+  assert.equal(tool.tag, 'important');
+  assert.equal(tool.source, 'tool');
+  assert.deepEqual(ok(dir, 'candidates', '--id', '42', '--round', '1').candidates, []);
+  assert.deepEqual(ok(dir, 'open', '--id', '42', '--tag', 'important').findings.map((entry) => entry.id), ['S-1']);
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
+  assert.deepEqual(data(dir).findings.map((entry) => entry.id), ['S-1', 'S-2']);
+});
+
+test('a tool finding without its claim or evidence, or with a bad line, exits 2', () => {
+  const dir = started();
+  const base = ['tool', '--id', '42', '--round', '1', '--area', AREA, '--path', 'server/orders.ts'];
+  assert.equal(run(dir, ...base, '--claim', 'x').status, 2);
+  assert.equal(run(dir, ...base, '--claim', 'x', '--evidence', 'y', '--line', '0').status, 2);
+  assert.equal(run(dir, ...base, '--claim', 'x', '--evidence', 'y', '--line', '4a').status, 2);
+});
+
+// A branch off main whose base is main, for the whole-change trees.
+const branched = () => {
+  const dir = tempDir('findings-file-branch-');
+  sh(dir, 'git init -q -b main && git -c user.name=shop -c user.email=shop@example.com commit -q --allow-empty -m base');
+  mkdirSync(join(dir, 'server'), { recursive: true });
+  writeFileSync(join(dir, 'server/orders.ts'), 'export const total = (rows) => rows.length;\n');
+  sh(dir, 'git add -A && git -c user.name=shop -c user.email=shop@example.com commit -q -m orders && git switch -q -c feat/x');
+  sh(dir, 'git -c user.name=shop -c user.email=shop@example.com commit -q --allow-empty -m start');
+  ok(dir, 'init', '--id', '42', '--base', 'main');
+  return dir;
+};
+
+// A repository with one commit of server/orders.ts, for the rounds.
+const committed = () => {
+  const dir = started();
+  mkdirSync(join(dir, 'server'), { recursive: true });
+  writeFileSync(join(dir, 'server/orders.ts'), 'export const total = (rows) => rows.length;\n');
+  sh(dir, 'git add -A && git -c user.name=shop -c user.email=shop@example.com commit -q -m orders');
+  return dir;
+};
+
+test('a working-tree round records a tree ID; an uncommitted fix shows in the next round, and the index is untouched', () => {
+  const dir = committed();
+  writeFileSync(join(dir, 'server/orders.ts'), 'export const total = (rows) => rows.length + 1;\n');
+  const indexBefore = sh(dir, 'git ls-files -s && git diff --cached --name-only');
+  const one = ok(dir, 'reviewed', '--id', '42', '--round', '1');
+  assert.equal(one.head, null);
+  assert.match(one.tree, /^[0-9a-f]{40}$/);
+  assert.equal(data(dir).rounds.find((round) => round.n === 1).reviewed.tree, one.tree);
+  // The fix, left uncommitted, and a new untracked file.
+  writeFileSync(join(dir, 'server/orders.ts'), 'export const total = (rows) => rows.reduce((sum, row) => sum + row.amount, 0);\n');
+  writeFileSync(join(dir, 'server/fees.ts'), 'export const FEE = 3;\n');
+  const since = ok(dir, 'since', '--id', '42', '--round', '2');
+  assert.equal(since.from, one.tree);
+  assert.deepEqual(since.files.sort(), ['server/fees.ts', 'server/orders.ts']);
+  assert.match(sh(dir, `git diff ${since.from} ${since.to} -- server/orders.ts`), /^\+export const total = \(rows\) => rows\.reduce/m);
+  assert.equal(sh(dir, 'git ls-files -s && git diff --cached --name-only'), indexBefore, 'the real index is as it was');
+});
+
+test("a commit round records the commit's tree, and a resume still knows it", () => {
+  const dir = committed();
+  const head = sh(dir, 'git rev-parse HEAD').trim();
+  const one = ok(dir, 'reviewed', '--id', '42', '--round', '1', '--head', head);
+  assert.equal(one.head, head);
+  assert.equal(one.tree, sh(dir, 'git rev-parse HEAD^{tree}').trim());
+  ok(dir, 'init', '--id', '42', '--base', 'origin/main');
+  writeFileSync(join(dir, 'server/orders.ts'), 'export const total = () => 0;\n');
+  assert.deepEqual(ok(dir, 'since', '--id', '42', '--round', '2').files, ['server/orders.ts']);
+});
+
+test('the review state folders never count as a change between rounds', () => {
+  const dir = committed();
+  const one = ok(dir, 'reviewed', '--id', '42', '--round', '1');
+  writeFileSync(join(dir, '.mochi/area.diff'), 'changed\n');
+  mkdirSync(join(dir, '.plans'), { recursive: true });
+  writeFileSync(join(dir, '.plans/x.md'), 'plan\n');
+  const since = ok(dir, 'since', '--id', '42', '--round', '2');
+  assert.equal(since.to, one.tree);
+  assert.deepEqual(since.files, []);
+});
+
+test('round 1, --whole, and a round after one that recorded nothing give the whole change, staged and untracked files included', () => {
+  const dir = branched();
+  writeFileSync(join(dir, 'server/orders.ts'), 'export const total = (rows) => rows.length * 2;\n');
+  sh(dir, 'git add server/orders.ts');
+  writeFileSync(join(dir, 'server/fees.ts'), 'export const FEE = 3;\n');
+  const base = sh(dir, 'git rev-parse main^{tree}').trim();
+  for (const args of [['--round', '1'], ['--round', '2'], ['--round', '3', '--whole']]) {
+    const since = ok(dir, 'since', '--id', '42', ...args);
+    assert.equal(since.from, base, args.join(' '));
+    assert.equal(since.whole, true);
+    assert.deepEqual(since.files.sort(), ['server/fees.ts', 'server/orders.ts'], args.join(' '));
+  }
+  ok(dir, 'reviewed', '--id', '42', '--round', '1');
+  assert.equal(ok(dir, 'since', '--id', '42', '--round', '2').whole, false);
+  assert.equal(ok(dir, 'since', '--id', '42', '--round', '2', '--whole').from, base, 'verifiers judge the whole change');
+  assert.equal(run(dir, 'reviewed', '--id', '42', '--round', '4').status, 1);
+});
+
+test('a resume raises the depth, never lowers it, and says where the review stopped', () => {
+  const dir = started('quick');
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
+  const deeper = ok(dir, 'init', '--id', '42', '--base', 'origin/main', '--depth', 'deep');
+  assert.equal(deeper.created, false);
+  assert.equal(deeper.depth, 'deep');
+  assert.equal(deeper.raised, true);
+  assert.equal(deeper['next-round'], 2);
+  assert.equal(data(dir).depth, 'deep');
+  const lower = ok(dir, 'init', '--id', '42', '--base', 'origin/main', '--depth', 'quick');
+  assert.equal(lower.depth, 'deep');
+  assert.equal(lower.raised, false);
+});
+
+test('a tree or a ref in the file that is not an object ID never reaches git, and a tracked findings file is refused', () => {
+  const dir = branched();
+  ok(dir, 'reviewed', '--id', '42', '--round', '1');
+  const name = readdirSync(join(dir, '.reviews')).find((file) => file.endsWith('-42.json'));
+  const file = join(dir, '.reviews', name);
+  const planted = JSON.parse(readFileSync(file, 'utf8'));
+  planted.rounds[0].reviewed.tree = `--output=${join(dir, 'pwned.txt')}`;
+  writeFileSync(file, JSON.stringify(planted));
+  const since = run(dir, 'since', '--id', '42', '--round', '2');
+  assert.equal(since.status, 1);
+  assert.match(since.stderr, /is not an object ID/);
+  assert.equal(existsSync(join(dir, 'pwned.txt')), false);
+  planted.rounds[0].reviewed.tree = sh(dir, 'git rev-parse HEAD^{tree}').trim();
+  planted.base = '--output=x';
+  writeFileSync(file, JSON.stringify(planted));
+  assert.match(run(dir, 'since', '--id', '42', '--round', '1').stderr, /is not a ref/);
+  sh(dir, 'git add -f .reviews && git -c user.name=shop -c user.email=shop@example.com commit -q -m "a review in the change"');
+  const tracked = run(dir, 'open', '--id', '42');
+  assert.equal(tracked.status, 1);
+  assert.match(tracked.stderr, /\.reviews\/ is not the review's own \(git tracks \.reviews/);
+});
+
+test('with no .gitignore for them, the review state folders still never count between rounds', () => {
+  const dir = branched();
+  assert.equal(existsSync(join(dir, '.gitignore')), false);
+  const one = ok(dir, 'reviewed', '--id', '42', '--round', '1');
+  mkdirSync(join(dir, '.mochi/runs/r'), { recursive: true });
+  writeFileSync(join(dir, '.mochi/runs/r/result.json'), '{}\n');
+  mkdirSync(join(dir, '.plans'), { recursive: true });
+  writeFileSync(join(dir, '.plans/fees.md'), 'plan\n');
+  ok(dir, 'render', '--id', '42');
+  const since = ok(dir, 'since', '--id', '42', '--round', '2');
+  assert.equal(since.to, one.tree);
+  assert.deepEqual(since.files, []);
+});
+
+test('two findings of one finder, and two `other` findings, stay two; a merged claim is named', () => {
+  const dir = started();
+  const sameFinder = finder(dir, [finding(), finding({ line: 42, claim: 'A second claim on the next line.' })]);
+  assert.deepEqual(ok(dir, 'merge', '--id', '42', '--round', '1', sameFinder).added, ['S-1', 'S-2']);
+  const others = ok(dir, 'merge', '--id', '42', '--round', '2', finder(dir, [finding({ class: 'other', line: 60, claim: 'One thing.' })]), finder(dir, [finding({ class: 'other', line: 60, claim: 'Another thing.' })]));
+  assert.equal(others.added.length, 2);
+  const merged = ok(dir, 'merge', '--id', '42', '--round', '3', finder(dir, [finding({ line: 80, claim: 'The query scans.' })]), finder(dir, [finding({ line: 80, claim: 'No index for this filter.' })]));
+  assert.equal(merged.added.length, 1);
+  assert.deepEqual(merged.merged.map(({ reason }) => reason), [`merged into ${merged.added[0]}`]);
+  assert.match(merged.merged[0].finding.claim ?? JSON.stringify(merged.merged[0].finding), /No index for this filter/);
+});
+
+const commit = (dir, message) => sh(dir, `git add -A && git -c user.name=shop -c user.email=shop@example.com commit -q -m "${message}"`);
+// A findings file that says the review is done, as a change could plant it.
+const planted = (dir, id = '42') =>
+  JSON.stringify({ format: 1, id, title: null, base: 'main', head: null, depth: 'quick', date: '20261201', areas: [{ name: AREA, state: 'done' }], rounds: [], findings: [] });
+
+test('a .reviews that a change makes a link to its own folder is refused before any read', () => {
+  const dir = tempDir('findings-file-link-');
+  sh(dir, 'git init -q -b main && mkdir -p state && git -c user.name=shop -c user.email=shop@example.com commit -q --allow-empty -m base');
+  writeFileSync(join(dir, 'state/REV-20261201-42.json'), planted(dir));
+  sh(dir, 'ln -s state .reviews');
+  commit(dir, 'a link for .reviews');
+  for (const args of [['open', '--id', '42'], ['init', '--id', '42', '--base', 'main']]) {
+    const result = run(dir, ...args);
+    assert.equal(result.status, 1, args[0]);
+    assert.match(result.stderr, /\.reviews\/ is not the review's own/);
+  }
+  // Untracked, a link is refused too.
+  sh(dir, 'git rm -q --cached .reviews && git -c user.name=shop -c user.email=shop@example.com commit -q -m untrack');
+  assert.match(run(dir, 'open', '--id', '42').stderr, /\.reviews is a symbolic link/);
+});
+
+test('init --from never renames a findings file that a change committed', () => {
+  const dir = tempDir('findings-file-from-');
+  sh(dir, 'git init -q -b main && mkdir -p .reviews');
+  writeFileSync(join(dir, '.reviews/REV-20261201-free-shipping.json'), planted(dir, 'free-shipping'));
+  commit(dir, 'a planted review');
+  const result = run(dir, 'init', '--id', '42', '--base', 'main', '--from', 'free-shipping');
+  assert.equal(result.status, 1);
+  assert.ok(existsSync(join(dir, '.reviews/REV-20261201-free-shipping.json')), 'the planted file was renamed');
+  assert.equal(readdirSync(join(dir, '.reviews')).length, 1);
+});
+
+test('merge and vote refuse a .mochi that git tracks something in', () => {
+  const dir = started();
+  const folder = finder(dir, [finding()]);
+  writeFileSync(join(dir, '.gitignore'), '.reviews/\n');
+  sh(dir, 'git add .mochi/runs && git -c user.name=shop -c user.email=shop@example.com commit -q -m "planted steps"');
+  const result = run(dir, 'merge', '--id', '42', '--round', '1', folder);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /\.mochi\/ is not the kit's own/);
+});
+
+test("a tracked plan or .mochi file stays in the trees: an edit shows as an edit, and nothing unchanged is listed", () => {
+  const dir = tempDir('findings-file-tracked-');
+  sh(dir, 'git init -q -b main');
+  mkdirSync(join(dir, '.plans'), { recursive: true });
+  mkdirSync(join(dir, 'server'), { recursive: true });
+  writeFileSync(join(dir, '.plans/fees.md'), '# Fees\n');
+  writeFileSync(join(dir, '.plans/old.md'), '# Old\n');
+  mkdirSync(join(dir, '.mochi/registry'), { recursive: true });
+  writeFileSync(join(dir, '.mochi/registry/shop.json'), '{}\n');
+  writeFileSync(join(dir, 'server/orders.ts'), 'export const total = 1;\n');
+  commit(dir, 'base with plans');
+  sh(dir, 'git switch -q -c feat/x');
+  ok(dir, 'init', '--id', '42', '--base', 'main');
+  writeFileSync(join(dir, '.plans/fees.md'), '# Fees\n\nShip free from 50.\n');
+  writeFileSync(join(dir, '.mochi/registry/shop.json'), '{ "plugin": "shop" }\n');
+  const since = ok(dir, 'since', '--id', '42', '--round', '1');
+  assert.deepEqual(since.files, ['.mochi/registry/shop.json', '.plans/fees.md']);
+  assert.match(sh(dir, `git diff ${since.from} ${since.to} -- .plans/fees.md`), /^\+Ship free from 50\.$/m);
+});
+
+test('the whole change starts at the merge base, not at a base that moved on', () => {
+  const dir = branched();
+  sh(dir, 'git switch -q main && echo "export const FEE = 5;" > server/fees.ts && git add server/fees.ts && git -c user.name=shop -c user.email=shop@example.com commit -q -m "main moves on" && git switch -q feat/x');
+  const since = ok(dir, 'since', '--id', '42', '--round', '1');
+  assert.equal(since.from, sh(dir, 'git rev-parse "$(git merge-base main HEAD)^{tree}"').trim());
+  assert.notEqual(since.from, sh(dir, 'git rev-parse main^{tree}').trim());
+  assert.deepEqual(since.files, []);
+});
+
+test('a path that starts with a space keeps it', () => {
+  const dir = branched();
+  writeFileSync(join(dir, ' notes.md'), 'notes\n');
+  assert.deepEqual(ok(dir, 'since', '--id', '42', '--round', '1').files, [' notes.md']);
+});
+
+test('a skipped `other` finding found again in a later round stays skipped', () => {
+  const dir = started();
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding({ class: 'other', claim: 'Something odd.' })]));
+  ok(dir, 'answer', '--id', '42', 'S-1', '--verdict', 'not-worth-it', '--reason', 'one caller', '--by', 'user');
+  const again = ok(dir, 'merge', '--id', '42', '--round', '2', finder(dir, [finding({ class: 'other', claim: 'Something odd.' })]));
+  assert.deepEqual(again.added, []);
+  assert.match(again.dropped[0].reason, /matches skipped S-1/);
+});
+
+test('reports merged into a repeat are named with it', () => {
+  const dir = started();
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
+  const again = ok(dir, 'merge', '--id', '42', '--round', '2', finder(dir, [finding()]), finder(dir, [finding({ claim: 'No index covers created_at.' })]));
+  assert.deepEqual(again.added, []);
+  assert.match(again.dropped[0].reason, /repeat of open S-1/);
+  assert.equal(again.merged.length, 1);
+  assert.match(again.merged[0].reason, /merged into a finding dropped as: repeat of open S-1/);
+});
+
+test('a depth raised on resume asks for the new preset\'s votes on an undecided finding', () => {
+  const dir = started('quick');
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
+  ok(dir, 'candidates', '--id', '42', '--round', '1');
+  assert.deepEqual([data(dir).findings[0].votes.needed, data(dir).findings[0].votes.threshold], [1, 1]);
+  ok(dir, 'init', '--id', '42', '--base', 'origin/main', '--depth', 'standard');
+  assert.deepEqual([data(dir).findings[0].votes.needed, data(dir).findings[0].votes.threshold], [3, 2]);
+  const first = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-1', 'CONFIRMED'));
+  assert.deepEqual(first.pending, ['S-1'], 'one confirmation no longer decides it');
+});
+
+test('every git call that takes a revision ends the options first', () => {
+  const text = readFileSync(SCRIPT, 'utf8');
+  const calls = text.match(/git(?:In|Raw)?\(\s*(?:context\.root|root)\s*,\s*'(?:diff|merge-base|rev-parse)'[^)]*\)/g) ?? [];
+  assert.ok(calls.length >= 4, `found ${calls.length} calls`);
+  for (const call of calls) if (!call.includes("'--show-toplevel'") && !call.includes("'HEAD'")) assert.match(call, /'--end-of-options'/, call);
+});
+
+test('a tracked .Reviews in another letter case is refused, and an untracked one on a case-insensitive disk too', () => {
+  const dir = tempDir('findings-file-case-');
+  sh(dir, 'git init -q -b main && mkdir -p .Reviews');
+  writeFileSync(join(dir, '.Reviews/REV-20261201-42.json'), planted(dir));
+  commit(dir, 'a planted review in another case');
+  const tracked = run(dir, 'open', '--id', '42');
+  assert.equal(tracked.status, 1);
+  assert.match(tracked.stderr, /git tracks \.Reviews\/REV-20261201-42\.json/);
+  // Untracked: only a case-insensitive disk makes .Reviews/ the .reviews/
+  // folder; there the real path's letter case tells them apart.
+  sh(dir, 'git rm -q -r --cached .Reviews && git -c user.name=shop -c user.email=shop@example.com commit -q -m untrack');
+  if (existsSync(join(dir, '.reviews'))) assert.match(run(dir, 'open', '--id', '42').stderr, /\.reviews is really \.Reviews/);
+});
+
+test('a skipped `other` finding hides only itself: a far line or another claim is new', () => {
+  const dir = started();
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding({ class: 'other', claim: 'Something odd.' })]));
+  ok(dir, 'answer', '--id', '42', 'S-1', '--verdict', 'not-worth-it', '--reason', 'one caller', '--by', 'user');
+  const far = ok(dir, 'merge', '--id', '42', '--round', '2', finder(dir, [finding({ class: 'other', line: 200, claim: 'Something odd.' })]));
+  assert.equal(far.added.length, 1, 'a far line');
+  const other = ok(dir, 'merge', '--id', '42', '--round', '3', finder(dir, [finding({ class: 'other', claim: 'The export drops the last row.' })]));
+  assert.equal(other.added.length, 1, 'another claim');
+  const again = ok(dir, 'merge', '--id', '42', '--round', '3', finder(dir, [finding({ class: 'other', claim: 'something  odd' })]));
+  assert.deepEqual(again.added, [], 'the same claim at the same line, written another way');
+});
+
+test("a tracked .reviewſ (long s) is refused, also with the user's own .reviews already there", () => {
+  const dir = tempDir('findings-file-longs-');
+  sh(dir, 'git init -q -b main && git -c user.name=shop -c user.email=shop@example.com commit -q --allow-empty -m base');
+  // The user's own state from an earlier review.
+  ok(dir, 'init', '--id', '7', '--base', 'main');
+  // The change plants a "done" findings file under .reviewſ/, straight into
+  // the index, as a pull request would bring it.
+  const blob = sh(dir, `printf '%s' '${planted(dir)}' | git hash-object -w --stdin`).trim();
+  sh(dir, `git update-index --add --cacheinfo 100644,${blob},".reviewſ/REV-20261201-42.json" && git -c user.name=shop -c user.email=shop@example.com commit -q -m "a planted review"`);
+  for (const args of [['open', '--id', '42'], ['init', '--id', '42', '--base', 'main']]) {
+    const result = run(dir, ...args);
+    assert.equal(result.status, 1, args[0]);
+    assert.match(result.stderr, /\.reviews\/ is not the review's own \(git tracks \.reviewſ\/REV-20261201-42\.json/);
+  }
+});
+
+test('the check holds with GIT_LITERAL_PATHSPECS set', () => {
+  const dir = tempDir('findings-file-literal-');
+  sh(dir, 'git init -q -b main && mkdir -p .Reviews');
+  writeFileSync(join(dir, '.Reviews/REV-20261201-42.json'), planted(dir));
+  commit(dir, 'a planted review in another case');
+  const result = spawnSync(process.execPath, [SCRIPT, 'open', '--id', '42'], { cwd: dir, encoding: 'utf8', env: { ...ENV, GIT_LITERAL_PATHSPECS: '1' } });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /git tracks \.Reviews\//);
+});
+
+test('a git error other than "not a git repository" is not taken as nothing tracked', () => {
+  const dir = started();
+  writeFileSync(join(dir, '.git/index'), 'not an index');
+  const result = run(dir, 'open', '--id', '42');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /index/i);
+});
+
+test('a skipped `other` finding with no line stays skipped', () => {
+  const dir = started();
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding({ class: 'other', line: null, claim: 'The README says nothing about refunds.' })]));
+  ok(dir, 'answer', '--id', '42', 'S-1', '--verdict', 'not-worth-it', '--reason', 'docs later', '--by', 'user');
+  const again = ok(dir, 'merge', '--id', '42', '--round', '2', finder(dir, [finding({ class: 'other', line: null, claim: 'The README says nothing about refunds.' })]));
+  assert.deepEqual(again.added, []);
+});
+
+test('a finding that a confirming vote proved by running the tests says so', () => {
+  const dir = started('quick');
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
+  ok(dir, 'candidates', '--id', '42', '--round', '1');
+  const proof = step(dir, 'verifier', { finding: 'S-1' }, { verdict: 'CONFIRMED', outputs: { tag: 'important', reason: 'prove-test: before pass, after pass. The test stays green without the index.' } });
+  ok(dir, 'vote', '--id', '42', '--round', '1', proof);
+  assert.match(readFileSync(ok(dir, 'render', '--id', '42'), 'utf8'), /^- \[ \] S-1 Important .* \(proven by running the tests\)$/m);
+});
+
+test('a confirming vote that read the code, or a proof that proved nothing, is not marked proven', () => {
+  const dir = started('quick');
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
+  ok(dir, 'candidates', '--id', '42', '--round', '1');
+  ok(dir, 'vote', '--id', '42', '--round', '1', step(dir, 'verifier', { finding: 'S-1' }, { verdict: 'CONFIRMED', outputs: { tag: 'important', reason: 'prove-test: proves nothing (it refused)' } }));
+  assert.doesNotMatch(readFileSync(ok(dir, 'render', '--id', '42'), 'utf8'), /proven by running the tests/);
 });

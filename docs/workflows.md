@@ -176,13 +176,13 @@ when Claude reads the files of the package.
    builder, the tidier and the committer, and the output of the scripts. It
    does not read the code, so its context stays small, and the build goes on
    to the review in the same session.
-3. **Review.** After the last slice, Claude reviews the branch one area at a
-   time, and **you select the findings to fix**. Claude already tidied each
-   slice, so the hygiene reviewer does not search for dead code by hand or
-   check names. It runs the dead-code check of the project, and it examines
-   the comments, the docs, rename leftovers and scaffolding. The review
-   fixes what you select. Claude runs the verification commands again, and
-   commits and pushes the fixes.
+3. **Review.** After the last slice, the reviewers examine every area of the
+   branch in one round, and **you select the findings to fix**. Claude
+   already tidied each slice, so the hygiene reviewer does not search for
+   dead code by hand or check names. It runs the dead-code check of the
+   project, and it examines the comments, the docs, rename leftovers and
+   scaffolding. The review fixes what you select. Claude runs the
+   verification commands again, and commits and pushes the fixes.
 4. **Report.** Claude tells you what it built, the commits, the tests, where
    the code differs from the plan, the follow-ups it proposes as issues
    (with each tidy across subsystems that you declined), and the manual
@@ -355,47 +355,65 @@ arguments, it reviews the current branch and its uncommitted changes. Claude
 compares a pull request with its base branch, not with the default branch.
 This also applies to a branch that has an open pull request.
 
-The command divides the change by stack, for example "Python, api/" and
-"React, web/". Then it reviews one area at a time, and it starts with the area
-of highest risk. **You select the findings to fix after each area.**
+A script decides how deep to review, from the size of the change and the
+trust boundaries it reaches: **quick**, **standard** or **deep**. It also
+divides the change by stack, for example "Python, api/" and "React, web/".
+Claude says which depth it chose and why. To change it, ask for a quick, a
+full or a deep review.
 
-Each area gets these reviewers:
+All areas are reviewed in one round, by these roles:
 
-- The generic reviewers and the reviewers of the applicable stack plugin.
-- One quick reviewer, in place of the correctness, test and hygiene
-  reviewers, for a small area. A small area has less than 80 changed lines,
-  and it has no database access, auth check, route or published API. To get
-  the three reviewers for a small area, ask for a full review.
-- The data reviewer, for an area that touches a database.
-- An accessibility reviewer, for an area with markup. This is the reviewer of
-  the stack plugin when it has one. If not, it is the generic reviewer.
+- **Finders** look for bugs: logic, error paths, state across `await`,
+  resources that other code still holds, copied flaws, and claims that are
+  not true. Each finder works alone, and the finders use different models,
+  so that one model's blind spot does not hide a bug. A standard review has
+  two finders, a deep review three, a quick review one.
+- **Domain checklists**: in a standard or deep review, the test, hygiene,
+  data and accessibility checklists, and the checklists of the applicable
+  stack plugin, each get a finder of their own; in a quick review, the one
+  finder applies the test and hygiene checklists itself. A stack checklist can state when it applies. For
+  example, the API contract checklist applies only when the area touches the
+  HTTP surface.
+- **A security reviewer**, on a strong model, for an area that reaches a
+  trust boundary (database access, auth or a permission check, a route,
+  request input, a file read or write, an outbound request, a published
+  package) and
+  for each area of a deep review. Its findings block the merge, and only
+  you can skip one.
+- **Verifiers** vote on each finding. A verifier sees only the claim, the
+  code and the evidence, not how the finder found it. In a standard review,
+  two of three must confirm a finding; a finding that two finders found on
+  their own needs one vote. A refuted finding does not reach you. When a
+  finding says that a test cannot fail, the verifier proves it with a
+  mutant: it changes the code in a copy and runs the test.
 
-A stack reviewer can state when it runs. For example, the API
-contract reviewer runs only when the area touches the HTTP surface.
+The project's lint and typecheck run first. A failure on a changed line is a
+finding of its own, and the roles do not report it again.
 
-Claude examines each Critical and High finding against the code before you
-see it.
-Claude shows Medium and Minor findings as the reviewers wrote them. It
-examines them before it fixes or posts them. Claude tells you this one time
-in a session, not in each report.
+Each finding has a tag:
 
-When a reviewer says that a test cannot fail, Claude proves it. This
-applies when the test runs without a build or a service. Claude removes the
-guard in a copy, runs the test and then restores the file.
+| Tag | Description |
+|---|---|
+| Important | Wrong behaviour, data loss, a security hole, a crash, or a behaviour that matters left without a test. It blocks the merge. |
+| Nit | An optional improvement. At most 3 for each round. |
+| Pre-existing | A bug that was there before the change, and that the change does not make reachable. Claude proposes it as an issue for later. |
+
+The report shows the Important findings first, the security ones at the
+top. **You select the findings to fix.** After the fixes, a new round
+reviews only the new commits, with the earlier findings, so that no finding
+comes back. A review has at most 3 rounds.
+
+A script keeps the findings in `.reviews/REV-<date>-<pr number>.json`, and
+writes `.reviews/REV-<date>-<pr number>.md` for you to read, so that a later
+session can continue the review. Before the pull request exists, the files
+use the branch name in place of the number. A finding that you skip stays
+skipped in later rounds, unless the new finding has a higher tag.
 
 When your branch is behind the pull request or its upstream, Claude tells
 you. It asks before it pulls.
 
-Each finding has a [grade](#grades). The report shows the most severe findings
-first. Claude saves the findings in `.reviews/REV-<date>-<pr number>.md`, so
-that a later session can continue the review. Before the pull request exists,
-the file uses the branch name in place of the number. A finding that you skip
-stays skipped when Claude reviews the area again, unless the new finding has a
-higher grade. To get it back, tell Claude to open it again.
-
-For a pull request, Claude offers to post the open findings as one comment.
-**You approve the comment** before Claude posts it. When findings are
-skipped or fixed, Claude edits the same comment.
+For a pull request, Claude offers to post the open findings as inline
+comments. **You approve the comments** before Claude posts them.
 
 A package can have its own manifest but no `CLAUDE.md`. Then the review tells
 you, and it recommends `/mochi:setup-project` first, because the instructions
@@ -404,29 +422,23 @@ above the package can be for a different app.
 Build does the review step itself. Use `/mochi:review` alone for work that
 build did not make, for example a pull request from a team member. On a pull
 request that a different person wrote, Claude changes no file of the pull
-request. It offers to post the findings as a comment. To examine code without
+request. It offers to post the findings as comments. To examine code without
 a change, use `/mochi:refactor`.
 
 ### Grades
 
-Reviews and refactor audits give a grade to each finding. The grade comes
-from the consequence of the finding. Claude examines the Critical and High findings
-against the code first:
+Refactor audits give a grade to each finding. The grade comes from the
+consequence of the finding:
 
 | Grade | Description | In a refactor audit |
 |---|---|---|
-| 🔴 Critical | A security hole, data loss, or a crash or wrong result on a path that most users take. It blocks the merge. | Bugs only |
-| 🟠 High | Wrong behaviour on a narrower path, an important behaviour without a test, or code that gives a wrong idea. It blocks the merge. | Bugs, and candidates that make a bug likely in data, money or access, or that make each change more difficult |
+| 🔴 Critical | A security hole, data loss, or a crash or wrong result on a path that most users take. | Bugs only |
+| 🟠 High | Wrong behaviour on a narrower path, an important behaviour without a test, or code that gives a wrong idea. | Bugs, and candidates that make a bug likely in data, money or access, or that make each change more difficult |
 | 🟡 Medium | Real risk or debt that breaks nothing now. | Other candidates |
 | 🔵 Minor | Optional improvement. | The "later" list |
 
-The findings file starts with the number of open findings for each grade, for
-example `Open: 🔴 0 · 🟠 2 · 🟡 5 · 🔵 3`. A missing test for a race, a
-restart or an input that production cannot send is Minor at most, and its fix
-says that no test is needed. A problem copied from current code
-gets the grade of its effect in the change, as if the code was new. A `?` at
-the end, as in `🟡 Medium?`, marks a finding that the code alone cannot
-confirm. An example is a finding that depends on the size of a table.
+The audit file starts with the number of open findings for each grade, for
+example `Open: 🔴 0 · 🟠 2 · 🟡 5 · 🔵 3`.
 
 ## `/mochi:pr`
 
@@ -445,7 +457,7 @@ Code.
 
 The command lists candidate self-review comments, one line for each open
 decision or difference from the plan that shows at one line. It writes only
-the comments that you select. When a High or Critical finding is still open,
+the comments that you select. When an Important review finding is still open,
 Claude offers to fix it before the pull request opens. If you decline, the
 reasons name the gap.
 

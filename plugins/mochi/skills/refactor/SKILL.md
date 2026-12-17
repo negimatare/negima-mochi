@@ -70,8 +70,8 @@ While they run, apply the checks of the tidier
 area instead of to a change: duplication, naming and comments, shotgun
 surgery, dead code, tests, file size.
 
-Confirm the findings as `/mochi:review` does: open the cited code of every
-`must` now, and drop a finding that does not hold, saying why in one line.
+Confirm the findings: open the cited code of every `must` now, and drop a
+finding that does not hold, saying why in one line.
 The `imo` and `nit` findings are confirmed when the user picks the candidate
 they belong to, before it is planned. One that reads as a `must` the
 reviewer under-graded, such as wrong behaviour, is checked now, like a
@@ -94,7 +94,8 @@ Merge the findings into refactor candidates, one concept each. For each one:
 A finding where behaviour is wrong is a bug, not a refactor: list it apart for
 `/mochi:fix-bug`.
 
-Grade every item on the scale `/mochi:review` uses:
+Grade every item on this scale (the audit's own; `/mochi:review` tags its
+findings Important, Nit and Pre-existing instead):
 
 - **Bugs**: 🔴 Critical for a security hole, data loss, or a crash or wrong
   result on a path most users take; 🟠 High otherwise.

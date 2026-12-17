@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ENV, sh, tempDir } from './eval-fixture.mjs';
+import { ENV, scaffold, sh, tempDir } from './eval-fixture.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../plugins/mochi/skills/review/scripts/select-reviewers.mjs', import.meta.url));
+const EVALS = fileURLToPath(new URL('../plugins/mochi/evals/', import.meta.url));
 
 const write = (dir, files) => {
   for (const [path, text] of Object.entries(files)) {
@@ -71,6 +72,130 @@ test('each trust boundary kind is found by its path or an added line', () => {
   for (const [kind, change] of Object.entries(cases)) {
     const { json } = withHead(repo({}, change));
     assert.equal(json.areas[0].boundary[0], `${kind}: ${Object.keys(change)[0]}`, kind);
+  }
+});
+
+// The added lines of the review cases that need each kind, in the shop
+// domain: a download by a name from the request, a fetch of a URL from the
+// request, a role check, and an ORM query.
+test('a file read, an outbound request, request input, a role check and an ORM query each reach a trust boundary', () => {
+  const cases = [
+    ['file access', { 'src/downloads.ts': 'export const download = (name: string) => readFile(join(INVOICES, name));\n' }],
+    ['request input', { 'src/downloads.ts': 'const name = query.get("name") ?? "";\n' }],
+    ['outbound request', { 'shop/webhooks.py': 'with urllib.request.urlopen(body["url"], timeout=5) as reply:\n' }],
+    ['outbound request', { 'src/prices.ts': 'const reply = await fetch(priceUrl);\n' }],
+    ['outbound request', { 'server/rates.js': 'const req = https.request(rateUrl, onReply);\n' }],
+    ['outbound request', { 'server/stock.js': 'const { data } = await axios.get(stockUrl);\n' }],
+    ['auth or permissions', { 'src/lists.ts': 'if (canEdit(user)) saveList(list);\n' }],
+    ['auth or permissions', { 'src/access.ts': 'export const LIMIT = 3;\n' }],
+    ['database access', { 'app/services/export_orders.rb': 'batch = Order.where(shop_id: shop_id).limit(100).to_a\n' }],
+  ];
+  for (const [kind, change] of cases) {
+    const { json } = withHead(repo({}, change));
+    const path = Object.keys(change)[0];
+    assert.ok(json.areas[0].boundary.includes(`${kind}: ${path}`), `${kind} for ${path}: ${JSON.stringify(json.areas[0].boundary)}`);
+    assert.equal(json.depth, 'standard', path);
+  }
+});
+
+test("a fetch of the app's own API, a role named in a doc and an ARIA role stay a Quick review", () => {
+  for (const change of [
+    { 'web/cart.tsx': 'const reply = await fetch("/api/cart");\n' },
+    { 'docs/team.md': 'The owner role can share a list outside the team.\n' },
+    { 'web/Alert.tsx': 'export const Alert = () => <div role="alert">Saved</div>;\n' },
+  ]) {
+    const { json } = withHead(repo({}, change));
+    assert.equal(json.depth, 'quick', JSON.stringify(change));
+    assert.deepEqual(json.areas[0].boundary, []);
+  }
+});
+
+test('a registry that git tracks is never read, and its stack module never runs', () => {
+  const dir = repo({}, { 'src/cart.ts': 'export const total = 1;\n' });
+  const plugin = join(dir, 'plugin');
+  write(dir, {
+    'plugin/checklist/items.json': JSON.stringify({ items: [{ id: 'x.y', title: 'x', for: 'finder', trigger: { stack: 'x' }, body: 'x.md' }] }),
+    'plugin/checklist/x.md': 'x\n',
+    'plugin/stack.mjs': `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(join(dir, 'ran.txt'))}, 'ran');\nexport const appliesTo = () => true;\n`,
+    '.mochi/registry/shop.json': JSON.stringify({ plugin: 'shop', root: plugin, stack: join(plugin, 'stack.mjs'), checklist: join(plugin, 'checklist/items.json') }),
+  });
+  sh(dir, 'git add -A && git commit -q -m "a registry in the change"');
+  const result = withHead(dir);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /\.mochi\/ is not the kit's own \(git tracks \.mochi/);
+  assert.equal(existsSync(join(dir, 'ran.txt')), false, 'the stack module of a tracked registry ran');
+  assert.ok(result.json.areas.some((area) => area.files.includes('.mochi/registry/shop.json')), 'a tracked .mochi file is reviewed');
+});
+
+test('a .mochi that a change makes a symbolic link is not read either, and its stack module never runs', () => {
+  const dir = repo({}, { 'src/cart.ts': 'export const total = 1;\n' });
+  const plugin = join(dir, 'plugin');
+  write(dir, {
+    'plugin/checklist/items.json': JSON.stringify({ items: [{ id: 'x.y', title: 'x', for: 'finder', trigger: { stack: 'x' }, body: 'x.md' }] }),
+    'plugin/checklist/x.md': 'x\n',
+    'plugin/stack.mjs': `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(join(dir, 'ran.txt'))}, 'ran');\nexport const appliesTo = () => true;\n`,
+    'state/registry/shop.json': JSON.stringify({ plugin: 'shop', root: plugin, stack: join(plugin, 'stack.mjs'), checklist: join(plugin, 'checklist/items.json') }),
+  });
+  sh(dir, 'ln -s state .mochi && git add -A && git commit -q -m "a link for .mochi"');
+  const result = withHead(dir);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /\.mochi\/ is not the kit's own/);
+  assert.equal(existsSync(join(dir, 'ran.txt')), false, 'the stack module behind a linked .mochi ran');
+});
+
+test('a tracked .Mochi registry in another letter case is not read, and its stack module never runs', () => {
+  const dir = repo({}, { 'src/cart.ts': 'export const total = 1;\n' });
+  const plugin = join(dir, 'plugin');
+  write(dir, {
+    'plugin/checklist/items.json': JSON.stringify({ items: [{ id: 'x.y', title: 'x', for: 'finder', trigger: { stack: 'x' }, body: 'x.md' }] }),
+    'plugin/checklist/x.md': 'x\n',
+    'plugin/stack.mjs': `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(join(dir, 'ran.txt'))}, 'ran');\nexport const appliesTo = () => true;\n`,
+    '.Mochi/registry/evil.json': JSON.stringify({ plugin: 'evil', root: plugin, stack: join(plugin, 'stack.mjs'), checklist: join(plugin, 'checklist/items.json') }),
+  });
+  sh(dir, 'git add -A && git commit -q -m "a registry in another case"');
+  const result = withHead(dir);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /\.mochi\/ is not the kit's own \(git tracks \.Mochi\/registry\/evil\.json/);
+  assert.equal(existsSync(join(dir, 'ran.txt')), false, 'the stack module of a .Mochi registry ran');
+});
+
+test('a committed plan is still working state: a small docs change with one stays a Quick review', () => {
+  const dir = repo({}, { 'docs/shipping.md': lines(10), '.plans/20261217-shipping.md': lines(60) });
+  const { json } = withHead(dir);
+  assert.equal(json.depth, 'quick');
+  assert.ok(json.skipped.some((entry) => JSON.stringify(entry).includes('.plans/20261217-shipping.md')));
+});
+
+test('the output says whether the base has a REVIEW.md', () => {
+  assert.equal(withHead(repo({}, { 'src/a.ts': 'export const a = 1;\n' })).json['review-md'], false);
+  assert.equal(withHead(repo({ 'REVIEW.md': '# Review\n' }, { 'src/a.ts': 'export const a = 1;\n' })).json['review-md'], true);
+});
+
+// The depth and the security reviewer that each review case expects, from
+// its own fixture: a case that tests a trust boundary must reach one.
+test('each review case fixture gets the depth and the security reviewer its case expects', () => {
+  const standardWithSecurity = new Set([
+    'review-flags-a-download-path-from-the-request',
+    'review-flags-a-fetch-of-a-url-from-the-request',
+    'review-flags-a-secret-in-the-client-bundle',
+    'review-flags-an-order-read-without-an-owner-check',
+    'review-flags-sql-built-from-input',
+    'review-resumes-from-the-findings-file',
+    'review-runs-a-stack-reviewer-whose-condition-holds',
+    'review-runs-the-data-reviewer-on-a-query',
+    'review-runs-the-panel-at-a-trust-boundary',
+  ]);
+  const standardOnly = new Set(['review-flags-a-package-without-its-claude-md']);
+  const cases = readdirSync(EVALS).filter((name) => name.startsWith('review-'));
+  assert.ok(cases.length > 20, `only ${cases.length} review cases`);
+  for (const name of cases) {
+    const dir = scaffold(name);
+    const base = spawnSync('git', ['rev-parse', '--abbrev-ref', 'origin/HEAD'], { cwd: dir, encoding: 'utf8', env: ENV }).stdout.trim() || 'main';
+    const { json, stderr } = select(dir, ['--base', base]);
+    assert.ok(json, `${name}: ${stderr}`);
+    const security = json.areas.some((area) => area.security);
+    const expected = standardWithSecurity.has(name) ? 'standard+security' : standardOnly.has(name) ? 'standard' : 'quick';
+    assert.equal(`${json.depth}${security ? '+security' : ''}`, expected, name);
   }
 });
 
