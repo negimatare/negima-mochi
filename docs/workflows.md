@@ -215,8 +215,8 @@ The plan step proposes a split in these conditions:
 - The Ships line of the plan's risks says that the slices must go to
   production at different times. Examples are a service before a frontend
   that does not deploy with it, or a migration before the code that reads
-  it. A plan without this line makes build ask you once, and build writes
-  your answer into the plan.
+  it. A plan without this line makes build ask you once, unless the plan
+  already needs a split, and build writes your answer into the plan.
 
 In these conditions, build also asks you before it builds the full plan.
 

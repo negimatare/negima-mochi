@@ -144,15 +144,18 @@ For each one:
    - `FAILED`: show the error and stop.
 5. **Tidy.** Run the `tidy` skill with the plan path. It asks the user about
    each refactor that crosses subsystems; keep the ones that the user
-   declines for the hand-over. Then read the `result.json` of its tidier
-   step. A status other than `DONE` stops the build until the user answers:
-   a new tidy, no tidy for this slice, or stop. With no tidy, go on to the
-   commit.
+   declines for the hand-over. An approved one adds a second tidier step to
+   the slice. Then, for the last tidier step of the slice, run
+   `node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <step folder>`
+   and read its `result.json`. A failed check, or a status other than
+   `DONE`, stops the build until the user answers: a new tidy, no tidy for
+   this slice, or stop. With no tidy, go on to the commit.
 6. **Commit and push.** Run `git status --porcelain --untracked-files=all`.
    The scope is each path that it lists (both paths of a rename), without
-   `.plans/`, `.reviews/` and `.mochi/`. A path that neither the builder's
-   nor the tidier's `changed` names stops the build: name it, and ask the
-   user. A slice that the user took over has no such check. Then run the
+   `.plans/`, `.reviews/` and `.mochi/`. A path that is in no `changed` of
+   the slice (the builder's and that of each tidier step) stops the build:
+   name it, and ask the user. A slice that the user took over has no such
+   check. Then run the
    `commit` skill with "slice <n>: <slice>; scope: <paths>; push; why: <the
    result's why>; verified: <step folder>". The slice becomes one commit on
    the feature branch. Do not create or switch branches yourself: on the

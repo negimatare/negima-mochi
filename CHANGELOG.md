@@ -33,9 +33,9 @@ only coordinates, and a role does each heavy step.
 - **A script decides when a plan is too big.** `plan-size.mjs` counts the
   slices and the estimated lines, and reads the plan's new Ships line,
   where the planner records whether the slices reach production together.
-  A plan without the line makes the build ask you once. A part that also
-  waits for an event, for example a client upgrade, makes the build ask
-  you once whether it happened.
+  A plan without the line makes the build ask you once, unless the plan
+  already needs a split. A part that also waits for an event, for example
+  a client upgrade, makes the build ask you once whether it happened.
 - **Review fixes still run in the main session.** The review makes the fixes
   that you pick in its fix round, as before, and the build commits and
   pushes them. A later release moves them to the roles.
