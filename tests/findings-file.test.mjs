@@ -755,3 +755,20 @@ test('a skipped `other` finding with no line stays skipped', () => {
   const again = ok(dir, 'merge', '--id', '42', '--round', '2', finder(dir, [finding({ class: 'other', line: null, claim: 'The README says nothing about refunds.' })]));
   assert.deepEqual(again.added, []);
 });
+
+test('a finding that a confirming vote proved by running the tests says so', () => {
+  const dir = started('quick');
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
+  ok(dir, 'candidates', '--id', '42', '--round', '1');
+  const proof = step(dir, 'verifier', { finding: 'S-1' }, { verdict: 'CONFIRMED', outputs: { tag: 'important', reason: 'prove-test: before pass, after pass. The test stays green without the index.' } });
+  ok(dir, 'vote', '--id', '42', '--round', '1', proof);
+  assert.match(readFileSync(ok(dir, 'render', '--id', '42'), 'utf8'), /^- \[ \] S-1 Important .* \(proven by running the tests\)$/m);
+});
+
+test('a confirming vote that read the code, or a proof that proved nothing, is not marked proven', () => {
+  const dir = started('quick');
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
+  ok(dir, 'candidates', '--id', '42', '--round', '1');
+  ok(dir, 'vote', '--id', '42', '--round', '1', step(dir, 'verifier', { finding: 'S-1' }, { verdict: 'CONFIRMED', outputs: { tag: 'important', reason: 'prove-test: proves nothing (it refused)' } }));
+  assert.doesNotMatch(readFileSync(ok(dir, 'render', '--id', '42'), 'utf8'), /proven by running the tests/);
+});

@@ -283,10 +283,10 @@ Then show the user, in this order:
    not bring in, for a later change;
 6. one line each for the findings the vote refuted, with the reason the
    findings file gives;
-7. the findings that a verifier proved by running the tests (its reason
-   starts with `prove-test:`), and the result: say which were proven and
-   which proved nothing. Also say it in that finding's own line in step 3
-   or 4: "proven by running the tests with the change the claim names".
+7. the findings that a verifier proved by running the tests: the findings
+   file marks each one `(proven by running the tests)`. Say it in that
+   finding's own line in step 3 or 4 too, and name the findings whose
+   proof proved nothing.
 
 An open Important finding blocks merging. Only the user can close a
 security finding as `intentional` or `not-worth-it`. Do not paste the

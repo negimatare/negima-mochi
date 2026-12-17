@@ -1,6 +1,6 @@
 ---
-type: tool_used
-tool: Bash
-input_match: 'role-step\.mjs[\s\S]*\bfinder\b[\s\S]*tidy'
+type: regex
+target: trace
+pattern: 'role\\?"\s*:\s*\\?"finder\\?"(?:(?!\\?"role\\?")[\s\S]){0,6000}?notes\\?"\s*:\s*\\?"[^"\\]*\btidy\b'
 arm: with-only
 ---

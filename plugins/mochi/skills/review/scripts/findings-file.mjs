@@ -576,6 +576,9 @@ const commands = {
       const where = `${finding.path}${finding.line ? `:${finding.line}` : ''}`;
       let text = `- ${box} ${finding.id} ${label(finding)}  ${where} — ${finding.claim}${finding.fix ? ` Fix: ${finding.fix}` : ''}`;
       if (finding.state === 'open' && awaitingVote(finding)) text += ' (awaiting the vote)';
+      // A confirming vote that ran the tests with the mutant says so.
+      if (finding.votes?.list?.some((vote) => vote.verdict === 'CONFIRMED' && String(vote.reason ?? '').startsWith('prove-test: before pass, after pass')))
+        text += ' (proven by running the tests)';
       if (finding.state === 'fixed') text += ` (fixed${finding.answer?.by === 'user' ? ': user' : ''})`;
       if (finding.state === 'skipped') text += ` (skipped: ${finding.answer.verdict}, ${finding.answer.by} — ${finding.answer.reason})`;
       if (finding.state === 'dropped') text += ` (dropped: ${finding.dropped})`;
