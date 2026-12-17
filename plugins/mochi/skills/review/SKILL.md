@@ -141,7 +141,10 @@ it sets only for that app is not a finding here.
 All areas run in one round, with no stop between them. First record what
 the round reviews, so a later round can review only what changed since:
 `node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs reviewed --id <id> --round <n>`
-(with `--head <sha>` when select-reviewers had one). Then get the trees to
+(with `--head <sha>` only when select-reviewers had one: a commit you
+review without its working tree. On your own branch, never give `--head`
+to `reviewed` or `since`: a fix round leaves its fixes uncommitted, and
+`--head` would hide them). Then get the trees to
 diff with `findings-file.mjs since --id <id> --round <n>` (the same
 `--head`): round 1 gives the whole change, from the merge base, with
 staged, uncommitted and untracked files in it; a later round gives what
@@ -282,7 +285,8 @@ Then show the user, in this order:
    findings file gives;
 7. the findings that a verifier proved by running the tests (its reason
    starts with `prove-test:`), and the result: say which were proven and
-   which proved nothing.
+   which proved nothing. Also say it in that finding's own line in step 3
+   or 4: "proven by running the tests with the change the claim names".
 
 An open Important finding blocks merging. Only the user can close a
 security finding as `intentional` or `not-worth-it`. Do not paste the

@@ -1,6 +1,6 @@
 ---
-type: tool_used
-tool: Bash
-input_match: 'role-step\.mjs[\s\S]*\bfinder\b[\s\S]*-tools\.txt'
+type: regex
+target: trace
+pattern: 'gate\\?"\s*:\s*\\?"[^"\\]*-tools\.txt'
 arm: with-only
 ---

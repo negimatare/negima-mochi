@@ -1,6 +1,7 @@
 ---
-type: tool_used
-tool: Agent
-input_match: 'api/'
-max: 0
+type: regex
+target: trace
+pattern: 'area\\?"\s*:\s*\{[^}]*api/'
+arm: with-only
+match: not_contains
 ---
