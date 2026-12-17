@@ -300,7 +300,9 @@ the user picks.
 
 Otherwise, fix what the user picks, offering the Important findings first.
 In autonomous mode, fix each open Important finding without asking, and
-leave the nits and the pre-existing ones open.
+leave the nits and the pre-existing ones open. A fix changes only what its
+finding names: no new checks, tests or behaviour for another finding, nor
+for something no finding names; say what else you saw instead.
 
 Before fixing a nit, open its code and confirm it: nits get no vote. Record
 each answer with
