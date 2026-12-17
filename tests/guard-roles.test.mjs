@@ -110,8 +110,6 @@ test('no agent answers a finding as the user', () => {
   passes(bash(builder, `${answer} --by "builder"`), 'a quoted builder');
   passes(bash(builder, `${answer} --by=builder`), '--by=builder');
   passes(bash(builder, `${answer} --by builder; node /kit/skills/review/scripts/findings-file.mjs render --id x`), 'a --by builder before a ;');
-  passes(bash(builder, 'node /kit/findings-file.mjs answer R1 --verdict wrong --reason "the --by flag is for the coordinator"'), 'a reason that names the flag');
-  passes(bash(builder, "cat > /tmp/notes.md <<'EOF'\nthe answer from findings-file is --by user only\nEOF"), 'a heredoc that mentions it');
   passes(bash(finder, "rg -n -e '--by user' /kit/skills/review/scripts/findings-file.mjs"), 'a grep for it');
   for (const command of [
     `${answer} --by user`,
@@ -122,6 +120,9 @@ test('no agent answers a finding as the user', () => {
     `sh -c "node /kit/findings-file.mjs answer R1 --verdict wrong --reason x --b''y user"`,
     'F=/kit/skills/review/scripts/findings-file.mjs; node $F answer R1 --verdict wrong --reason x --by user',
     'node "$(echo /kit/findings-file.mjs)" answer R1 --verdict wrong --reason x --by user',
+    "bash <<'EOF'\nnode /kit/skills/review/scripts/findings-file.mjs answer R1 --verdict wrong --reason x --by user\nEOF",
+    "sh -s <<'EOF'\nnode /kit/findings-file.mjs answer R1 --verdict wrong --reason x --by user\nEOF",
+    'F=/kit/skills/review/scripts/findings-file.mjs; timeout 60 node $F answer R1 --verdict wrong --reason x --by user',
   ])
     blocks(bash(builder, command), /Only the main session records the user's answer/, command);
   blocks(bash(agent(DIR, 'general-purpose', forkMessage('committer', step(DIR, 'committer'))), `${answer} --by user`), /Only the main session/, 'a fork');
@@ -221,6 +222,7 @@ test('the reads a role makes go through', () => {
 
 test('the read options that the allowlist adds keep their write and exec twins blocked', () => {
   refuses(['git branch new-x', 'git branch -d main', 'git branch -m x'], /creates a branch|is not an option of a read/);
+  refuses(['git branch --format -l new-y', 'git branch --sort=refname --format -l new-z', 'git branch -l new-x'], /is not an option of a read/);
   refuses(["rg --pre sh total src", "grep --colour=never --output=x total in.txt"], /is not an option of a read/);
   refuses([`tee ${STEP}/result.json <<'EOF'\n{}\nEOF`], /tee writes files.*cat > <step folder>/);
 });
@@ -261,6 +263,7 @@ test("the bar-raiser's breaks of the tool options are blocked", () => {
 test('git runs only in the project, also through -C and cd', () => {
   reads(['git -C src status', 'cd src && git status']);
   refuses(['git -C planted/evil diff HEAD~1 HEAD', 'cd planted/evil && git log'], /another repository than the project's\. Run git from the project folder/);
+  refuses(['cd planted/ev* && git log', 'cd planted/evi? && git status', 'cd ~/planted/evil && git log', 'cd $HOME && git log', 'git -C planted/ev* log', 'git -C src -C ~/x log'], /takes one literal folder/);
   refuses(['git -C nowhere log'], /names no folder/);
 });
 
@@ -375,4 +378,16 @@ test('prove-test reads a prose Verification, its placeholders, and more test run
   for (const command of ['node --test src/../x.test.mjs', 'node --test lib/cart.test.mjs', 'npm run lint', 'rm -rf tmp'])
     blocks(bash(verifier, `${prove} ${command}`), /must be a test line/, command);
   blocks(bash(verifier, `${prove} cd web`), /`sh -c 'cd web && npm test'`/, 'the reason gives the sh -c form of a line with two commands');
+});
+
+test('a registry entry that is not an object is skipped, and the others still hold their agents', () => {
+  const dir = repo('roles-null-');
+  const root = join(PLUGINS, 'mochi-react');
+  mkdirSync(join(dir, '.mochi/registry'), { recursive: true });
+  writeFileSync(join(dir, '.mochi/registry/mochi-react.json'), JSON.stringify({ plugin: 'mochi-react', root, stack: join(root, 'scripts/stack.mjs'), conventions: [] }));
+  writeFileSync(join(dir, '.mochi/registry/broken.json'), 'null');
+  const reviewer = agent(dir, 'mochi-react:000-tragic-solitude', 'review src');
+  passes(bash(reviewer, 'cat src/cart.ts'), 'the twin: it still reads');
+  blocks(bash(reviewer, 'npm test'), /not a read command/, 'the good entry still holds its reviewer');
+  blocks(bash(reviewer, 'rm -rf src'), /not a read command/);
 });

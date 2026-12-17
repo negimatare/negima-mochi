@@ -133,8 +133,9 @@ const GIT = {
   'ls-tree': { flags: 'rtdlz', long: words('--name-only --name-status --object-only --full-name --full-tree --long'), optional: ['--abbrev'] },
   'rev-list': { takes: 'n', long: words('--count --all --reverse --first-parent --no-merges --merges --left-right --topo-order --branches --tags --boundary'), values: words('--max-count --skip --since --until --after --before --author --grep'), digits: true },
   'cat-file': { flags: 'ptse' },
-  // A name or a pattern creates a branch, except after --list.
-  branch: { flags: 'arlv', long: words('--show-current --list --all --remotes --verbose'), values: words('--contains --no-contains --merged --no-merged --sort --format'), check: (positional, args) => (positional.length && !args.some((arg) => arg === '--list' || /^-[a-z]*l/.test(arg)) ? 'a branch name, which creates a branch' : null) },
+  // Only these, so that no value word can pass for list mode: a name
+  // creates a branch unless --list or --contains lists them.
+  branch: { flags: 'ar', long: words('--show-current --list'), values: ['--contains'], check: (positional, args) => (positional.length && !args.some((arg) => arg === '--list' || arg.startsWith('--contains')) ? 'a branch name, which creates a branch' : null) },
   grep: { flags: 'nlLiwvEFGPchHIoqzaWp', takes: 'efABCm', long: words('--cached --untracked --no-index --ignore-case --word-regexp --invert-match --extended-regexp --fixed-strings --basic-regexp --perl-regexp --line-number --column --files-with-matches --name-only --files-without-match --count --heading --break --only-matching --full-name --all-match --and --or --not'), values: words('--max-depth --context --after-context --before-context --max-count') },
 };
 const SPECS = {
@@ -356,11 +357,21 @@ export const bashProblem = (caller, text, { who, writeProblem }) => {
   if (problems.length) return blocked(`${problems[0]}.`, SYNTAX);
   // The words of each command after its keywords (if, then, !), without
   // the word after <<<, which is data.
-  const named = commands.map(({ words: list }) => {
-    const values = list.filter(({ hereString }) => !hereString).map(({ value }) => value);
-    const first = values.findIndex((value) => !KEYWORDS.has(value));
-    return first === -1 ? [] : values.slice(first);
+  const kept = commands.map(({ words: list }) => {
+    const data = list.filter(({ hereString }) => !hereString);
+    const first = data.findIndex(({ value }) => !KEYWORDS.has(value));
+    return first === -1 ? [] : data.slice(first);
   });
+  const named = kept.map((list) => list.map(({ value }) => value));
+  // A folder that cd or git -C goes to is literal, so that the folders the
+  // hook checks are the ones the shell goes to: a glob, ~ or $ there could
+  // reach a planted repository whose config git runs.
+  for (const list of kept) {
+    const name = list[0]?.value;
+    const targets = name === 'cd' ? list.slice(1, 2) : name === 'git' ? list.filter((word, at) => list[at - 1]?.value === '-C') : [];
+    const loose = targets.find((target) => !literal(target));
+    if (loose) return blocked(`${name === 'cd' ? 'cd' : 'git -C'} takes one literal folder, and ${loose.value} is not one (no glob, ~ or $).`);
+  }
   const hasCd = named.some(([name]) => name === 'cd');
   // The folders the line can run in: the cwd, and each cd target from each.
   let folders = [caller.cwd];

@@ -4,8 +4,8 @@
 //
 // - Any agent (an agent_id in the input): a findings-file.mjs `answer` with a
 //   --by other than `builder` is blocked. Only the main session records the
-//   user's answer. It is checked in the words, also of a command line inside
-//   a word (sh -c "..."), so that quoting does not hide it.
+//   user's answer. It is checked in the raw text and in the words, so that
+//   quoting hides it from neither.
 // - A read-only role (contract/role-contract.md, `access`): the file tools
 //   write only inside its own step folder, never its request.json; Bash runs
 //   only read commands (read-commands.mjs), and its redirections write only
@@ -26,24 +26,23 @@ const FILE_TOOLS = { Write: 'file_path', Edit: 'file_path', MultiEdit: 'file_pat
 const BY_USER =
   'Only the main session records the user\'s answer to a finding. Answer as `--by builder`, or leave the finding for the coordinator to ask the user.';
 
-// Whether a command line answers a finding as anyone but the builder: a
-// command whose words call findings-file.mjs `answer` (by its path, or by a
-// variable or substitution on a line whose words name findings-file), with
-// a --by whose value is not builder. A word that holds a command line
-// itself (sh -c "...", eval "...") is read the same way. A heredoc body, a
-// grep pattern or a --reason that only mention the flag are data.
+// Whether a command line answers a finding as anyone but the builder: an
+// `answer` of findings-file.mjs with a --by whose value is not the word
+// builder. The raw text counts too, heredoc bodies and wrappers included,
+// so that a shell fed a heredoc or a `timeout node $F` does not hide it.
+// A word that holds a command line itself (sh -c "...") is read too.
 export const answersAsUser = (text, depth = 0) => {
-  const { commands } = parseCommands(text);
-  const named = commands.some(({ words }) => words.some(({ value }) => value.includes('findings-file')));
-  for (const { words } of commands) {
+  if (/findings-file/.test(text) && /\banswer\b/.test(text))
+    for (const [, value] of text.matchAll(/--by(?:=|\s+)(\S*)/g)) if (value.replace(/[;&|)]+$/, '').replace(/^['"]|['"]$/g, '') !== 'builder') return true;
+  if (depth > 3) return /findings-file/.test(text);
+  for (const { words } of parseCommands(text).commands) {
     const values = words.map(({ value }) => value);
-    const calls = values.some((value) => /findings-file\.mjs$/.test(value)) || (named && values.slice(0, 3).some((value) => /[$`]/.test(value)));
-    if (calls && values.includes('answer'))
+    if (values.some((value) => /findings-file\.mjs$/.test(value)) && values.includes('answer'))
       for (let at = 0; at < values.length; at += 1) {
-        const by = values[at].startsWith('--by=') ? values[at].slice('--by='.length) : values[at] === '--by' ? values[at + 1] : undefined;
-        if (by !== undefined && by !== 'builder') return true;
+        if (values[at].startsWith('--by=') && values[at] !== '--by=builder') return true;
+        if (values[at] === '--by' && values[at + 1] !== 'builder') return true;
       }
-    if (depth < 3 && values.some((value) => value.includes('findings-file') && /\s/.test(value) && answersAsUser(value, depth + 1))) return true;
+    for (const value of values) if (/findings-file/.test(value) && /\s/.test(value) && answersAsUser(value, depth + 1)) return true;
   }
   return false;
 };

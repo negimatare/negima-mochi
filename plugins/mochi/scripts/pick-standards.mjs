@@ -56,6 +56,9 @@ export const readRegistry = (root, warn = () => {}) => {
         warn(`pick-standards: .mochi/registry/${name} does not parse; skipped.`);
         return [];
       }
+      // An entry that is not an object (JSON null, a number) is skipped on
+      // its own, so the other entries are still read.
+      if (!entry || typeof entry !== 'object') return [];
       if (typeof entry.root !== 'string' || !isAbsolute(entry.root) || !existsSync(entry.root)) return [];
       const pluginRoot = realpathSync(entry.root);
       const modules = [entry.stack, join(entry.root, 'scripts/skill-frontmatter.mjs')];
