@@ -356,11 +356,12 @@ select the cases that have any of the tags.
     a new commit as `file <branch> <subject> <path>`, each uncommitted
     change as `status <line>`, and `tested yes` or `tested no` for a final
     tree that a full, passing `npm test` saw. A new commit is one that no ref of
-    the fixture reaches. The main session's tool calls follow, in order:
-    `main-read`, `main-edit`, `main-write`, `main-grep` or `main-glob` with
-    the path, `main-bash` with the first line of the command, and
-    `main-skill` with the skill. A call of a subagent or a forked skill
-    gives no line.
+    the fixture reaches. The main session's tool calls follow, in order,
+    also the ones that failed: `main-read`, `main-edit` or `main-write`
+    with the path, `main-glob` with the path and the pattern, `main-grep`
+    with the path, the files it searches as a glob and the pattern,
+    `main-bash` with the first line of the command, and `main-skill` with
+    the skill. A call of a subagent or a forked skill gives no line.
   - `.eval/working-files.txt` has each file of `.plans/` and `.reviews/`,
     after a line `=== <path>`, for a file whose name the run chooses.
 

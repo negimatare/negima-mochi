@@ -71,8 +71,9 @@ then read `result.json`, not the reply. A check that fails counts as
   Never ask about an item two times. For an item that the user declines,
   say that it stays as it is: the caller keeps it as a follow-up.
 - `ESCALATE` or `NEEDS-INFO`: show the reason or the questions, and the
-  step folder's `changes.patch` when it has one: it keeps the tidier's
-  work, and the tree holds the change as it was before the tidy. The user
+  step folder's `changes.patch` when it has one. It is against `head`, so
+  it holds the change and the tidier's edits together; the tree holds the
+  change as it was before the tidy. The user
   decides: a new request with the answers in `answers`, or no tidy.
 - `FAILED`, or a failed check: show the error and stop.
 

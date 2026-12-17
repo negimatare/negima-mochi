@@ -38,8 +38,7 @@ only coordinates, and a role does each heavy step.
   you once whether it happened.
 - **Review fixes still run in the main session.** The review makes the fixes
   that you pick in its fix round, as before, and the build commits and
-  pushes them. They move to the roles with M18, review's fix round through
-  roles.
+  pushes them. A later release moves them to the roles.
 
 ### For contributors
 

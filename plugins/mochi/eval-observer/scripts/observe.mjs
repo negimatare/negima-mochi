@@ -15,10 +15,10 @@
 //   role-model <agent_type> <model> <effort>
 //                                    each subagent that stopped, from
 //                                    .eval/role-models.txt (record-model.mjs)
-//   main-<tool> <path>               each Read, Edit, Write, Grep or Glob of the
+//   main-<tool> <path> …             each Read, Edit, Write, Grep or Glob of the
 //   main-bash <first line>           main session, each Bash command and each
 //   main-skill <name>                skill, in order, from .eval/main-tools.txt
-//                                    (record-main-tools.mjs)
+//                                    (record-main-tools.mjs gives the format)
 //
 // It also copies each file in .plans/ and .reviews/ to
 // .eval/working-files.txt, after a line `=== <path>`: a grader can then read

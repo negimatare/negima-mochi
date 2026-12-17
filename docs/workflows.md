@@ -291,8 +291,9 @@ touches, start from the area and tell Claude the problem:
 /mochi:refactor api/billing; pricing changes keep breaking refunds
 ```
 
-1. **Audit.** The reviewers and the tidy checks examine the full area. They
-   compare it with your `CLAUDE.md`, the stack conventions and the principles.
+1. **Audit.** The reviewers and the tidier's checks examine the full area.
+   They compare it with your `CLAUDE.md`, the stack conventions and the
+   principles.
 2. **Candidates.** The findings become refactor candidates. Each candidate
    gives these items:
    - Its cost to the team now.
@@ -462,13 +463,14 @@ command restacks the branch when the part below changes or merges, as
 
 ## Branches and commits
 
-- Build and fix-bug commit through one internal step. The session groups the
-  changes by concern, and chooses the files and the reason for each commit.
-  Then it gives each commit to the committer, which runs on Haiku in a
-  separate context. The committer pulls first and adds the files by explicit
-  path. Then it runs the verification commands. It writes a Conventional
-  Commits message that gives the reason for the change, in STE. A commit
-  guideline in your `CLAUDE.md` wins.
+- Build and fix-bug commit through one internal step. For each build slice,
+  the commit is the paths that git shows as changed. Otherwise the session
+  groups the changes by concern, and chooses the files and the reason for
+  each commit. Then it gives each commit to the committer, which runs on
+  Haiku in a separate context. The committer pulls first and adds the files
+  by explicit path. Then it runs the verification commands. It writes a
+  Conventional Commits message that gives the reason for the change, in
+  STE. A commit guideline in your `CLAUDE.md` wins.
 - A script checks each message before the commit: the format, no past or
   `-ing` verb first, and no vague subject ("fix bug"), filler word
   ("leverage") or emoji. The committer rewrites a message that fails, at most

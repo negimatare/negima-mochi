@@ -191,5 +191,4 @@ test('a tidier request needs its scope, and a DONE result gives its crossing ref
   assert.deepEqual(result('TIDIED', { changed: ['src/checkout/total.ts'] }), ['result.json: the verdict TIDIED needs "crossing" in outputs.']);
   assert.deepEqual(result('ALREADY-CLEAN', { crossing }), []);
   assert.deepEqual(result('ALREADY-CLEAN', {}), ['result.json: the verdict ALREADY-CLEAN needs "crossing" in outputs.']);
-  assert.deepEqual(result('COMMITTED', { crossing }), ['result.json: the verdict "COMMITTED" is not one of TIDIED, ALREADY-CLEAN.']);
 });

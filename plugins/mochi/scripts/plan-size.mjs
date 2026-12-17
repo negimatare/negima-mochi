@@ -13,10 +13,12 @@
 // - ships: the text of the `- Ships:` line of `## Risks and open questions`,
 //   or null when the plan has none (a plan written before the line).
 // - split: true for more than 6 slices, more than 400 lines, or a Ships line
-//   that does not start with "together"; reasons names each, as `slices`,
-//   `lines` and `ships`.
-// - ask: "ships" when ships is null, so that the caller asks the user once
-//   and writes the answer into the plan; else null.
+//   that is not "together" (any letter case, with a final period or not):
+//   "together, except slice 3 …" names an order. reasons names each, as
+//   `slices`, `lines` and `ships`.
+// - ask: "ships" when ships is null and nothing else splits the plan, so that
+//   the caller asks the user once and writes the answer into the plan; else
+//   null.
 //
 // Exits 1 with the reason for a file that cannot be read, or a plan or part
 // with no `## Slices`. Wrong arguments exit 2.
@@ -25,6 +27,7 @@ import { fileURLToPath } from 'node:url';
 
 const MAX_SLICES = 6;
 const MAX_LINES = 400;
+const TOGETHER = /^together\.?$/i;
 
 const section = (text, name) => {
   const match = text.match(new RegExp(`^## ${name}[ \\t]*\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, 'm'));
@@ -63,7 +66,7 @@ export const planSize = (text) => {
   const reasons = [];
   if (slices.length > MAX_SLICES) reasons.push('slices');
   if (lines > MAX_LINES) reasons.push('lines');
-  if (ships !== null && !/^together\b/i.test(ships)) reasons.push('ships');
+  if (ships !== null && !TOGETHER.test(ships)) reasons.push('ships');
   return {
     kind,
     slices: slices.length,
@@ -71,7 +74,7 @@ export const planSize = (text) => {
     ships,
     split: reasons.length > 0,
     reasons,
-    ask: ships === null ? 'ships' : null,
+    ask: ships === null && reasons.length === 0 ? 'ships' : null,
   };
 };
 

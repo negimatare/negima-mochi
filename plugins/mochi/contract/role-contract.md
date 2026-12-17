@@ -322,7 +322,8 @@ that `ALREADY-WORKS` removes, the builder saves its changes as
 and takes them out with `git apply -R --binary`, so that the tree is back at
 `head` and the work is kept.
 
-Its `outputs`: `changed`, `tests-added`, `why` (the plan's reason, never a
+Its `outputs`: `changed` (every path that it added, changed or deleted,
+both paths of a rename), `tests-added`, `why` (the plan's reason, never a
 new one), `tree` (the hash from `scripts/tree-hash.mjs` of the tree that its
 verification passed on), `drifts` (each place where the code differs from
 the plan), `learned` (facts for the next slice's builder), `follow-ups`,
@@ -380,8 +381,8 @@ edit, it saves its work as `changes.patch`, puts the tree back at `head` and
 reapplies `start.patch`, so that the change is as it was.
 
 Its verdicts: `TIDIED` (it edited files) and `ALREADY-CLEAN` (no edit).
-Its `outputs`: `changed` for `TIDIED` (the paths that it edited, created or
-deleted), and `crossing` for both (`[{ "concept", "files", "why", "risk" }]`,
+Its `outputs`: `changed` for `TIDIED` (every path that it edited, created
+or deleted, both paths of a rename), and `crossing` for both (`[{ "concept", "files", "why", "risk" }]`,
 `[]` when there are none). Its test runs are in `evidence` only.
 
 **Crossing refactors.** The `tidy` skill asks the user about each item, and

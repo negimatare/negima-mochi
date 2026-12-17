@@ -48,7 +48,7 @@ One unit test for the customer filter.
 1. The customer filter — tests: only c-1's orders.
 
 ## Risks and open questions
-- None.
+- Ships: together.
 X
 git switch -q --no-track -c feat/order-exports-1-monthly-csv
 cat > src/exports.ts <<'X'

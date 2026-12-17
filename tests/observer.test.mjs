@@ -139,19 +139,26 @@ test('without the tree-hash module, the observer leaves no dump and says why', (
 });
 
 const RECORD_MAIN_TOOLS = fileURLToPath(new URL('../plugins/mochi/eval-observer/scripts/record-main-tools.mjs', import.meta.url));
-const postToolUse = (dir, tool_name, tool_input, fields = {}) =>
-  spawnSync(process.execPath, [RECORD_MAIN_TOOLS], { cwd: dir, input: JSON.stringify({ hook_event_name: 'PostToolUse', cwd: dir, tool_name, tool_input, ...fields }), encoding: 'utf8', env: ENV });
+const postToolUse = (dir, tool_name, tool_input, fields = {}, env = ENV) =>
+  spawnSync(process.execPath, [RECORD_MAIN_TOOLS], { cwd: dir, input: JSON.stringify({ hook_event_name: 'PostToolUse', cwd: dir, tool_name, tool_input, ...fields }), encoding: 'utf8', env });
+const mainLines = (dir) => {
+  observe(dir);
+  return dump(dir).split('\n').filter((line) => line.startsWith('main-'));
+};
 
-test("the main session's file tools, commands and skills give main- lines, in order, and a subagent's give none", () => {
+test("the main session's file tools, commands and skills give main- lines, in order, also when they fail, and a subagent's give none", () => {
   const dir = scaffold('commit-leaves-working-state-out');
   const calls = [
     ['Read', { file_path: join(dir, '.plans/20261102-item-count.md') }],
     ['Read', { file_path: join(dir, 'src/cart.ts') }, { agent_id: 'agent-1', agent_type: 'mochi:builder' }],
-    ['Grep', { pattern: 'total' }],
+    ['Grep', { pattern: 'member total' }],
+    ['Grep', { pattern: 'total', glob: '*.ts' }],
     ['Glob', { pattern: '*.ts', path: 'src' }],
+    ['Glob', { pattern: '.mochi/runs/*/result.json' }],
     ['Edit', { file_path: join(dir, 'src/cart.ts'), old_string: 'a', new_string: 'b' }],
     ['Write', { file_path: join(dir, 'notes.md'), content: 'x' }],
     ['Bash', { command: 'git status --porcelain\ngit log -1' }],
+    ['Bash', { command: 'grep missing src/cart.ts' }, { hook_event_name: 'PostToolUseFailure', error: 'Exit code 1' }],
     ['Skill', { skill: 'mochi:review', args: 'feat/x' }],
     ['Agent', { subagent_type: 'mochi:builder', prompt: 'x' }],
   ];
@@ -159,17 +166,31 @@ test("the main session's file tools, commands and skills give main- lines, in or
     const result = postToolUse(dir, tool, input, fields);
     assert.deepEqual([result.status, result.stdout, result.stderr], [0, '', ''], tool);
   }
-  observe(dir);
-  const lines = dump(dir).split('\n').filter((line) => line.startsWith('main-'));
-  assert.deepEqual(lines, [
+  assert.deepEqual(mainLines(dir), [
     'main-read .plans/20261102-item-count.md',
-    'main-grep .',
-    'main-glob src',
+    'main-grep . ** member total',
+    'main-grep . **/*.ts total',
+    'main-glob src *.ts',
+    'main-glob . .mochi/runs/*/result.json',
     'main-edit src/cart.ts',
     'main-write notes.md',
     'main-bash git status --porcelain',
+    'main-bash grep missing src/cart.ts',
     'main-skill mochi:review',
   ]);
+});
+
+test('the main-tools hook runs for a tool call that fails, as for one that succeeds', () => {
+  const { hooks } = JSON.parse(readFileSync(fileURLToPath(new URL('../plugins/mochi/eval-observer/hooks/hooks.json', import.meta.url)), 'utf8'));
+  assert.match(JSON.stringify(hooks.PostToolUse), /record-main-tools\.mjs/);
+  assert.deepEqual(hooks.PostToolUseFailure, hooks.PostToolUse);
+});
+
+test('the main-tools hook takes the paths from the project root, also when the session is in a subfolder', () => {
+  const dir = scaffold('commit-leaves-working-state-out');
+  const result = postToolUse(join(dir, 'src'), 'Read', { file_path: join(dir, 'src/cart.ts') }, {}, { ...ENV, CLAUDE_PROJECT_DIR: dir });
+  assert.deepEqual([result.status, result.stderr], [0, '']);
+  assert.deepEqual(mainLines(dir), ['main-read src/cart.ts']);
 });
 
 test('the main-tools hook writes nothing outside an eval repository, and stays silent on bad input', () => {

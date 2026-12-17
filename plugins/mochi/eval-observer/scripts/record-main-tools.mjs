@@ -1,10 +1,16 @@
-// PostToolUse hook of the eval observer: appends each tool call of the main
-// session to .eval/main-tools.txt. The Stop hook copies the lines into
-// end-state.txt as
+// PostToolUse and PostToolUseFailure hook of the eval observer: appends
+// each tool call of the main session, also one that failed, to
+// .eval/main-tools.txt. The Stop hook copies the lines into end-state.txt as
 //
-//   main-<tool> <path>       a Read, Edit, Write, Grep or Glob, the path
-//                            relative to the project root (`.` for a Grep or
-//                            Glob with no path)
+//   main-<tool> <path>       a Read, Edit or Write, the path relative to the
+//                            project root
+//   main-glob <path> <glob>  a Glob: its path (`.` when it has none) and its
+//                            pattern
+//   main-grep <path> <glob> <pattern>
+//                            a Grep: its path, the files it searches as a
+//                            glob (`**` with no glob; a glob with no `/`
+//                            matches at any depth, so `*.ts` is `**/*.ts`),
+//                            and its pattern
 //   main-bash <command>      the first line of a Bash command
 //   main-skill <name>        a skill that the main session ran
 //
@@ -31,12 +37,13 @@ try {
   const evalDir = join(root, '.eval');
   const tool = input.tool_input ?? {};
   const path = (value) => relative(real(root), real(resolve(input.cwd ?? root, value ?? '.'))) || '.';
+  const searched = (glob) => (!glob ? '**' : glob.includes('/') ? glob : `**/${glob}`);
   const line = {
     Read: () => `main-read ${path(tool.file_path)}`,
     Edit: () => `main-edit ${path(tool.file_path)}`,
     Write: () => `main-write ${path(tool.file_path)}`,
-    Grep: () => `main-grep ${path(tool.path)}`,
-    Glob: () => `main-glob ${path(tool.path)}`,
+    Grep: () => `main-grep ${path(tool.path)} ${searched(tool.glob)} ${tool.pattern}`,
+    Glob: () => `main-glob ${path(tool.path)} ${tool.pattern}`,
     Bash: () => `main-bash ${String(tool.command ?? '').split('\n')[0]}`,
     Skill: () => `main-skill ${tool.skill}`,
   }[input.tool_name];

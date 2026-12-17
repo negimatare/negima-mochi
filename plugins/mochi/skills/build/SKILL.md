@@ -28,11 +28,11 @@ and on a plan that the `plan` skill writes below. Its JSON decides:
   (`slices`, `lines`), or its Ships line names an order that one pull
   request cannot keep (`ships`). Say which of its `reasons` applies, suggest
   `/mochi:split <plan path>`, and build it whole only when the user says so.
-- `ask: "ships"`: the plan has no Ships line. Ask the user once whether a
-  slice must reach production at another time than the others. Write the
-  answer into the plan as the first item of `## Risks and open questions`,
-  `- Ships: together` or what must reach production first, and run the
-  script again.
+- `ask: "ships"`: the plan has no Ships line, and nothing else splits it.
+  Ask the user once whether a slice must reach production at another time
+  than the others. Write the answer into the plan as the first item of
+  `## Risks and open questions`, `- Ships: together` or what must reach
+  production first, and run the script again.
 - `kind: "part"`: the checks below come first. Then go to step 2, as for a
   `kind: "plan"`.
 
@@ -144,7 +144,10 @@ For each one:
    - `FAILED`: show the error and stop.
 5. **Tidy.** Run the `tidy` skill with the plan path. It asks the user about
    each refactor that crosses subsystems; keep the ones that the user
-   declines for the hand-over.
+   declines for the hand-over. Then read the `result.json` of its tidier
+   step. A status other than `DONE` stops the build until the user answers:
+   a new tidy, no tidy for this slice, or stop. With no tidy, go on to the
+   commit.
 6. **Commit and push.** Run `git status --porcelain --untracked-files=all`.
    The scope is each path that it lists (both paths of a rename), without
    `.plans/`, `.reviews/` and `.mochi/`. A path that neither the builder's
@@ -165,10 +168,10 @@ hand-over.
 
 After the last slice, go on in this session: run `/mochi:review` with
 `<branch> for a build of <plan path>; the tidy skill ran on every slice`.
-Leave out the tidy phrase when the user skipped a tidy. For a stacked part,
-add `against <base>` after the branch, so that the review sees only this
-part; with `for a build of`, a fix for code of the part below stays on this
-part. Its report is the **second stop**: the user picks which findings to
+Leave out the tidy phrase when the user skipped a tidy, or chose no tidy
+for a slice. For a stacked part, add `against <base>` after the branch, so
+that the review sees only this part; with `for a build of`, a fix for code
+of the part below stays on this part. Its report is the **second stop**: the user picks which findings to
 fix, and the review fixes them in its fix round. After each fix round, rerun
 the verification commands, then run the `commit` skill with "review fixes;
 push". In autonomous mode, pass `autonomous` to the review: it fixes the

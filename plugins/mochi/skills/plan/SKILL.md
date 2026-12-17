@@ -121,7 +121,8 @@ changes, tests included, lockfiles and generated files not.>
 ```
 
 The Ships line says whether one pull request can ship the slices. Write
-`together` when they can reach production at the same time. Otherwise name
+only `together` when they can all reach production at the same time: an
+exception after it is an order. Otherwise name
 the order and its cause: a deploy order between deployables that do not
 deploy together, a migration that must land before the code that reads it,
 or a clean-up that waits until every client has upgraded. One pull request

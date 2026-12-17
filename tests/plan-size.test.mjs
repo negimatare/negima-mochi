@@ -33,9 +33,9 @@ const plan = ({ header = '', slices, risks }) =>
   ].join('\n');
 const estimated = (count, lines) => Array.from({ length: count }, (_, index) => `Slice ${index + 1} (~${lines} lines) — tests: one.`);
 
-test('counts the slices, sums their estimates, and reads a Ships line of together in any letter case, with a period', () => {
+test('counts the slices, sums their estimates, and reads a bold Ships line of together in any letter case, with a period', () => {
   const slices = ['The CSV rows (~120 lines) — tests: two orders.', 'The month filter, over two lines\n   (~80 lines) — tests: September only.', 'The download link — tests: one.'];
-  const { json, stderr } = run(plan({ slices, risks: ['- Ships: Together.', '- Which mail service is open.'] }));
+  const { json, stderr } = run(plan({ slices, risks: ['- **Ships:** Together.', '- Which mail service is open.'] }));
   assert.deepEqual(json, { kind: 'plan', slices: 3, lines: 200, ships: 'Together.', split: false, reasons: [], ask: null }, stderr);
 });
 
@@ -54,17 +54,29 @@ test('a Ships line that is not together is a split, and gives its text', () => {
   assert.deepEqual(json.reasons, ['ships']);
 });
 
-test('an old plan with no Ships line is no split, and asks the ships question', () => {
-  const { json } = run(plan({ slices: estimated(2, 30), risks: ['- Slice 3 ships after every client has upgraded.'] }));
+test('a Ships line of together with an exception names an order, so it is a split', () => {
+  const { json } = run(plan({ slices: estimated(3, 30), risks: ['- Ships: together, except slice 3 waits for the app release.'] }));
+  assert.deepEqual(json.reasons, ['ships']);
+});
+
+test('an old plan with no Ships line, at six slices, is no split, and asks the ships question', () => {
+  const { json } = run(plan({ slices: estimated(6, 30), risks: ['- Slice 3 ships after every client has upgraded.'] }));
   assert.equal(json.ships, null);
   assert.equal(json.split, false);
   assert.equal(json.ask, 'ships');
 });
 
-test('a part of a split plan is a part, and its Ships line of together is no reason to split', () => {
+test('a plan with no Ships line that is already a split asks nothing', () => {
+  const { json } = run(plan({ slices: estimated(3, 140), risks: ['- Which mail service is open.'] }));
+  assert.equal(json.split, true);
+  assert.equal(json.ask, null);
+});
+
+test('a part of a split plan, at 400 lines, is a part, and its Ships line of together is no reason to split', () => {
   const header = '\nPart 2 of 3 of .plans/20261102-order-exports.md. Build after part 1 is merged and every mobile client has upgraded.\n';
-  const { json } = run(plan({ header, slices: estimated(2, 50), risks: ['- Ships: together'] }));
+  const { json } = run(plan({ header, slices: estimated(4, 100), risks: ['- Ships: together'] }));
   assert.equal(json.kind, 'part');
+  assert.equal(json.lines, 400);
   assert.equal(json.split, false);
 });
 
@@ -89,8 +101,8 @@ test('a split index gives only its kind and its parts', () => {
 test('a plan with no Slices section, or a missing file, exits 1 with the reason', () => {
   const noSlices = run('# Order exports\n\n## Problem\nFinance rebuilds the month by hand.\n');
   assert.equal(noSlices.status, 1);
-  assert.match(noSlices.stderr, /## Slices/);
+  assert.match(noSlices.stderr, /^plan-size: \S+plan\.md: it has no ## Slices section\.$/m);
   const missing = run();
   assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /plan\.md/);
+  assert.match(missing.stderr, /^plan-size: \S+plan\.md: no such file\.$/m);
 });

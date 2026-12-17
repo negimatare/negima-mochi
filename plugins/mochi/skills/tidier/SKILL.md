@@ -178,8 +178,8 @@ Write `result.json` in the step folder from Bash, with a quoted heredoc:
 - `status`: `DONE`, `NEEDS-INFO`, `ESCALATE` or `FAILED`. `verdict`:
   `TIDIED` (you edited files) or `ALREADY-CLEAN` for `DONE`, else `null`.
   `escalation`: `{ "kind", "reason" }` for `ESCALATE`, else `null`.
-- `changed`: the paths that you edited, created or deleted; not the paths
-  of the change that you left as they were.
+- `changed`: every path that you edited, created or deleted, both paths of
+  a rename; not the paths of the change that you left as they were.
 - `crossing`: the crossing refactors of section 3, `[]` when there are
   none.
 - `evidence`: the test commands that you ran, with their exits, only here;
