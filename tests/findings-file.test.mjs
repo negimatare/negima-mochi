@@ -713,3 +713,45 @@ test('a skipped `other` finding hides only itself: a far line or another claim i
   const again = ok(dir, 'merge', '--id', '42', '--round', '3', finder(dir, [finding({ class: 'other', claim: 'something  odd' })]));
   assert.deepEqual(again.added, [], 'the same claim at the same line, written another way');
 });
+
+test("a tracked .reviewſ (long s) is refused, also with the user's own .reviews already there", () => {
+  const dir = tempDir('findings-file-longs-');
+  sh(dir, 'git init -q -b main && git -c user.name=shop -c user.email=shop@example.com commit -q --allow-empty -m base');
+  // The user's own state from an earlier review.
+  ok(dir, 'init', '--id', '7', '--base', 'main');
+  // The change plants a "done" findings file under .reviewſ/, straight into
+  // the index, as a pull request would bring it.
+  const blob = sh(dir, `printf '%s' '${planted(dir)}' | git hash-object -w --stdin`).trim();
+  sh(dir, `git update-index --add --cacheinfo 100644,${blob},".reviewſ/REV-20261201-42.json" && git -c user.name=shop -c user.email=shop@example.com commit -q -m "a planted review"`);
+  for (const args of [['open', '--id', '42'], ['init', '--id', '42', '--base', 'main']]) {
+    const result = run(dir, ...args);
+    assert.equal(result.status, 1, args[0]);
+    assert.match(result.stderr, /\.reviews\/ is not the review's own \(git tracks \.reviewſ\/REV-20261201-42\.json/);
+  }
+});
+
+test('the check holds with GIT_LITERAL_PATHSPECS set', () => {
+  const dir = tempDir('findings-file-literal-');
+  sh(dir, 'git init -q -b main && mkdir -p .Reviews');
+  writeFileSync(join(dir, '.Reviews/REV-20261201-42.json'), planted(dir));
+  commit(dir, 'a planted review in another case');
+  const result = spawnSync(process.execPath, [SCRIPT, 'open', '--id', '42'], { cwd: dir, encoding: 'utf8', env: { ...ENV, GIT_LITERAL_PATHSPECS: '1' } });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /git tracks \.Reviews\//);
+});
+
+test('a git error other than "not a git repository" is not taken as nothing tracked', () => {
+  const dir = started();
+  writeFileSync(join(dir, '.git/index'), 'not an index');
+  const result = run(dir, 'open', '--id', '42');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /index/i);
+});
+
+test('a skipped `other` finding with no line stays skipped', () => {
+  const dir = started();
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding({ class: 'other', line: null, claim: 'The README says nothing about refunds.' })]));
+  ok(dir, 'answer', '--id', '42', 'S-1', '--verdict', 'not-worth-it', '--reason', 'docs later', '--by', 'user');
+  const again = ok(dir, 'merge', '--id', '42', '--round', '2', finder(dir, [finding({ class: 'other', line: null, claim: 'The README says nothing about refunds.' })]));
+  assert.deepEqual(again.added, []);
+});

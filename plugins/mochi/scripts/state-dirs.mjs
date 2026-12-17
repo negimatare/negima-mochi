@@ -8,12 +8,16 @@
 //   hostileState(root, '.reviews')  -> null, or the reason it is not safe
 //
 // `root` is the repository's top folder. The folder is safe when git tracks
-// nothing at or under it in any letter case (on a case-insensitive disk a
-// tracked .Mochi/ is .mochi/), and its real path, letter case included, is
-// <real root>/<name> (or it does not exist yet). `sub` checks a folder
-// inside it the same way, for example '.mochi/registry'. A project must not
-// track the kit's state folders. Outside a git repository, only the paths
-// are checked.
+// nothing at or under it, and its real path, letter case included, is
+// <real root>/<name> (or it does not exist yet). "At or under it" is not a
+// spelling: a disk may fold letter case or Unicode (.Mochi/, .reviewſ/ are
+// .mochi/, .reviews/ on macOS). So every tracked path counts whose first
+// folder is the same file on the disk as <root>/<name> (device and inode),
+// or, while that folder does not exist, whose name folds to it in Unicode
+// case. `sub` checks a folder inside it the same way, for example
+// '.mochi/registry'. A project must not track the kit's state folders.
+// Outside a git repository, only the paths are checked; any other git
+// error is thrown.
 import { execFileSync } from 'node:child_process';
 import { lstatSync, realpathSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -27,14 +31,43 @@ const realOrNull = (path) => {
     return null;
   }
 };
-const trackedAt = (root, name) => {
+const statOrNull = (path) => {
   try {
-    return execFileSync('git', ['ls-files', '-z', '--', `:(icase)${name}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    return lstatSync(path);
+  } catch {
+    return null;
+  }
+};
+const folds = (text) => text.toUpperCase().toLowerCase();
+// Every tracked path, with no pathspec, so that no pathspec setting
+// (GIT_LITERAL_PATHSPECS, case, Unicode) changes what it matches.
+const trackedPaths = (root) => {
+  try {
+    return execFileSync('git', ['--no-literal-pathspecs', '-c', 'core.quotePath=false', 'ls-files', '-z'], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 256 << 20,
+    })
       .split('\0')
       .filter(Boolean);
-  } catch {
-    return []; // not a git repository
+  } catch (error) {
+    if (/not a git repository/i.test(String(error.stderr ?? ''))) return [];
+    throw error;
   }
+};
+const trackedAt = (root, name) => {
+  const own = statOrNull(join(root, name));
+  const verdicts = new Map();
+  const isIt = (first) => {
+    if (!verdicts.has(first)) {
+      const other = own ? statOrNull(join(root, first)) : null;
+      const sameFile = Boolean(own && other && own.dev === other.dev && own.ino === other.ino);
+      verdicts.set(first, first === name || sameFile || folds(first) === folds(name));
+    }
+    return verdicts.get(first);
+  };
+  return trackedPaths(root).filter((path) => isIt(path.split('/')[0]));
 };
 
 export const hostileState = (root, name, sub = null) => {

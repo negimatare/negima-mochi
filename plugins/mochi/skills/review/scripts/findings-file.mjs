@@ -49,9 +49,10 @@
 // - IDs are the area's initial plus a number, and never change.
 // - A finding is never deleted: a refuted one becomes "dropped".
 // - A finding awaiting its vote counts as open, and blocks.
-// - A .reviews/ that git tracks anything in, or that links elsewhere, is
-//   refused before any read: it came with a change (state-dirs.mjs). So is
-//   a .mochi/ like that, for merge and vote, which read step folders.
+// - A .reviews/ that git tracks anything in (in any spelling the disk
+//   folds to it), or that links elsewhere, is refused before any read
+//   (state-dirs.mjs). So is a .mochi/ like that, for merge and vote, which
+//   read step folders.
 // - A tree or a ref read from the file goes to git only as an object ID.
 // - Nits are capped per round (review-presets.json "nit-cap").
 // - The builder cannot close a security finding with "intentional" or
@@ -197,7 +198,10 @@ const claimText = (finding) => {
   while (text.endsWith('.') || text.endsWith('!')) text = text.slice(0, -1).trimEnd();
   return text;
 };
-const sameEarlier = (earlier, finding) => same(earlier, finding) && (finding.class !== 'other' || (near(earlier, finding) && claimText(earlier) === claimText(finding)));
+// Two `other` findings that both cite no line are near each other.
+const nearOrLineless = (a, b) => near(a, b) || (!citedLines(a).length && !citedLines(b).length);
+const sameEarlier = (earlier, finding) =>
+  same(earlier, finding) && (finding.class !== 'other' || (nearOrLineless(earlier, finding) && claimText(earlier) === claimText(finding)));
 
 // The initial of the area's folder ("TypeScript — server/" gives S), else of
 // its name.
