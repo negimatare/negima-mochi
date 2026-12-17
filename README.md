@@ -111,7 +111,7 @@ only local commands. It uses only the tools that your project has installed.
 | `/mochi:build <request or plan>` | Build a feature or a change | Approve the plan, select where to review, then select the review findings |
 | `/mochi:refactor <area> [goal]` | Improve code without a change in behaviour | Select the candidates, then approve each plan |
 | `/mochi:fix-bug <report>` | Fix a bug, test first | Confirm the cause and the fix |
-| `/mochi:review [PR or branch]` | Review any change | Select the findings after each area |
+| `/mochi:review [PR or branch]` | Review any change | Select the findings to fix, after one round over all areas |
 | `/mochi:pr` | Open the pull request, or restack a stack, with `gh stack` when you have it | Approve the body, select its comments and approve each force-push |
 | `/mochi:split <plan>` | Divide a plan that is too big into parts, with one pull request for each part | Accept the parts, and select: in order or stacked |
 

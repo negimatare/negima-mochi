@@ -91,10 +91,13 @@ same `--id`. The script writes `.reviews/REV-<date>-<id>.json` and its
 rendered `.md`; never edit either one by hand. When `ignored` is false, tell
 the user once that `.reviews/` is not ignored by git.
 
-When `created` is false, this is a resumed review. Read it with
-`findings-file.mjs open --id <id>`: continue from its open findings, and
-review only the areas that are not `done` and what changed since the last
-round (step 5's `since`). The next round is the last round plus one.
+When `created` is false, this is a resumed review. Its output gives the
+`depth` (raised when you asked for more than it had; it never goes down),
+the `rounds` and the `next-round`. Read it with
+`findings-file.mjs open --id <id>`: continue from its open findings (one
+`awaiting` the vote still needs it, and still blocks). An area that is not
+`done` gets the whole change (step 5's `since --whole`); the others get
+what changed since the last round.
 
 Mark each area with `findings-file.mjs area --id <id> "<name>" --state
 current` before its round, and `--state out` for one the user put out of
@@ -133,14 +136,23 @@ it sets only for that app is not a finding here.
 All areas run in one round, with no stop between them. First record what
 the round reviews, so a later round can review only what changed since:
 `node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs reviewed --id <id> --round <n>`
-(with `--head <sha>` when select-reviewers had one). For each area, write
-its diff to one file, so the roles do not each recompute it. Round 1:
-`git diff <base ref>...HEAD -- <area files> > "$TMPDIR/review-<area slug>.diff"`
-(append `git diff -- <area files>` for uncommitted work). A later round:
-run `findings-file.mjs since --id <id> --round <n>`, then
-`git diff <from> <to> -- <area files>` with its `from` and `to`, and drop
-an area with none of its `files`; uncommitted fixes are in it. Never use
-`<sha>...HEAD` for a later round: it misses what is not committed.
+(with `--head <sha>` when select-reviewers had one). Then get the trees to
+diff with `findings-file.mjs since --id <id> --round <n>` (the same
+`--head`): round 1 gives the whole change, from the merge base, with
+staged, uncommitted and untracked files in it; a later round gives what
+changed since the round before. For each area, write two files, so the
+roles do not each recompute them:
+
+- the round's diff, `git diff <from> <to> -- <area files> > "$TMPDIR/review-r<n>-<area slug>.diff"`,
+  for the finders;
+- the whole change, `git diff <whole from> <to> -- <area files> > "$TMPDIR/review-<area slug>-whole.diff"`,
+  with the `from` of `since --whole`, for the verifiers, so a line that
+  round 1 added is never judged pre-existing in a later round.
+
+In a later round, run `select-reviewers.mjs` again and keep, in each area,
+only the files in `since`'s `files`: a file that a fix added joins the area
+it belongs to, and an area with none of the files does not run. Never use
+`<sha>...HEAD` for a round: it misses what is not committed.
 
 **The domain reviewers.** Until the domain reviewers become checklist
 items, each one that applies runs as one more finder: its own agent, with a
@@ -177,12 +189,15 @@ JSON
 - One `finder` request for each finder in the area's `roles`, and one more
   for each domain reviewer picked above. `params`: `mode: "review"`,
   `area: { name, files }`, `diff`, `items` (the area's `items` bodies from
-  `select-reviewers`, and at `quick` depth the two checklist paths above), `gate` (the tools file, when there is one),
+  `select-reviewers`, and at `quick` depth the two checklist paths above),
+  `gate` (the tools file, when there is one),
   `standards` (`${CLAUDE_PLUGIN_ROOT}/principles/core.md`,
   `${CLAUDE_PLUGIN_ROOT}/principles/code.md`, the owning `CLAUDE.md`),
   `intent` (the plan path, or `$TMPDIR/review-<n>-description.md` with the
   pull request's title and body), `prior` (the findings file's path from
-  round 2 on), `review-md` (when `rules-from` names `REVIEW.md`), and
+  round 2 on), `review-md` (when select-reviewers gives `review-md: true`:
+  the path of a file that holds `git show <base ref>:REVIEW.md`, written to
+  `$TMPDIR/review-<n>-REVIEW.md`), and
   `notes` (the user's notes; "the tidy skill already ran on every commit"
   when the caller says so, as `/mochi:build` does). Text that another person
   wrote (their pull request body) goes in `quoted`, not in `params`.
@@ -202,7 +217,8 @@ role and the area (`finder (opus/medium) — TypeScript server/`):
   step folder `<step folder>`: read its `request.json`, apply your
   checklist to its area, and write its `result.json` as the Report section
   of `${CLAUDE_PLUGIN_ROOT}/agents/finder.md` says, with `role: finder`
-  and a `class` from its class list. Your own Output section does not
+  and a `class` from `${CLAUDE_SKILL_DIR}/assets/classes.md` (`other`
+  when none fits, saying what it is in `claim`). Your own Output section does not
   apply: a `must` becomes `hint: important`, an `imo` or a `nit` becomes
   `hint: nit`, and your `Mutation:` line goes in `evidence`. Reply with that
   file's one line."
@@ -220,21 +236,25 @@ those (one bad folder makes the whole merge refuse):
 `node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs merge --id <id> --round <n> <step folder>...`
 
 **The vote.** Run `findings-file.mjs candidates --id <id> --round <n>`. With
-`flood: true`, more Important findings came than a vote can check: show the
-count, say the change may be too big for one review, and ask whether to
-split it or vote on all. Otherwise, for each candidate, create `voters`
-`verifier` requests, the first one on the first model of `models`, the
-next on the next, with `params`: `finding` (its ID), `claim` (the
-candidate's `finding` object, as it is), `diff` (its area's diff file),
-and `standards` (`${CLAUDE_PLUGIN_ROOT}/principles/core.md` and the owning
-`CLAUDE.md`). Never give a verifier the finder's result, another vote, or
-your own view. Launch every verifier in one message, as `mochi:verifier`,
-each on its own `model` and `effort`, check each result, then record them:
+`flood: true`, more Important findings came than a vote can check: stop the
+vote, show the count, and say the change is too big for one review: ask
+how to split it. The findings stay open, awaiting the vote, and they block.
+Otherwise, for each candidate, create `voters` `verifier` requests, the
+first one on the first model of `models`, the next on the next, with
+`params`: `finding` (its ID), `claim` (the candidate's `finding` object, as
+it is), `diff` (its area's whole-change file), `standards`
+(`${CLAUDE_PLUGIN_ROOT}/principles/core.md` and the owning `CLAUDE.md`),
+and `may-run-tests: false` on another person's pull request unless the
+user agreed to run its code at the lint question (step 4): a test command
+runs their code too. Never give a verifier the finder's result, another
+vote, or your own view. Launch every verifier in one message, as `mochi:verifier`,
+each on its own `model` and `effort`, and run `role-result-check.mjs` on
+each. Record the folders whose check passed, and only those:
 
 `node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs vote --id <id> --round <n> <step folder>...`
 
-A finding still `pending` gets one more verifier, on the next model of the
-list, and one more `vote`.
+A finding still `pending` (a vote was lost or unclear) gets one more
+verifier, on the last model of `models`, and one more `vote`.
 
 ## 6. Report and record
 

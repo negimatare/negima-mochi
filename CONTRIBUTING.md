@@ -38,11 +38,11 @@ The kit uses the Claude Code plugin layout and the
 
   | Colour | Role |
   |---|---|
-  | Purple | Plan |
+  | Purple | Plan, the security reviewer (never in the same step) |
   | Red | Correctness, the finder |
   | Green | Tests |
   | Yellow | Hygiene, the verifier |
-  | Orange | Data, the security reviewer |
+  | Orange | Data |
   | Cyan | Accessibility |
   | Blue | Stack conventions |
   | Pink | API contract |
@@ -203,6 +203,8 @@ slower and more expensive, so:
 
 - Add a new case only when a regression is likely and costly: a push, a
   force-push, a loss of data, or work on the wrong branch.
+- A role's contract can also require cases that measure its precision or
+  its recall, such as a clean change that must get no finding.
 - For any other rule, add a grader to an existing case that already gets to
   that step of the workflow.
 - In a review of a kit change, a missing case for a narrow guard (a rule for

@@ -2,7 +2,7 @@
 name: security-reviewer
 description: "Security reviewer role of the mochi review: checks one area of a change at its trust boundaries — input validation, server-side authorisation and owner checks, secrets, paths, URLs and queries built from input, untrusted deserialisation — from a step folder that the review skill wrote, and writes result.json. Its open Important findings block the merge. Read-only apart from its step folder. Never asks the user. Spawned by the mochi review skill."
 tools: Read, Grep, Glob, Bash
-color: orange
+color: purple
 model: inherit
 ---
 

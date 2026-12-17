@@ -270,14 +270,16 @@ otherwise add its own session's.
 The finder, the verifier and the security reviewer are routed agents
 (`agents/finder.md`, `verifier.md`, `security-reviewer.md`): the review
 skill passes the `model` and `effort` that `select-reviewers.mjs` gives on
-each spawn, and with mochi alone those come from `roles.json`. Their
+each spawn. The finders' and the verifiers' come from the depth's preset
+in `skills/review/scripts/review-presets.json` (they use different models
+on purpose); the security reviewer's from its entry in `roles.json`. Their
 results go to `findings-file.mjs`, which merges, votes and renders them.
 
 Their `inputs` in `roles.json` name only what every request has:
 
 - **finder** and **security reviewer**: `area` and `standards`. `diff` and
-  `items` are optional: an `audit` request has no diff, and an area may
-  match no checklist.
+  `items` are optional: an area may match no checklist, and an `audit`
+  request (reserved for the refactor audit) has no diff.
 - **verifier**: `finding` and `claim`, the one finding it votes on.
 
 A finding's `class` comes from

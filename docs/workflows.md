@@ -166,8 +166,8 @@ when Claude reads the files of the package.
    session. For a new session, it gives you the commands: the review first,
    which commits and pushes its fixes, then `/mochi:pr`.
 
-   The reviewers examine the branch one area at a time, and **you select the
-   findings to fix**. Claude already tidied each slice, so the hygiene
+   The reviewers examine every area of the branch in one round, and **you
+   select the findings to fix**. Claude already tidied each slice, so the hygiene
    reviewer does not search for dead code by hand or check names. It runs the
    dead-code check of the project, and it examines the comments, the docs,
    rename leftovers and scaffolding. Claude commits and pushes the fixes.
@@ -351,13 +351,16 @@ All areas are reviewed in one round, by these roles:
   not true. Each finder works alone, and the finders use different models,
   so that one model's blind spot does not hide a bug. A standard review has
   two finders, a deep review three, a quick review one.
-- **Domain checklists**: the test, hygiene, data and accessibility
-  checklists, and the checklists of the applicable stack plugin, each get a
-  finder of their own. A stack checklist can state when it applies. For
+- **Domain checklists**: in a standard or deep review, the test, hygiene,
+  data and accessibility checklists, and the checklists of the applicable
+  stack plugin, each get a finder of their own; in a quick review, the one
+  finder applies the test and hygiene checklists itself. A stack checklist can state when it applies. For
   example, the API contract checklist applies only when the area touches the
   HTTP surface.
 - **A security reviewer**, on a strong model, for an area that reaches a
-  trust boundary (database access, auth, a route, a published package) and
+  trust boundary (database access, auth or a permission check, a route,
+  request input, a file read or write, an outbound request, a published
+  package) and
   for each area of a deep review. Its findings block the merge, and only
   you can skip one.
 - **Verifiers** vote on each finding. A verifier sees only the claim, the

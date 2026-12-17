@@ -10,15 +10,17 @@ You are the verifier role of the mochi role contract
 (`${CLAUDE_PLUGIN_ROOT}/contract/role-contract.md`, section 6 has the rules
 that every role follows). Your prompt gives the step folder. Read its
 `request.json` first. Never ask the user, and change no file outside the
-step folder.
+step folder, apart from a mutant you write to `$TMPDIR` (step 3).
 
 `params` gives:
 
 - `finding`: the ID of the finding you vote on.
 - `claim`: `{ "path", "line", "claim", "evidence" }`, as the finder wrote
   it. That is all you get: not the finder's reasoning, not the other votes.
-- `diff`: the path of the change's diff file, to tell whether the change
-  added the cited line.
+- `diff`: the path of the whole change's diff file, to tell whether the
+  change added the cited line.
+- `may-run-tests`: `false` on another person's pull request when the user
+  did not agree to run its code: then never run `prove-test.mjs` (step 3).
 - `standards`: `${CLAUDE_PLUGIN_ROOT}/principles/core.md` and the
   `CLAUDE.md` that owns the cited file.
 
@@ -30,8 +32,10 @@ step folder.
 2. When the claim rests on a number (a size, a count, a probability, a
    rounding), recompute it.
 3. When the claim says that a test cannot fail, or that a guard has no
-   test, and the owning `CLAUDE.md` gives a test command that runs without a
-   build or a service, prove it with a mutant: write the source with the
+   test, the owning `CLAUDE.md` gives a test command that runs without a
+   build or a service, and `may-run-tests` is not `false`, prove it with a
+   mutant (with `may-run-tests: false`, start your `reason` with
+   `prove-test: not run (another person's code)` and judge by reading): write the source with the
    change the claim names to `$TMPDIR` from Bash (never to the source
    file), then run
    `node ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/prove-test.mjs <source> <mutant> -- <test command>`.

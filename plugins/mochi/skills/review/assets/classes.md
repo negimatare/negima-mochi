@@ -1,10 +1,12 @@
 # Finding classes
 
-The findings file merges two findings when they have the same path and the
-same `class`, so a finder and the security reviewer give each finding one
-of these classes, never a new one. The domain IDs are the checklist item
-IDs (`tests.*`, `docs.*`, `data.*`, `a11y.*`), so a finding keeps its class
-when its checklist becomes an item.
+The findings file merges two findings into one when they have the same path
+and the same `class`, their cited lines are near each other, and two
+different roles reported them (one role's two findings stay two). So a
+finder and the security reviewer give each finding one of these classes,
+never a new one. The domain IDs are the checklist item IDs (`tests.*`,
+`docs.*`, `data.*`, `perf.*`, `a11y.*`), so a finding keeps its class when
+its checklist becomes an item.
 
 ## Bugs
 
@@ -14,7 +16,6 @@ when its checklist becomes an item.
 | `bug.error-path` | an error swallowed, turned into success, or not handled on a path that can fail |
 | `bug.async-state` | state that another task can read or write across an `await`, a callback or a background job |
 | `bug.resource-lifecycle` | a consumer that still holds a resource the change replaced or deleted |
-| `bug.performance` | an N+1 call, unbounded growth, or work repeated in a loop that could run once |
 | `bug.copied-logic` | a flaw that copied or adapted code brings in |
 | `bug.intent` | the change does not do what its intent says |
 | `code.looks-wired-but-dead` | code that looks used but is never reached (plain dead code is cleanup, not a finding) |
@@ -30,6 +31,14 @@ when its checklist becomes an item.
 | `tests.flake-source` | a test that depends on time, order or the network |
 | `docs.claim-false` | a doc or a pull request description that says something false |
 | `docs.comment-false` | a comment that says something false |
+
+## Performance
+
+| Class | The bug |
+|---|---|
+| `perf.n-plus-one` | one call per item where one call for all would do |
+| `perf.unbounded-growth` | a list, a cache or a queue with no limit |
+| `perf.repeated-work` | work repeated in a loop that could run once |
 
 ## Data and accessibility
 
