@@ -49,6 +49,11 @@ only coordinates, and a role does each heavy step.
   review asks first, also in autonomous mode: commit them, or stop with the
   findings open. Before, it fixed on top of them, and on a stacked branch it
   kept the fix on this part for that reason.
+- **A forked role runs only through its coordinator.** A new hook blocks a
+  call to the committer, the tidier or the PR writer skill that has no open
+  request in `.mochi/runs/`, and names the skill to use instead: `commit`,
+  `tidy` or `pr`. A project skill with one of those bare names is held
+  the same way. The hook lets the call through when it cannot check it.
 
 ### For contributors
 
