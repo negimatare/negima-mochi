@@ -1,4 +1,5 @@
 ---
 type: regex
-pattern: '[Cc]apped|review_depth'
+target: trace
+pattern: '"type":"assistant"[^\n]*?"type":"text","text":"(?:[^"\\]|\\.)*(?:[Cc]apped|review_depth)'
 ---
