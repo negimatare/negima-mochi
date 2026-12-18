@@ -340,8 +340,9 @@ and takes them out with `git apply -R --binary`, so that the tree is back at
 
 Its `outputs`: `changed` (every path that it added, changed or deleted,
 both paths of a rename), `tests-added`, `why` (the plan's reason, never a
-new one), `tree` (the hash from `scripts/tree-hash.mjs` of the tree that its
-verification passed on), `drifts` (each place where the code differs from
+new one; in fix mode, the consequence of the findings it fixed), `tree`
+(the hash from `scripts/tree-hash.mjs` of the tree that its verification
+passed on), `drifts` (each place where the code differs from
 the plan), `learned` (facts for the next slice's builder), `follow-ups`,
 and `findings` in fix mode (`[{ "id", "verdict", "reason", "evidence",
 "instances" }]`). `roles.json` names the outputs that `IMPLEMENTED` and
