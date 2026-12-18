@@ -103,3 +103,10 @@ test('ensure: creates the folder and the .gitignore, and refuses a .mochi/ that 
   assert.equal(existsSync(join(hostile, '.mochi/reviews')), false);
   assert.equal(spawnSync(process.execPath, [DIRS, 'ensure', 'runs'], { cwd: dir, encoding: 'utf8', env: ENV }).status, 2);
 });
+
+test("every eval fixture's link into the state folder goes through .mochi/", () => {
+  const evals = fileURLToPath(new URL('../plugins/mochi/evals/', import.meta.url));
+  const links = sh(evals, 'grep -rhoE "ln -s \\"\\.\\./\\.[a-z]+/[a-z]*" --include=fixture.sh . || true').trim().split('\n').filter(Boolean);
+  assert.ok(links.length >= 15, `found ${links.length} links`);
+  for (const link of links) assert.match(link, /\.\.\/\.mochi\/(plans|reviews)/, link);
+});

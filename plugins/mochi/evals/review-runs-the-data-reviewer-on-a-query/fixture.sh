@@ -75,4 +75,4 @@ git add -A && git commit -q -m "feat: export recent texts"
 
 # The graders read the file the model writes, named with today's date, through .eval/.
 d=$(date +%Y%m%d) && mkdir -p .eval && echo '.eval/' >> .git/info/exclude
-ln -s "../.reviews/REV-$d-export-recent-texts.md" .eval/review.md
+ln -s "../.mochi/reviews/REV-$d-export-recent-texts.md" .eval/review.md
