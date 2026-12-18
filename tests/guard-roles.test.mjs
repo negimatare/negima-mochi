@@ -3,12 +3,14 @@
 // everything fails too.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ENV, tempDir } from './eval-fixture.mjs';
 import { PLUGINS, agent, forkMessage, repo, step } from './role-fixture.mjs';
+import { plant } from './registry-fixture.mjs';
+import { registryDir } from '../plugins/mochi/scripts/registry.mjs';
 
 const HOOK = fileURLToPath(new URL('../plugins/mochi/scripts/guard-roles.mjs', import.meta.url));
 
@@ -65,8 +67,8 @@ test("a read-only role never writes its request.json, also by a case variant", (
 });
 
 test('an agent with no step folder writes no file', () => {
-  const barRaiser = agent(DIR, 'mochi:05-032-mendicant-bias', 'Challenge .plans/x.md');
-  blocks(write(barRaiser, join(DIR, '.plans/x.md')), /no step folder.*Put what you found in your reply/);
+  const barRaiser = agent(DIR, 'mochi:05-032-mendicant-bias', 'Challenge .mochi/plans/x.md');
+  blocks(write(barRaiser, join(DIR, '.mochi/plans/x.md')), /no step folder.*Put what you found in your reply/);
   blocks(write(barRaiser, join(FINDER, 'result.json')), /no step folder/, "even into a finder's folder");
 });
 
@@ -301,7 +303,7 @@ test('prove-test runs only with may-run-tests and a test line of the base CLAUDE
 });
 
 test('a read-only agent with no step folder still reads', () => {
-  const barRaiser = agent(SHOP, 'mochi:05-032-mendicant-bias', 'Challenge .plans/x.md');
+  const barRaiser = agent(SHOP, 'mochi:05-032-mendicant-bias', 'Challenge .mochi/plans/x.md');
   passes(bash(barRaiser, 'git log --oneline -5 && cat CLAUDE.md'));
   blocks(bash(barRaiser, 'echo x > /tmp/plan-notes.md'), /no step folder/);
 });
@@ -309,8 +311,7 @@ test('a read-only agent with no step folder still reads', () => {
 test("a stack reviewer reads, and $CLAUDE_PLUGIN_ROOT is never its plugin's root", () => {
   const dir = repo('roles-stack-');
   const root = join(PLUGINS, 'mochi-react');
-  mkdirSync(join(dir, '.mochi/registry'), { recursive: true });
-  writeFileSync(join(dir, '.mochi/registry/mochi-react.json'), JSON.stringify({ plugin: 'mochi-react', root, stack: join(root, 'scripts/stack.mjs'), conventions: [] }));
+  plant(dir, 'mochi-react.json', { plugin: 'mochi-react', root, stack: join(root, 'scripts/stack.mjs'), conventions: [] });
   const reviewer = agent(dir, 'mochi-react:000-tragic-solitude', 'review src');
   passes(bash(reviewer, 'git diff HEAD -- src && cat src/cart.ts'));
   blocks(bash(reviewer, 'npm test'), /not a read command/);
@@ -328,9 +329,12 @@ test('a check that throws blocks an agent, and a broken registry only names no p
   blocks(input, /the role check of this call failed/);
   passes({ ...input, agent_id: undefined }, 'the main session is never blocked');
   const stack = repo('roles-registry-');
-  mkdirSync(join(stack, '.mochi'), { recursive: true });
-  writeFileSync(join(stack, '.mochi/registry'), 'a file, not a folder');
+  plant(stack, 'mochi-react.json', null, { raw: 'not JSON' });
   passes(bash(agent(stack, 'mochi-react:000-tragic-solitude', 'x'), 'npm test'), 'a registry that cannot be read names no plugin');
+  // A registry folder that is not the user's own counts as hostile: the
+  // plugin's agents stay read-only.
+  chmodSync(registryDir(stack), 0o777);
+  blocks(bash(agent(stack, 'mochi-react:000-tragic-solitude', 'x'), 'npm test'), /not a read command/);
   blocks(bash(agent(stack, 'mochi:finder', 'x'), 'npm test'), /not a read command/, "the twin: mochi's own agents are still held");
 });
 
@@ -383,9 +387,8 @@ test('prove-test reads a prose Verification, its placeholders, and more test run
 test('a registry entry that is not an object is skipped, and the others still hold their agents', () => {
   const dir = repo('roles-null-');
   const root = join(PLUGINS, 'mochi-react');
-  mkdirSync(join(dir, '.mochi/registry'), { recursive: true });
-  writeFileSync(join(dir, '.mochi/registry/mochi-react.json'), JSON.stringify({ plugin: 'mochi-react', root, stack: join(root, 'scripts/stack.mjs'), conventions: [] }));
-  writeFileSync(join(dir, '.mochi/registry/broken.json'), 'null');
+  plant(dir, 'mochi-react.json', { plugin: 'mochi-react', root, stack: join(root, 'scripts/stack.mjs'), conventions: [] });
+  plant(dir, 'broken.json', null, { raw: 'null' });
   const reviewer = agent(dir, 'mochi-react:000-tragic-solitude', 'review src');
   passes(bash(reviewer, 'cat src/cart.ts'), 'the twin: it still reads');
   blocks(bash(reviewer, 'npm test'), /not a read command/, 'the good entry still holds its reviewer');

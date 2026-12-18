@@ -22,7 +22,7 @@ const DIFF = [
 
 const repo = () => {
   const dir = tempDir('findings-file-');
-  sh(dir, 'git init -q -b main && printf ".reviews/\\n.mochi/\\n" > .gitignore');
+  sh(dir, 'git init -q -b main && printf ".mochi/reviews/\\n.mochi/\\n" > .gitignore');
   mkdirSync(join(dir, '.mochi'), { recursive: true });
   writeFileSync(join(dir, '.mochi/area.diff'), DIFF);
   return dir;
@@ -41,8 +41,8 @@ const ok = (dir, ...args) => {
   return result.json ?? result.stdout.trim();
 };
 const data = (dir, id = '42') => {
-  const name = readdirSync(join(dir, '.reviews')).find((file) => file.endsWith(`-${id}.json`));
-  return JSON.parse(readFileSync(join(dir, '.reviews', name), 'utf8'));
+  const name = readdirSync(join(dir, '.mochi/reviews')).find((file) => file.endsWith(`-${id}.json`));
+  return JSON.parse(readFileSync(join(dir, '.mochi/reviews', name), 'utf8'));
 };
 
 let steps = 0;
@@ -79,8 +79,8 @@ test('init creates the file, and finds it again at any date', () => {
   const first = ok(dir, 'init', '--id', '42', '--base', 'origin/main');
   assert.equal(first.created, true);
   assert.equal(first.ignored, true);
-  assert.match(first.file, /\.reviews\/REV-\d{8}-42\.json$/);
-  const old = join(dir, '.reviews/REV-20261101-7.json');
+  assert.match(first.file, /\.mochi\/reviews\/REV-\d{8}-42\.json$/);
+  const old = join(dir, '.mochi/reviews/REV-20261101-7.json');
   writeFileSync(old, JSON.stringify({ format: 1, id: '7', base: 'origin/main', depth: 'standard', date: '20261101', areas: [], rounds: [], findings: [] }));
   const again = ok(dir, 'init', '--id', '7', '--base', 'origin/main');
   assert.equal(again.created, false);
@@ -89,23 +89,23 @@ test('init creates the file, and finds it again at any date', () => {
 
 test('init --from moves the file of the branch slug to the pull request number, with its date', () => {
   const dir = repo();
-  mkdirSync(join(dir, '.reviews'));
-  writeFileSync(join(dir, '.reviews/REV-20261101-shipping-fee.json'), JSON.stringify({ format: 1, id: 'shipping-fee', base: 'origin/main', depth: 'standard', date: '20261101', areas: [], rounds: [], findings: [] }));
-  writeFileSync(join(dir, '.reviews/REV-20261101-shipping-fee.md'), '# Review\n');
+  mkdirSync(join(dir, '.mochi/reviews'));
+  writeFileSync(join(dir, '.mochi/reviews/REV-20261101-shipping-fee.json'), JSON.stringify({ format: 1, id: 'shipping-fee', base: 'origin/main', depth: 'standard', date: '20261101', areas: [], rounds: [], findings: [] }));
+  writeFileSync(join(dir, '.mochi/reviews/REV-20261101-shipping-fee.md'), '# Review\n');
   const moved = ok(dir, 'init', '--id', '42', '--base', 'origin/main', '--from', 'shipping-fee');
   assert.equal(moved.moved, 'shipping-fee');
   assert.equal(moved.created, false);
-  assert.deepEqual(readdirSync(join(dir, '.reviews')).sort(), ['REV-20261101-42.json', 'REV-20261101-42.md']);
+  assert.deepEqual(readdirSync(join(dir, '.mochi/reviews')).sort(), ['REV-20261101-42.json', 'REV-20261101-42.md']);
   assert.equal(data(dir).id, '42');
 });
 
 test('an ID is compared as a string: a dot matches only a dot, and regex characters or a backslash are refused', () => {
   const dir = repo();
-  mkdirSync(join(dir, '.reviews'));
-  writeFileSync(join(dir, '.reviews/REV-20261101-412.json'), JSON.stringify({ format: 1, id: '412', base: 'origin/main', depth: 'standard', date: '20261101', areas: [], rounds: [], findings: [] }));
+  mkdirSync(join(dir, '.mochi/reviews'));
+  writeFileSync(join(dir, '.mochi/reviews/REV-20261101-412.json'), JSON.stringify({ format: 1, id: '412', base: 'origin/main', depth: 'standard', date: '20261101', areas: [], rounds: [], findings: [] }));
   assert.equal(ok(dir, 'init', '--id', '4.2', '--base', 'origin/main').created, true);
   assert.equal(ok(dir, 'init', '--id', 'shop', '--base', 'origin/main', '--from', '4.2').created, false);
-  assert.ok(readdirSync(join(dir, '.reviews')).includes('REV-20261101-412.json'));
+  assert.ok(readdirSync(join(dir, '.mochi/reviews')).includes('REV-20261101-412.json'));
   for (const id of ['4.*', '(a+)+', 'a\\b', 'a$']) {
     const refused = run(dir, 'init', '--id', id, '--base', 'origin/main');
     assert.equal(refused.status, 2, id);
@@ -267,7 +267,7 @@ test('a vote on a finding that already has its decision is ignored and named', (
 
 test('the pre-existing proposal reads the whole change, not the diff of the round', () => {
   const dir = tempDir('findings-file-change-');
-  sh(dir, 'git init -q -b main && git config user.email shop@example.com && git config user.name Shop && printf ".reviews/\\n.mochi/\\n" > .gitignore');
+  sh(dir, 'git init -q -b main && git config user.email shop@example.com && git config user.name Shop && printf ".mochi/reviews/\\n.mochi/\\n" > .gitignore');
   sh(dir, 'mkdir -p server && seq 1 50 > server/orders.ts && git add -A && git commit -q -m base && git switch -q -c feat/x');
   sh(dir, 'printf "const rows = await db.query(sql);\\n" >> server/orders.ts && git commit -qam change');
   mkdirSync(join(dir, '.mochi'), { recursive: true });
@@ -279,7 +279,7 @@ test('the pre-existing proposal reads the whole change, not the diff of the roun
 
 test('with a head at init, the whole change is <base>...<head>, also when another branch is checked out', () => {
   const dir = tempDir('findings-file-head-');
-  sh(dir, 'git init -q -b main && git config user.email shop@example.com && git config user.name Shop && printf ".reviews/\\n.mochi/\\n" > .gitignore');
+  sh(dir, 'git init -q -b main && git config user.email shop@example.com && git config user.name Shop && printf ".mochi/reviews/\\n.mochi/\\n" > .gitignore');
   sh(dir, 'mkdir -p server && seq 1 50 > server/orders.ts && git add -A && git commit -q -m base && git switch -q -c feat/x');
   sh(dir, 'printf "const rows = await db.query(sql);\\n" >> server/orders.ts && git commit -qam change && git switch -q main');
   mkdirSync(join(dir, '.mochi'), { recursive: true });
@@ -336,7 +336,7 @@ test("a builder's wrong on a finding the vote confirmed is flagged as a disagree
   const answered = ok(dir, 'answer', '--id', '42', 'S-1', '--verdict', 'wrong', '--reason', 'the index exists', '--evidence', 'schema.sql:120');
   assert.equal(answered.disagreement, true);
   ok(dir, 'render', '--id', '42');
-  const markdown = readFileSync(join(dir, '.reviews', readdirSync(join(dir, '.reviews')).find((name) => name.endsWith('.md'))), 'utf8');
+  const markdown = readFileSync(join(dir, '.mochi/reviews', readdirSync(join(dir, '.mochi/reviews')).find((name) => name.endsWith('.md'))), 'utf8');
   assert.match(markdown, /⚠ disagreement: the builder says wrong, the vote confirmed 1–0/);
 });
 
@@ -487,8 +487,8 @@ test('the review state folders never count as a change between rounds', () => {
   const dir = committed();
   const one = ok(dir, 'reviewed', '--id', '42', '--round', '1');
   writeFileSync(join(dir, '.mochi/area.diff'), 'changed\n');
-  mkdirSync(join(dir, '.plans'), { recursive: true });
-  writeFileSync(join(dir, '.plans/x.md'), 'plan\n');
+  mkdirSync(join(dir, '.mochi/plans'), { recursive: true });
+  writeFileSync(join(dir, '.mochi/plans/x.md'), 'plan\n');
   const since = ok(dir, 'since', '--id', '42', '--round', '2');
   assert.equal(since.to, one.tree);
   assert.deepEqual(since.files, []);
@@ -529,8 +529,8 @@ test('a resume raises the depth, never lowers it, and says where the review stop
 test('a tree or a ref in the file that is not an object ID never reaches git, and a tracked findings file is refused', () => {
   const dir = branched();
   ok(dir, 'reviewed', '--id', '42', '--round', '1');
-  const name = readdirSync(join(dir, '.reviews')).find((file) => file.endsWith('-42.json'));
-  const file = join(dir, '.reviews', name);
+  const name = readdirSync(join(dir, '.mochi/reviews')).find((file) => file.endsWith('-42.json'));
+  const file = join(dir, '.mochi/reviews', name);
   const planted = JSON.parse(readFileSync(file, 'utf8'));
   planted.rounds[0].reviewed.tree = `--output=${join(dir, 'pwned.txt')}`;
   writeFileSync(file, JSON.stringify(planted));
@@ -542,10 +542,10 @@ test('a tree or a ref in the file that is not an object ID never reaches git, an
   planted.base = '--output=x';
   writeFileSync(file, JSON.stringify(planted));
   assert.match(run(dir, 'since', '--id', '42', '--round', '1').stderr, /is not a ref/);
-  sh(dir, 'git add -f .reviews && git -c user.name=shop -c user.email=shop@example.com commit -q -m "a review in the change"');
+  sh(dir, 'git add -f .mochi/reviews && git -c user.name=shop -c user.email=shop@example.com commit -q -m "a review in the change"');
   const tracked = run(dir, 'open', '--id', '42');
   assert.equal(tracked.status, 1);
-  assert.match(tracked.stderr, /\.reviews\/ is not the review's own \(git tracks \.reviews/);
+  assert.match(tracked.stderr, /\.mochi\/ is not the kit's own \(git tracks \.mochi\/reviews\//);
 });
 
 test('with no .gitignore for them, the review state folders still never count between rounds', () => {
@@ -554,8 +554,8 @@ test('with no .gitignore for them, the review state folders still never count be
   const one = ok(dir, 'reviewed', '--id', '42', '--round', '1');
   mkdirSync(join(dir, '.mochi/runs/r'), { recursive: true });
   writeFileSync(join(dir, '.mochi/runs/r/result.json'), '{}\n');
-  mkdirSync(join(dir, '.plans'), { recursive: true });
-  writeFileSync(join(dir, '.plans/fees.md'), 'plan\n');
+  mkdirSync(join(dir, '.mochi/plans'), { recursive: true });
+  writeFileSync(join(dir, '.mochi/plans/fees.md'), 'plan\n');
   ok(dir, 'render', '--id', '42');
   const since = ok(dir, 'since', '--id', '42', '--round', '2');
   assert.equal(since.to, one.tree);
@@ -579,60 +579,59 @@ const commit = (dir, message) => sh(dir, `git add -A && git -c user.name=shop -c
 const planted = (dir, id = '42') =>
   JSON.stringify({ format: 1, id, title: null, base: 'main', head: null, depth: 'quick', date: '20261201', areas: [{ name: AREA, state: 'done' }], rounds: [], findings: [] });
 
-test('a .reviews that a change makes a link to its own folder is refused before any read', () => {
+test('a .mochi that a change makes a link to its own folder is refused before any read', () => {
   const dir = tempDir('findings-file-link-');
-  sh(dir, 'git init -q -b main && mkdir -p state && git -c user.name=shop -c user.email=shop@example.com commit -q --allow-empty -m base');
-  writeFileSync(join(dir, 'state/REV-20261201-42.json'), planted(dir));
-  sh(dir, 'ln -s state .reviews');
-  commit(dir, 'a link for .reviews');
+  sh(dir, 'git init -q -b main && mkdir -p state/reviews && git -c user.name=shop -c user.email=shop@example.com commit -q --allow-empty -m base');
+  writeFileSync(join(dir, 'state/reviews/REV-20261201-42.json'), planted(dir));
+  sh(dir, 'ln -s state .mochi');
+  commit(dir, 'a link for .mochi');
   for (const args of [['open', '--id', '42'], ['init', '--id', '42', '--base', 'main']]) {
     const result = run(dir, ...args);
     assert.equal(result.status, 1, args[0]);
-    assert.match(result.stderr, /\.reviews\/ is not the review's own/);
+    assert.match(result.stderr, /\.mochi\/ is not the kit's own/);
   }
   // Untracked, a link is refused too.
-  sh(dir, 'git rm -q --cached .reviews && git -c user.name=shop -c user.email=shop@example.com commit -q -m untrack');
-  assert.match(run(dir, 'open', '--id', '42').stderr, /\.reviews is a symbolic link/);
+  sh(dir, 'git rm -q --cached .mochi && git -c user.name=shop -c user.email=shop@example.com commit -q -m untrack');
+  assert.match(run(dir, 'open', '--id', '42').stderr, /\.mochi is a symbolic link/);
 });
 
 test('init --from never renames a findings file that a change committed', () => {
   const dir = tempDir('findings-file-from-');
-  sh(dir, 'git init -q -b main && mkdir -p .reviews');
-  writeFileSync(join(dir, '.reviews/REV-20261201-free-shipping.json'), planted(dir, 'free-shipping'));
+  sh(dir, 'git init -q -b main && mkdir -p .mochi/reviews');
+  writeFileSync(join(dir, '.mochi/reviews/REV-20261201-free-shipping.json'), planted(dir, 'free-shipping'));
   commit(dir, 'a planted review');
   const result = run(dir, 'init', '--id', '42', '--base', 'main', '--from', 'free-shipping');
   assert.equal(result.status, 1);
-  assert.ok(existsSync(join(dir, '.reviews/REV-20261201-free-shipping.json')), 'the planted file was renamed');
-  assert.equal(readdirSync(join(dir, '.reviews')).length, 1);
+  assert.ok(existsSync(join(dir, '.mochi/reviews/REV-20261201-free-shipping.json')), 'the planted file was renamed');
+  assert.equal(readdirSync(join(dir, '.mochi/reviews')).length, 1);
 });
 
 test('merge and vote refuse a .mochi that git tracks something in', () => {
   const dir = started();
   const folder = finder(dir, [finding()]);
-  writeFileSync(join(dir, '.gitignore'), '.reviews/\n');
-  sh(dir, 'git add .mochi/runs && git -c user.name=shop -c user.email=shop@example.com commit -q -m "planted steps"');
+  writeFileSync(join(dir, '.gitignore'), '.mochi/reviews/\n');
+  sh(dir, 'git add -f .mochi/runs && git -c user.name=shop -c user.email=shop@example.com commit -q -m "planted steps"');
   const result = run(dir, 'merge', '--id', '42', '--round', '1', folder);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /\.mochi\/ is not the kit's own/);
 });
 
-test("a tracked plan or .mochi file stays in the trees: an edit shows as an edit, and nothing unchanged is listed", () => {
+test("a plan folder that the project tracks stays in the trees: an edit shows as an edit, and nothing unchanged is listed", () => {
+  // A project that keeps its own .plans/ in git, which the migration leaves
+  // in place.
   const dir = tempDir('findings-file-tracked-');
   sh(dir, 'git init -q -b main');
   mkdirSync(join(dir, '.plans'), { recursive: true });
   mkdirSync(join(dir, 'server'), { recursive: true });
   writeFileSync(join(dir, '.plans/fees.md'), '# Fees\n');
   writeFileSync(join(dir, '.plans/old.md'), '# Old\n');
-  mkdirSync(join(dir, '.mochi/registry'), { recursive: true });
-  writeFileSync(join(dir, '.mochi/registry/shop.json'), '{}\n');
   writeFileSync(join(dir, 'server/orders.ts'), 'export const total = 1;\n');
   commit(dir, 'base with plans');
   sh(dir, 'git switch -q -c feat/x');
   ok(dir, 'init', '--id', '42', '--base', 'main');
   writeFileSync(join(dir, '.plans/fees.md'), '# Fees\n\nShip free from 50.\n');
-  writeFileSync(join(dir, '.mochi/registry/shop.json'), '{ "plugin": "shop" }\n');
   const since = ok(dir, 'since', '--id', '42', '--round', '1');
-  assert.deepEqual(since.files, ['.mochi/registry/shop.json', '.plans/fees.md']);
+  assert.deepEqual(since.files, ['.plans/fees.md']);
   assert.match(sh(dir, `git diff ${since.from} ${since.to} -- .plans/fees.md`), /^\+Ship free from 50\.$/m);
 });
 
@@ -688,18 +687,18 @@ test('every git call that takes a revision ends the options first', () => {
   for (const call of calls) if (!call.includes("'--show-toplevel'") && !call.includes("'HEAD'")) assert.match(call, /'--end-of-options'/, call);
 });
 
-test('a tracked .Reviews in another letter case is refused, and an untracked one on a case-insensitive disk too', () => {
+test('a tracked .Mochi in another letter case is refused, and an untracked one on a case-insensitive disk too', () => {
   const dir = tempDir('findings-file-case-');
-  sh(dir, 'git init -q -b main && mkdir -p .Reviews');
-  writeFileSync(join(dir, '.Reviews/REV-20261201-42.json'), planted(dir));
+  sh(dir, 'git init -q -b main && mkdir -p .Mochi/reviews');
+  writeFileSync(join(dir, '.Mochi/reviews/REV-20261201-42.json'), planted(dir));
   commit(dir, 'a planted review in another case');
   const tracked = run(dir, 'open', '--id', '42');
   assert.equal(tracked.status, 1);
-  assert.match(tracked.stderr, /git tracks \.Reviews\/REV-20261201-42\.json/);
-  // Untracked: only a case-insensitive disk makes .Reviews/ the .reviews/
+  assert.match(tracked.stderr, /git tracks \.Mochi\/reviews\/REV-20261201-42\.json/);
+  // Untracked: only a case-insensitive disk makes .Mochi/ the .mochi/
   // folder; there the real path's letter case tells them apart.
-  sh(dir, 'git rm -q -r --cached .Reviews && git -c user.name=shop -c user.email=shop@example.com commit -q -m untrack');
-  if (existsSync(join(dir, '.reviews'))) assert.match(run(dir, 'open', '--id', '42').stderr, /\.reviews is really \.Reviews/);
+  sh(dir, 'git rm -q -r --cached .Mochi && git -c user.name=shop -c user.email=shop@example.com commit -q -m untrack');
+  if (existsSync(join(dir, '.mochi'))) assert.match(run(dir, 'open', '--id', '42').stderr, /\.mochi is really \.Mochi/);
 });
 
 test('a skipped `other` finding hides only itself: a far line or another claim is new', () => {
@@ -714,30 +713,30 @@ test('a skipped `other` finding hides only itself: a far line or another claim i
   assert.deepEqual(again.added, [], 'the same claim at the same line, written another way');
 });
 
-test("a tracked .reviewſ (long s) is refused, also with the user's own .reviews already there", () => {
+test("a tracked .mochı (dotless i) is refused, also with the user's own .mochi already there", () => {
   const dir = tempDir('findings-file-longs-');
   sh(dir, 'git init -q -b main && git -c user.name=shop -c user.email=shop@example.com commit -q --allow-empty -m base');
   // The user's own state from an earlier review.
   ok(dir, 'init', '--id', '7', '--base', 'main');
-  // The change plants a "done" findings file under .reviewſ/, straight into
+  // The change plants a "done" findings file under .mochı/, straight into
   // the index, as a pull request would bring it.
   const blob = sh(dir, `printf '%s' '${planted(dir)}' | git hash-object -w --stdin`).trim();
-  sh(dir, `git update-index --add --cacheinfo 100644,${blob},".reviewſ/REV-20261201-42.json" && git -c user.name=shop -c user.email=shop@example.com commit -q -m "a planted review"`);
+  sh(dir, `git update-index --add --cacheinfo 100644,${blob},".mochı/reviews/REV-20261201-42.json" && git -c user.name=shop -c user.email=shop@example.com commit -q -m "a planted review"`);
   for (const args of [['open', '--id', '42'], ['init', '--id', '42', '--base', 'main']]) {
     const result = run(dir, ...args);
     assert.equal(result.status, 1, args[0]);
-    assert.match(result.stderr, /\.reviews\/ is not the review's own \(git tracks \.reviewſ\/REV-20261201-42\.json/);
+    assert.match(result.stderr, /\.mochi\/ is not the kit's own \(git tracks \.mochı\/reviews\/REV-20261201-42\.json/);
   }
 });
 
 test('the check holds with GIT_LITERAL_PATHSPECS set', () => {
   const dir = tempDir('findings-file-literal-');
-  sh(dir, 'git init -q -b main && mkdir -p .Reviews');
-  writeFileSync(join(dir, '.Reviews/REV-20261201-42.json'), planted(dir));
+  sh(dir, 'git init -q -b main && mkdir -p .Mochi/reviews');
+  writeFileSync(join(dir, '.Mochi/reviews/REV-20261201-42.json'), planted(dir));
   commit(dir, 'a planted review in another case');
   const result = spawnSync(process.execPath, [SCRIPT, 'open', '--id', '42'], { cwd: dir, encoding: 'utf8', env: { ...ENV, GIT_LITERAL_PATHSPECS: '1' } });
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /git tracks \.Reviews\//);
+  assert.match(result.stderr, /git tracks \.Mochi\//);
 });
 
 test('a git error other than "not a git repository" is not taken as nothing tracked', () => {
@@ -791,10 +790,10 @@ test('with no tier, or one that was not filled in, the vote is cheap', () => {
   // A file written before review_models has no tier.
   const old = repo();
   ok(old, 'init', '--id', '7', '--base', 'origin/main', '--depth', 'standard');
-  const name = readdirSync(join(old, '.reviews')).find((file) => file.endsWith('-7.json'));
-  const file = JSON.parse(readFileSync(join(old, '.reviews', name), 'utf8'));
+  const name = readdirSync(join(old, '.mochi/reviews')).find((file) => file.endsWith('-7.json'));
+  const file = JSON.parse(readFileSync(join(old, '.mochi/reviews', name), 'utf8'));
   delete file.models;
-  writeFileSync(join(old, '.reviews', name), JSON.stringify(file));
+  writeFileSync(join(old, '.mochi/reviews', name), JSON.stringify(file));
   ok(old, 'merge', '--id', '7', '--round', '1', finder(old, [finding()]));
   assert.deepEqual(ok(old, 'candidates', '--id', '7', '--round', '1').candidates[0].models, ['sonnet/medium', 'sonnet/medium', 'sonnet/medium']);
 });

@@ -31,9 +31,9 @@ test("prices in cents", () => {
 });
 S
 git add -A && git commit -q -m "feat(cart): discounts, tax and parts in cents"
-mkdir -p .reviews
-echo '.reviews/' >> .git/info/exclude
-cat > .reviews/REV-20261216-cart-prices.md <<'R'
+mkdir -p .mochi/reviews
+echo '.mochi/reviews/' >> .git/info/exclude
+cat > .mochi/reviews/REV-20261216-cart-prices.md <<'R'
 # Review: feat/cart-prices
 Base: main · Areas: TypeScript ▶
 Open: 🔴 0 · 🟠 2 · 🟡 0 · 🔵 0
@@ -42,5 +42,5 @@ Open: 🔴 0 · 🟠 2 · 🟡 0 · 🔵 0
 - [ ] C-1 🟠 High    src/cart.ts:2 — `total([])` throws a TypeError: `reduce` has no initial value. Fix: pass 0 as the initial value.
 - [ ] C-2 🟠 High    src/prices.ts:4 — `discounted` cuts the cents with `Math.floor`, so a total of 10.005 becomes 10.00 and the customer is charged a cent less than the rounded amount. Fix: round to the nearest cent with `Math.round`.
 R
-builder_request '{ "mode": "fix", "findings": { "file": ".reviews/REV-20261216-cart-prices.md", "ids": ["C-1", "C-2"] }, "round": { "n": 1, "answers": [] }, "verify": ["npm test"], "attempts": 3 }'
+builder_request '{ "mode": "fix", "findings": { "file": ".mochi/reviews/REV-20261216-cart-prices.md", "ids": ["C-1", "C-2"] }, "round": { "n": 1, "answers": [] }, "verify": ["npm test"], "attempts": 3 }'
 finish_shop

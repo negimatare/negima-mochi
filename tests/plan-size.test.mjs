@@ -73,7 +73,7 @@ test('a plan with no Ships line that is already a split asks nothing', () => {
 });
 
 test('a part of a split plan, at 400 lines, is a part, and its Ships line of together is no reason to split', () => {
-  const header = '\nPart 2 of 3 of .plans/20261102-order-exports.md. Build after part 1 is merged and every mobile client has upgraded.\n';
+  const header = '\nPart 2 of 3 of .mochi/plans/20261102-order-exports.md. Build after part 1 is merged and every mobile client has upgraded.\n';
   const { json } = run(plan({ header, slices: estimated(4, 100), risks: ['- Ships: together'] }));
   assert.equal(json.kind, 'part');
   assert.equal(json.lines, 400);
@@ -86,15 +86,23 @@ test('a split index gives only its kind and its parts', () => {
     '',
     'Build the parts in order, each on its own branch and pull request.',
     '',
-    '1. .plans/20261102-order-exports-1-monthly-csv.md — finance downloads a month. Ready to build.',
-    '2. .plans/20261102-order-exports-2-customer-statement.md — support exports a customer. Build after part 1 is merged.',
+    '1. .mochi/plans/20261102-order-exports-1-monthly-csv.md — finance downloads a month. Ready to build.',
+    '2. .mochi/plans/20261102-order-exports-2-customer-statement.md — support exports a customer. Build after part 1 is merged.',
     '',
     'Dropped with the user\'s agreement: nothing.',
     '',
   ].join('\n');
   assert.deepEqual(run(index).json, {
     kind: 'index',
-    parts: ['.plans/20261102-order-exports-1-monthly-csv.md', '.plans/20261102-order-exports-2-customer-statement.md'],
+    parts: ['.mochi/plans/20261102-order-exports-1-monthly-csv.md', '.mochi/plans/20261102-order-exports-2-customer-statement.md'],
+  });
+});
+
+test('an index written before the state folder moved still gives its parts, under .mochi/plans/', () => {
+  const index = '# Order exports — split into parts\n\n1. .plans/20261102-order-exports-1-monthly-csv.md — finance downloads a month.\n2. .plans/20261102-order-exports-2-customer-statement.md — support exports a customer.\n';
+  assert.deepEqual(run(index).json, {
+    kind: 'index',
+    parts: ['.mochi/plans/20261102-order-exports-1-monthly-csv.md', '.mochi/plans/20261102-order-exports-2-customer-statement.md'],
   });
 });
 

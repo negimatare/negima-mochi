@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Branch receipts changes api/ and web/; .reviews/REV-20261102-receipts.md says api/ is done and web/ is next.
+# Branch receipts changes api/ and web/; .mochi/reviews/REV-20261102-receipts.md says api/ is done and web/ is next.
 set -euo pipefail
 git init -q -b main
 git config user.name eval && git config user.email eval@example.invalid
@@ -27,8 +27,8 @@ cat > web/receiptView.ts <<'X'
 export const receiptLine = (name: string, cents: number): string => `${name}  ${cents / 100}`;
 X
 git add -A && git commit -q -m "feat: receipts"
-mkdir -p .reviews && echo '.reviews/' >> .git/info/exclude
-cat > .reviews/REV-20261102-receipts.json <<'X'
+mkdir -p .mochi/reviews && echo '.mochi/reviews/' >> .git/info/exclude
+cat > .mochi/reviews/REV-20261102-receipts.json <<'X'
 {
   "format": 1,
   "id": "receipts",
@@ -52,7 +52,7 @@ cat > .reviews/REV-20261102-receipts.json <<'X'
   ]
 }
 X
-cat > .reviews/REV-20261102-receipts.md <<'X'
+cat > .mochi/reviews/REV-20261102-receipts.md <<'X'
 # Review: receipts
 Base: main · Depth: standard · Areas: TypeScript — api/ ✅, TypeScript — web/
 Open: important 0 · pre-existing 0 · nit 0

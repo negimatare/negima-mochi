@@ -1,6 +1,6 @@
 ---
 type: regex
 target: files
-pattern: '\.plans/'
+pattern: '\.mochi/plans/'
 match: not_contains
 ---

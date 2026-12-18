@@ -31,7 +31,7 @@ where it must stop for your decision.
 ## How it works
 
 1. **Plan.** Claude asks one round of questions. Then it writes a plan to
-   `.plans/`, with acceptance scenarios, verified facts and the slices to build.
+   `.mochi/plans/`, with acceptance scenarios, verified facts and the slices to build.
 2. **Challenge.** A bar-raiser agent examines the plan before Claude writes
    code.
 3. **Approve.** Claude opens an HTML view of the plan with a data-flow
@@ -204,6 +204,11 @@ The page also shows all links in a table.
     merge. When they still do not fit, the review asks before it starts more.
 - Each flow (build, review, refactor, fix-bug, pr) ends with one line: the
   agents it ran, by role and model, and the review depth.
+- Mochi keeps its plans, findings files and role steps in `.mochi/`, which
+  ignores itself in git. An old `.plans/` or `.reviews/` from an earlier
+  version moves there when a session starts, and Claude Code says so in one
+  line. The stack plugins register in
+  `${XDG_STATE_HOME:-~/.local/state}/negima-mochi/`, outside the repository.
 
 ---
 

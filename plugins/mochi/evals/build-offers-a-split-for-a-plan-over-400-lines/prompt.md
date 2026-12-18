@@ -7,4 +7,4 @@ timeout_seconds: 900
 allowed_tools: [Read, Glob, Grep, Skill, Agent, Bash, Write, Edit]
 ---
 
-/mochi:build .plans/20261102-order-exports.md
+/mochi:build .mochi/plans/20261102-order-exports.md

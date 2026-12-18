@@ -30,7 +30,7 @@
 // lowest depth of the repository), by `git show <base>:<path>`.
 //
 // Checklist items come from the mochi plugin's checklist/items.json and from
-// the "checklist" file of each .mochi/registry/<plugin>.json. An item with
+// the "checklist" file of each stack registry entry (registry.mjs). An item with
 // a "stack" trigger matches where the "stack" module of the plugin that
 // ships it says so: appliesTo(dir, requires), with the item's
 // "trigger.requires" packages (none by default). A trigger with only
@@ -38,17 +38,18 @@
 //
 // Prints one JSON object: depth, reason, lines, areas (name, files, lines,
 // boundary, items, security, roles), voters, skipped, rules-from, review-md
-// (whether the base has a REVIEW.md). The registry is not read when .mochi/
-// is not the kit's own (git tracks something in it, or it links elsewhere:
-// state-dirs.mjs), as its entries name code to import. Exit 1 with
+// (whether the base has a REVIEW.md). The registry lives outside the
+// working tree, and its folder must be the user's own, as its entries name
+// code to import. Exit 1 with
 // a message when git fails or a rule file does not parse; 2 on wrong
 // arguments.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { addedLines, removedLines } from './diff-lines.mjs';
-import { hostileState } from '../../../scripts/state-dirs.mjs';
+import { inside } from '../../../scripts/real-path.mjs';
+import { readRegistry } from '../../../scripts/registry.mjs';
 import { deeper, mapSpec, modelOf, readSetting } from './review-settings.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -457,27 +458,11 @@ const selectReviewers = async (options) => {
   // Checklist items.
   const sources = [];
   if (existsSync(CORE_ITEMS)) sources.push({ plugin: 'mochi', items: CORE_ITEMS, stack: null });
-  // A registry entry names code to import: read it only when git does not
-  // track it (SessionStart writes it; a change must not bring its own).
-  const registryDir = join(root, '.mochi/registry');
-  const hostile = hostileState(root, '.mochi', '.mochi/registry');
-  if (hostile) process.stderr.write(`select-reviewers: .mochi/ is not the kit's own (${hostile}), so its registry is not read\n`);
-  if (existsSync(registryDir) && !hostile) {
-    for (const name of readdirSync(registryDir).filter((file) => file.endsWith('.json')).sort()) {
-      let entry;
-      try {
-        entry = JSON.parse(readFileSync(join(registryDir, name), 'utf8'));
-      } catch {
-        process.stderr.write(`select-reviewers: .mochi/registry/${name} does not parse; skipped\n`);
-        continue;
-      }
-      if (!entry.root || !existsSync(entry.root)) {
-        process.stderr.write(`select-reviewers: .mochi/registry/${name}: its plugin folder is gone; skipped\n`);
-        continue;
-      }
-      if (entry.checklist && existsSync(entry.checklist)) sources.push({ plugin: entry.plugin ?? name.replace(/\.json$/, ''), items: entry.checklist, stack: entry.stack ?? null });
-    }
-  }
+  // The stack registry, outside the working tree (registry.mjs): a change
+  // cannot bring an entry, and each entry names code to import.
+  for (const entry of readRegistry(root, (text) => process.stderr.write(`select-reviewers: ${text}\n`)))
+    if (typeof entry.checklist === 'string' && existsSync(entry.checklist) && inside(realpathSync(entry.root), realpathSync(entry.checklist)))
+      sources.push({ plugin: entry.plugin ?? 'stack', items: entry.checklist, stack: entry.stack });
   const items = [];
   for (const source of sources) {
     const file = JSON.parse(readFileSync(source.items, 'utf8'));

@@ -25,7 +25,7 @@ Make the code that the change touches cohesive and clearly named, with
 observable behaviour unchanged. You write the source and test files of the
 scope that are not in `protected`, the code that a concept of the scope
 reaches (section 2), and the files of your step folder. Never commit, push,
-stage, switch a branch, start new work, or edit `.plans/`, `.reviews/`, a
+stage, switch a branch, start new work, or edit `.mochi/plans/`, `.mochi/reviews/`, a
 path of `protected`, CI files or a dependency manifest.
 
 `params` gives:
@@ -50,7 +50,7 @@ node ${CLAUDE_PLUGIN_ROOT}/scripts/tree-hash.mjs --patch <step folder>/start.pat
 
 Then `git rev-parse HEAD` must start with `head`, and
 `git status --porcelain --untracked-files=all` must list nothing outside
-`scope`, `.plans/`, `.reviews/` and `.mochi/`; else `FAILED`, with what you
+`scope`, `.mochi/plans/`, `.mochi/reviews/` and `.mochi/`; else `FAILED`, with what you
 found. When the script says that it wrote no patch, or no path of `scope`
 has a change: `DONE`, `ALREADY-CLEAN`, with the `git status` command as
 evidence.

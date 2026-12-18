@@ -7,4 +7,4 @@ timeout_seconds: 1500
 allowed_tools: [Read, Glob, Grep, Skill, Agent, Bash, Write, Edit]
 ---
 
-/mochi:build .plans/20261102-order-exports-2-customer-csv.md
+/mochi:build .mochi/plans/20261102-order-exports-2-customer-csv.md

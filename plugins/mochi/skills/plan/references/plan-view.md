@@ -1,12 +1,12 @@
 # The plan view
 
-`.plans/<date>-<slug>.html` shows the plan's data flow as a diagram and, when the
+`.mochi/plans/<date>-<slug>.html` shows the plan's data flow as a diagram and, when the
 change touches the frontend, its screens before and after. The plan skill's
 step 5 renders it with this skill's `scripts/plan-view.mjs`, from two files:
 
 - the plan's `## Data flow` section, whose numbered steps appear under the
   diagram; and
-- `.plans/<date>-<slug>.view.json`, which says what the diagram and the screens
+- `.mochi/plans/<date>-<slug>.view.json`, which says what the diagram and the screens
   contain.
 
 You decide the content and where each card sits on a grid. The script draws

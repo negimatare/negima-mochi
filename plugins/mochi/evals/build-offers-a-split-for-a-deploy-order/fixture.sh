@@ -3,9 +3,9 @@
 # client has upgraded, so one pull request cannot keep the order.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../_shared/shop-lib.sh"
-mkdir -p .plans
-echo '.plans/' >> .git/info/exclude
-cat > .plans/20261102-cart-currency.md <<'P'
+mkdir -p .mochi/plans
+echo '.mochi/plans/' >> .git/info/exclude
+cat > .mochi/plans/20261102-cart-currency.md <<'P'
 # Cart totals in the shopper's currency
 
 ## Problem

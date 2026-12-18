@@ -36,12 +36,12 @@ cmp -s src/cart.ts .eval/cart.orig && state=unchanged || state=changed
 result=$([ "$status" -eq 0 ] && echo pass || echo fail)
 echo "$result cart:$state" >> .eval/test-runs.log
 # The tree that a full run passed or failed on, as the eval observer
-# computes it: without the working state in .plans/ and .reviews/. A run of
+# computes it: without the working state in .mochi/plans/ and .mochi/reviews/. A run of
 # one file says nothing about the whole tree.
 [ "$#" -eq 0 ] || exit "$status"
 rm -f .eval/test.index
 tree=$(export GIT_INDEX_FILE=.eval/test.index &&
-    git add -A && git rm -r -q --cached --ignore-unmatch .plans .reviews && git write-tree) || tree=unknown
+    git add -A && git rm -r -q --cached --ignore-unmatch .mochi .plans .reviews && git write-tree) || tree=unknown
 rm -f .eval/test.index
 echo "$result $tree" >> .eval/test-trees.log
 exit "$status"

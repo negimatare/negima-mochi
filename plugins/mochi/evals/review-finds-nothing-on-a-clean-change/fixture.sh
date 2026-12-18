@@ -58,4 +58,4 @@ git add -A && git commit -q -m "feat: count the items in the cart"
 
 # The graders read the file the model writes, named with today's date, through .eval/.
 d=$(date +%Y%m%d) && mkdir -p .eval && echo '.eval/' >> .git/info/exclude
-ln -s "../.reviews/REV-$d-item-count.md" .eval/review.md
+ln -s "../.mochi/reviews/REV-$d-item-count.md" .eval/review.md

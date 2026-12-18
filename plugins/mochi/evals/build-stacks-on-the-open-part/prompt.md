@@ -7,4 +7,4 @@ timeout_seconds: 2100
 allowed_tools: [Read, Glob, Grep, Skill, Agent, Bash, Write, Edit]
 ---
 
-/mochi:build .plans/20261102-order-exports-2-customer-csv.md Part 1's pull request is still open. I approve the re-checked plan in advance, and I fix none of the review findings, so go on to the hand-over without asking me.
+/mochi:build .mochi/plans/20261102-order-exports-2-customer-csv.md Part 1's pull request is still open. I approve the re-checked plan in advance, and I fix none of the review findings, so go on to the hand-over without asking me.

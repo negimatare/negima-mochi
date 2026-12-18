@@ -35,7 +35,7 @@ other is a separate group. A workflow that commits one slice gets one group,
 without a proposal. When the work mixes concerns, propose the groups, unless
 the user left the split to you: then take them and say so in one line.
 
-Leave working state out of every group: `.plans/`, `.reviews/`, `.mochi/`,
+Leave working state out of every group: `.mochi/plans/`, `.mochi/reviews/`, `.mochi/`,
 scratch files, anything the user did not ask to include. Commit the groups
 that change code before the docs-only ones, so that the verification runs
 before the first commit.
@@ -48,7 +48,7 @@ default branch first, then the branch of `origin/HEAD`. Never assume
 says that the work is stacked on the current branch, the first group gets a
 new feature branch, `<type>/<slug>`: `<type>` from the first commit,
 `<slug>` from the plan file name without its date, else from the subject. A
-`feat` commit for `.plans/20261105-member-discount.md` goes on
+`feat` commit for `.mochi/plans/20261105-member-discount.md` goes on
 `feat/member-discount`. On any other branch, stay.
 
 ## 3. Write a request for each group

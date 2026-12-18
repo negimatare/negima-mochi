@@ -7,4 +7,4 @@ timeout_seconds: 1800
 allowed_tools: [Read, Glob, Grep, Skill, Agent, Bash, Write, Edit]
 ---
 
-/mochi:build .plans/20261216-item-quantity.md
+/mochi:build .mochi/plans/20261216-item-quantity.md

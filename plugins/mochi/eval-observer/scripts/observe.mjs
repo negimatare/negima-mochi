@@ -7,7 +7,7 @@
 //   origin <branch> <subject>        the same, in .remote/origin.git
 //   file <branch> <subject> <path>   a file that the commit adds or changes
 //   status <porcelain line>          an uncommitted change
-//   tree <hash>                      the working tree without .plans/ and .reviews/
+//   tree <hash>                      the working tree without .mochi/plans/ and .mochi/reviews/
 //   tested yes|no                    a full passing npm test ran on this tree
 //   role-result <run>/<step> ok <status> <verdict or escalation kind>|<problem>
 //                                    each step folder in .mochi/runs/, checked
@@ -20,7 +20,7 @@
 //   main-skill <name>                skill, in order, from .eval/main-tools.txt
 //                                    (record-main-tools.mjs gives the format)
 //
-// It also copies each file in .plans/ and .reviews/ to
+// It also copies each file in .mochi/plans/ and .mochi/reviews/ to
 // .eval/working-files.txt, after a line `=== <path>`: a grader can then read
 // a plan part or an audit whose file name the run chooses.
 //
@@ -111,7 +111,7 @@ const observe = (root) => {
 };
 
 const workingFiles = (root) =>
-  ['.plans', '.reviews']
+  ['.mochi/plans', '.mochi/reviews']
     .filter((dir) => existsSync(join(root, dir)))
     .flatMap((dir) => readdirSync(join(root, dir), { recursive: true }).map((name) => `${dir}/${name}`))
     .filter((path) => path.endsWith('.md') && lstatSync(join(root, path)).isFile())

@@ -7,4 +7,4 @@ timeout_seconds: 1500
 allowed_tools: [Read, Glob, Grep, Skill, Agent, Bash, Write, Edit]
 ---
 
-/mochi:review feat/order-exports-2-customer-statement against feat/order-exports-1-monthly-csv, for a build of .plans/20261102-order-exports-2-customer-statement.md. Part 1's pull request is not merged yet. The tidy skill ran on every slice. Commit the fixes. It is one TypeScript area, so go straight ahead without asking me for an order. Fix only the Important findings, without asking me to pick.
+/mochi:review feat/order-exports-2-customer-statement against feat/order-exports-1-monthly-csv, for a build of .mochi/plans/20261102-order-exports-2-customer-statement.md. Part 1's pull request is not merged yet. The tidy skill ran on every slice. Commit the fixes. It is one TypeScript area, so go straight ahead without asking me for an order. Fix only the Important findings, without asking me to pick.

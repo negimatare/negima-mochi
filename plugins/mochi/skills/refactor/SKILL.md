@@ -3,7 +3,7 @@ name: refactor
 description: Restructure existing code in an area (a package, a folder, or a feature) against the project's rules — audit it with the reviewers and the tidier's checks, let the user pick what is worth fixing, and plan behaviour-preserving refactors that /mochi:build implements. Use when the user asks to refactor, restructure, clean up, or pay down debt in existing code, not only the current change.
 argument-hint: "[area: folder, package, or feature] [goal or constraints in plain words]"
 disable-model-invocation: true
-allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *)
+allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/state-dirs.mjs *)
 ---
 
 # Refactor an area
@@ -33,16 +33,17 @@ First run `node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --start` and keep th
 
 ## 2. Resume before auditing
 
-The audit file is `.reviews/REF-<YYYYMMDD>-<area-slug>.md` under the
+The audit file is `.mochi/reviews/REF-<YYYYMMDD>-<area-slug>.md` under the
 repository root (`git rev-parse --show-toplevel`), for example
-`.reviews/REF-20261105-api-billing.md` for `api/billing`. The date is the day
+`.mochi/reviews/REF-20261105-api-billing.md` for `api/billing`. The date is the day
 the audit starts (`date +%Y%m%d`). Never another name: no other prefix, no
 round suffix. Look for it by its area with any date:
-`ls .reviews/REF-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-<area-slug>.md`. If
+`ls .mochi/reviews/REF-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-<area-slug>.md`. If
 it exists, read it, keep its date, and continue from its open candidates
-instead of auditing again. If `.reviews/` is not ignored by
-git (`git check-ignore -q .reviews/`, with the trailing slash: without it, a
-folder that does not exist yet reads as not ignored), tell the user once.
+instead of auditing again. Before you write a new audit file, run
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/state-dirs.mjs ensure reviews`: it creates
+`.mochi/reviews/` and the `.mochi/.gitignore` that keeps it out of git. When
+it exits 1, show its reason and stop.
 
 ## 3. Audit
 
@@ -164,7 +165,7 @@ Report, briefly:
 
 - the audit file path and the candidates left open;
 - the plans written, in the order to build them, each with its command:
-  `/mochi:build .plans/<date>-<slug>.md`;
+  `/mochi:build .mochi/plans/<date>-<slug>.md`;
 - the bugs found, for `/mochi:fix-bug`.
 
 Build one plan at a time. Each build commits and pushes its own slices, so

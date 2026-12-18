@@ -20,7 +20,7 @@ change. Do not commit, and do not start new work.
 ## 1. Scope
 
 Run `git status --porcelain --untracked-files=all`. The scope is each path
-that it lists (both paths of a rename), without `.plans/`, `.reviews/` and
+that it lists (both paths of a rename), without `.mochi/plans/`, `.mochi/reviews/` and
 `.mochi/`. With no path left, report "nothing to tidy" and stop; to
 restructure existing code, point the user to `/mochi:refactor <area>`.
 

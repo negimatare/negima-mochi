@@ -72,7 +72,7 @@ What the role gets. The schema is `request.schema.json`.
   "repo": "/abs/path/to/repo",
   "base": "main",
   "head": "3f2c1ab",
-  "inputs": { "plan": ".plans/20261215-shipping-fee.md", "prior": [] },
+  "inputs": { "plan": ".mochi/plans/20261215-shipping-fee.md", "prior": [] },
   "params": {},
   "quoted": []
 }
@@ -316,7 +316,7 @@ Its `params`:
 
 Its `inputs`: `standards` (required, from `scripts/pick-standards.mjs`: the
 code principles, each `CLAUDE.md` up to the root, and the stack conventions
-that apply, found through `.mochi/registry/`), `plan`, `view`, and `prior`,
+that apply, found through the stack registry, `scripts/registry.mjs`), `plan`, `view`, and `prior`,
 the results of the earlier builders of the run. A role gets its standards
 only from its request: the stack plugins' hook gives no convention to an
 agent of the kit.
@@ -355,7 +355,7 @@ working tree with `tree-hash.mjs`. When the hash is the result's `tree`, a
 command of `verify` that the result's evidence gives with exit 0 moves to
 `verified`, and the committer does not run it. Any other result, or another
 hash, skips nothing. The hash is of the whole working tree, not of the
-commit's scope, without `.plans/`, `.reviews/` and the files that git
+commit's scope, without `.mochi/plans/`, `.mochi/reviews/` and the files that git
 ignores: a matching hash means that nothing changed since the check, which
 is what the committer's own run on the working tree always checked. A tidy
 that changed the tree gives another hash, so the committer verifies again.
@@ -396,7 +396,7 @@ Its `params`:
 
 | Field | Required | Meaning |
 |---|---|---|
-| `scope` | yes | the uncommitted paths of the change, from `git status`, without `.plans/`, `.reviews/` and `.mochi/` |
+| `scope` | yes | the uncommitted paths of the change, from `git status`, without `.mochi/plans/`, `.mochi/reviews/` and `.mochi/` |
 | `notes` | no | the caller's notes on what the change is for |
 | `protected` | no | test paths that the tidier never changes, as the builder's |
 | `answers` | no | the crossing refactors that the user approved, as the tidier listed them, and the user's answers to its questions |

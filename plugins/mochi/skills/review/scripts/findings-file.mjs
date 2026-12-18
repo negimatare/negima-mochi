@@ -2,8 +2,8 @@
 // the Markdown that a person reads is rendered from it, so no model keeps
 // the IDs, the counts or the skip matching by hand.
 //
-//   .reviews/REV-<YYYYMMDD>-<id>.json   written only by this script
-//   .reviews/REV-<YYYYMMDD>-<id>.md     rendered by `render`
+//   .mochi/reviews/REV-<YYYYMMDD>-<id>.json   written only by this script
+//   .mochi/reviews/REV-<YYYYMMDD>-<id>.md     rendered by `render`
 //
 //   node findings-file.mjs <command> --id <pr or slug> [--repo <path>] ...
 //
@@ -52,22 +52,22 @@
 // - IDs are the area's initial plus a number, and never change.
 // - A finding is never deleted: a refuted one becomes "dropped".
 // - A finding awaiting its vote counts as open, and blocks.
-// - A .reviews/ that git tracks anything in (in any spelling the disk
-//   folds to it), or that links elsewhere, is refused before any read
-//   (state-dirs.mjs). So is a .mochi/ like that, for merge and vote, which
-//   read step folders.
+// - A .mochi/ or .mochi/reviews/ that git tracks anything in (in any
+//   spelling the disk folds to it), or that links elsewhere, is refused
+//   before any read (state-dirs.mjs): merge and vote also read step folders
+//   under .mochi/runs/.
 // - A tree or a ref read from the file goes to git only as an object ID.
 // - Nits are capped per round (review-presets.json "nit-cap").
 // - The builder cannot close a security finding with "intentional" or
 //   "not-worth-it": that answer needs the user.
 // - A builder's "wrong" on a finding the vote confirmed is a disagreement.
 import { execFileSync } from 'node:child_process';
-import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addedLines } from './diff-lines.mjs';
-import { hostileState } from '../../../scripts/state-dirs.mjs';
+import { ensureState, hostileState } from '../../../scripts/state-dirs.mjs';
 import { mapSpec, readSetting } from './review-settings.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -693,16 +693,11 @@ const run = (argv, cwd = process.cwd()) => {
   const handler = commands[parsed.command];
   if (!handler) throw new UsageError(`unknown command ${parsed.command}`);
   const root = repoRoot(parsed.flags.repo ? resolve(parsed.flags.repo) : cwd);
-  // Before any read or rename: a .reviews/ that a change brought (tracked,
-  // or a link to elsewhere) could hold a planted findings file.
-  const hostile = hostileState(root, '.reviews');
-  if (hostile) throw new RuleError(`.reviews/ is not the review's own (${hostile}): no findings file is read from it`);
-  // merge and vote read step folders under .mochi/runs/.
-  if (['merge', 'vote'].includes(parsed.command)) {
-    const steps = hostileState(root, '.mochi');
-    if (steps) throw new RuleError(`.mochi/ is not the kit's own (${steps}): no step folder is read from it`);
-  }
-  const dir = join(root, '.reviews');
+  // Before any read or rename: a .mochi/ that a change brought (tracked, or
+  // a link to elsewhere) could hold a planted findings file or step folder.
+  const hostile = hostileState(root, '.mochi', '.mochi/reviews');
+  if (hostile) throw new RuleError(`.mochi/ is not the kit's own (${hostile}): no findings file or step folder is read from it`);
+  const dir = join(root, '.mochi/reviews');
   let file = findFile(dir, parsed.flags.id);
   let moved = null;
   if (!file && parsed.command === 'init' && parsed.flags.from) {
@@ -721,14 +716,16 @@ const run = (argv, cwd = process.cwd()) => {
   if (!file && parsed.command !== 'init') throw new RuleError(`no findings file for ${parsed.flags.id}: run init first`);
   const ignored = () => {
     try {
-      execFileSync('git', ['check-ignore', '-q', '.reviews/'], { cwd: root, stdio: 'ignore' });
+      execFileSync('git', ['check-ignore', '-q', '.mochi/reviews/'], { cwd: root, stdio: 'ignore' });
       return true;
     } catch {
       return false;
     }
   };
   const target = file ?? join(dir, `REV-${today()}-${parsed.flags.id}.json`);
-  mkdirSync(dir, { recursive: true });
+  // .mochi/.gitignore too, so that git never shows the findings file.
+  const unsafe = ensureState(root, 'reviews');
+  if (unsafe) throw new RuleError(`.mochi/ is not the kit's own (${unsafe}): no findings file is written`);
   return locked(target, () => {
     const data = file ? readJson(file) : null;
     const context = { root, file: target, ignored: parsed.command === 'init' ? ignored() : undefined, changeLines: changeLines(root) };

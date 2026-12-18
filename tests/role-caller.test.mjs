@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { callerOf } from '../plugins/mochi/scripts/role-caller.mjs';
 import { sh, tempDir } from './eval-fixture.mjs';
 import { PLUGINS, agent, forkMessage, repo, step } from './role-fixture.mjs';
+import { plant } from './registry-fixture.mjs';
 
 const DIR = repo();
 const FINDER = step(DIR, 'finder');
@@ -38,7 +39,7 @@ test('a domain reviewer binds to the finder folder it runs as', () => {
 });
 
 test('an agent that is not a role is read-only, with no folder', () => {
-  const barRaiser = who('mochi:05-032-mendicant-bias', 'Challenge .plans/x.md');
+  const barRaiser = who('mochi:05-032-mendicant-bias', 'Challenge .mochi/plans/x.md');
   assert.deepEqual([barRaiser.access, barRaiser.folder], ['read-only', null]);
 });
 
@@ -69,8 +70,7 @@ test('an agent of a plugin the kit does not know is left alone', () => {
 test('a stack plugin in the registry has read-only agents', () => {
   const dir = repo();
   const root = join(PLUGINS, 'mochi-react');
-  mkdirSync(join(dir, '.mochi/registry'), { recursive: true });
-  writeFileSync(join(dir, '.mochi/registry/mochi-react.json'), JSON.stringify({ plugin: 'mochi-react', root, stack: join(root, 'scripts/stack.mjs'), conventions: [] }));
+  plant(dir, 'mochi-react.json', { plugin: 'mochi-react', root, stack: join(root, 'scripts/stack.mjs'), conventions: [] });
   const reviewer = callerOf(agent(dir, 'mochi-react:000-tragic-solitude', 'review src'));
   assert.deepEqual([reviewer.kind, reviewer.access], ['agent', 'read-only']);
 });

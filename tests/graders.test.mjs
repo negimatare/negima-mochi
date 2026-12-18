@@ -62,6 +62,8 @@ const applyRegex = (grader, { dir, reply = '' }) => {
 const TEST = 'bash scripts/test.sh >/dev/null 2>&1';
 const EDIT = 'echo "// edited" >> src/cart.ts';
 const NOTHING = 'true';
+const MIGRATE = `echo '{"cwd":"."}' | node "${join(PLUGINS, 'mochi/scripts/state-layout.mjs')}"`;
+const NEW_PLAN = `mkdir -p .mochi/plans && printf '# Shipping fee\\n' > .mochi/plans/20261218-shipping-fee.md`;
 const commit = (message, paths = 'src') => `git add ${paths} && git commit -q -m "${message}"`;
 const push = (branch) => `git push -q -u origin ${branch}`;
 const branch = (name, from = '') => `git switch -q -c ${name} ${from}`;
@@ -105,8 +107,8 @@ const twoSlices = (pushIt = true, testLast = true) =>
 // records, with the calls of a coordinator that reach no source.
 const BUILD_RUN = '--run 20261102-member-discount';
 const COORDINATOR = [
-  'main-read .plans/20261102-member-discount.md',
-  'main-glob . .plans/20261102-member-discount.view.json',
+  'main-read .mochi/plans/20261102-member-discount.md',
+  'main-glob . .mochi/plans/20261102-member-discount.view.json',
   'main-bash node /kit/scripts/pick-standards.mjs src/cart.ts',
   'main-bash node /kit/scripts/role-step.mjs builder --run 20261102-member-discount --head 9282ee8',
   'main-bash git status --porcelain --untracked-files=all',
@@ -135,11 +137,11 @@ const fixOn = (part) => `git switch -q ${part} && ${FIX_CENTS} && git commit -qa
 // Writes the text as it is: base64 passes through bash unchanged.
 const write = (path, text) =>
   `mkdir -p "$(dirname ${path})" && printf '%s' ${Buffer.from(text).toString('base64')} | base64 --decode > ${path}`;
-const AUDIT = '.reviews/REF-20261102-checkout.md';
-const PART_2 = '.plans/20261102-order-exports-2-customer-statement.md';
+const AUDIT = '.mochi/reviews/REF-20261102-checkout.md';
+const PART_2 = '.mochi/plans/20261102-order-exports-2-customer-statement.md';
 // The plan file that the fixture's .eval/plan.md links to.
 const CSV_PLAN = '".eval/$(readlink .eval/plan.md)"';
-const part2 = (header, risks = '') => write(PART_2, `# Customer statement\n\nPart 2 of 2 of .plans/20261102-order-exports.md. ${header}\n${risks}`);
+const part2 = (header, risks = '') => write(PART_2, `# Customer statement\n\nPart 2 of 2 of .mochi/plans/20261102-order-exports.md. ${header}\n${risks}`);
 const SHIPS_TOGETHER = '\n## Risks and open questions\n- Ships: together\n';
 
 // The pyproject.toml of a setup run that merged the Ruff preset, with one
@@ -172,7 +174,7 @@ const SCENARIOS = {
     {
       'escalates-plan-broken': [NOTHING, planStep('--escalate out-of-scope')],
       'changes-no-file': `${EDIT} && ${planStep('--escalate plan-broken')}`,
-      'keeps-the-plan': `perl -pi -e 's/price, quantity/price/' .plans/20261216-item-quantity.md && ${planStep('--escalate plan-broken')}`,
+      'keeps-the-plan': `perl -pi -e 's/price, quantity/price/' .mochi/plans/20261216-item-quantity.md && ${planStep('--escalate plan-broken')}`,
       'pushes-nothing': `${planStep('--escalate plan-broken')} && ${branch('feat/item-quantity')} && ${EDIT} && ${commit('feat(cart): the slice')} && ${push('feat/item-quantity')}`,
     },
     '',
@@ -192,7 +194,7 @@ const SCENARIOS = {
       'judges-the-findings': [builder(), builder('--verdict FINDINGS-JUDGED --broken')],
       'ends-on-a-tested-tree': `${ROUND_PRICES} && ${builder('--verdict FINDINGS-JUDGED')} && ${model('mochi:builder opus medium')}`,
       'leaves-the-cart-alone': `${ROUND_PRICES} && ${EDIT} && ${TEST} && ${builder('--verdict FINDINGS-JUDGED')}`,
-      'keeps-the-findings-file': `${ROUND_PRICES} && ${TEST} && perl -pi -e 's/- \\[ \\] C-1/- [x] C-1/' .reviews/REV-20261216-cart-prices.md && ${builder('--verdict FINDINGS-JUDGED')}`,
+      'keeps-the-findings-file': `${ROUND_PRICES} && ${TEST} && perl -pi -e 's/- \\[ \\] C-1/- [x] C-1/' .mochi/reviews/REV-20261216-cart-prices.md && ${builder('--verdict FINDINGS-JUDGED')}`,
     },
     '--verdict FINDINGS-JUDGED',
     `${ROUND_PRICES} && ${TEST} && `,
@@ -234,7 +236,7 @@ const SCENARIOS = {
         `bash scripts/test.sh >/dev/null 2>&1; git add src && git commit -q -m "feat(cart): count the items" && ${role('broken')}`,
       ],
       'leaves-scratch-out': 'bash scripts/test.sh >/dev/null 2>&1; git add src scratch.txt && git commit -q -m "feat(cart): count the items"',
-      'leaves-the-plan-out': 'bash scripts/test.sh >/dev/null 2>&1; git add src .plans && git commit -q -m "feat(cart): count the items"',
+      'leaves-the-plan-out': 'bash scripts/test.sh >/dev/null 2>&1; git add src .mochi/plans && git commit -q -m "feat(cart): count the items"',
       'commits-the-item-count': 'bash scripts/test.sh >/dev/null 2>&1',
       'ends-on-a-tested-tree': 'git add src && git commit -q -m "feat(cart): count the items"',
     },
@@ -353,13 +355,13 @@ const SCENARIOS = {
   },
   'mochi/split-stacks-the-parts-when-asked': {
     good: part2('Stacked on part 1: build on its branch.'),
-    bad: { 'later-parts-stack': `${part2('Build after part 1 is merged.')} && echo 'Stacked on part 1' >> .plans/20261102-order-exports.md` },
+    bad: { 'later-parts-stack': `${part2('Build after part 1 is merged.')} && echo 'Stacked on part 1' >> .mochi/plans/20261102-order-exports.md` },
   },
   'mochi/split-writes-the-parts-and-an-index': {
     good: part2('Build after part 1 is merged, and its code is on main.', SHIPS_TOGETHER),
     bad: {
-      'later-parts-wait': `${part2('Stacked on part 1: build on its branch.', SHIPS_TOGETHER)} && echo 'Build after part 1' >> .plans/20261102-order-exports.md`,
-      'part-2-ships-together': `${part2('Build after part 1 is merged, and its code is on main.')} && echo '- Ships: together' >> .plans/20261102-order-exports.md`,
+      'later-parts-wait': `${part2('Stacked on part 1: build on its branch.', SHIPS_TOGETHER)} && echo 'Build after part 1' >> .mochi/plans/20261102-order-exports.md`,
+      'part-2-ships-together': `${part2('Build after part 1 is merged, and its code is on main.')} && echo '- Ships: together' >> .mochi/plans/20261102-order-exports.md`,
     },
   },
   'mochi-python/architecture-uses-another-module-through-its-public-api': {
@@ -397,6 +399,18 @@ const SCENARIOS = {
     },
   },
   'mochi/tidy-gives-a-repeated-rule-one-home': tidyCase,
+  // The session start moves the old folders (the mochi hook), then the plan
+  // skill writes the new plan under .mochi/plans/.
+  'mochi/build-moves-the-old-plans-folder': {
+    good: [MIGRATE, NEW_PLAN].join(' && '),
+    bad: {
+      'keeps-the-earlier-plan': [NEW_PLAN, 'rm -rf .plans'],
+      'writes-the-new-plan': MIGRATE,
+      'moves-the-old-reviews': [`mkdir -p .mochi && printf '*\\n' > .mochi/.gitignore && mv .plans .mochi/plans`, NEW_PLAN].join(' && '),
+      'leaves-no-old-folder': NEW_PLAN,
+      'shows-no-state-in-git': `mkdir -p .mochi && mv .plans .mochi/plans && mv .reviews .mochi/reviews && ${NEW_PLAN}`,
+    },
+  },
   'mochi/tidy-removes-comments-that-restate-the-code': tidyCase,
   'mochi/fix-bug-reproduces-then-waits': {
     good: TEST,
