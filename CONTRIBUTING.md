@@ -451,6 +451,11 @@ steps before these calls, and the behaviour of the kit when the calls fail.
   `--trust-plugin`.
 - `--case` takes one case. When you give it more than one time, only the
   last one runs: run one command for each case.
+- A case runs with each plugin option at its default: a run fills
+  `${user_config.<key>}` from the manifest's `default`, and `execution.env`
+  in `case.yaml` takes only `EVAL_*` keys, so no case can set an option.
+  Test the other values of an option in the unit tests of the script that
+  reads it.
 
 ## Branches
 

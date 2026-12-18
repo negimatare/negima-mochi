@@ -69,13 +69,23 @@ every path the user put out of scope.
 
 `<run>` below is the review's ID (step 3), and `<base ref>` the `base` field
 of step 1, not the local base branch, which can be behind. Run
-`node ${CLAUDE_SKILL_DIR}/scripts/select-reviewers.mjs --base <base ref>`,
+
+```bash
+node ${CLAUDE_SKILL_DIR}/scripts/select-reviewers.mjs --base <base ref> --ceiling '${user_config.review_depth}' --models '${user_config.review_models}' --agents '${user_config.review_agents}'
+```
+
 with `--depth quick` or `--depth deep` when the user asks for one, and
-`--full` when the user asks for a full review. It prints JSON: the `depth`
-and its `reason`, the `areas` (each with its `name`, `files`, `boundary`,
-`security`, `items` and `roles`), the `voters`, and the `skipped` files.
+`--full` when the user asks for a full review. Keep the three settings
+flags as they are written here, in single quotes: they are the user's
+plugin options, and the script takes the cheap default for a value it
+cannot use. It prints JSON: the `depth` and its `reason`, the `areas` (each
+with its `name`, `files`, `boundary`, `security`, `items`, `roles` and
+`extra`), the `voters`, the `skipped` files, and `agents`, the round's count.
 Drop every area file the user put out of scope, and an area left with no
-file. Say in one line the depth and why, and the files it skipped.
+file. Say in one line the depth and why, and the files it skipped. The
+`reason` says when the user's `review_depth` capped the depth (`capped` names
+the depth it held back) and when `cardinal.json` raised it over that
+setting: keep that part of the line.
 
 ## 3. Resume or start the findings file
 
@@ -84,7 +94,7 @@ yet, it is the branch name after its `<type>/`, the slug its plan carries
 (`feat/shipping-fee` gives `shipping-fee`); a branch name with no `/` is
 the ID as it is (`file-downloads` gives `file-downloads`). Run, from the repository root:
 
-`node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs init --id <id> --base <base ref> --depth <depth> --title "<PR or branch>"`
+`node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs init --id <id> --base <base ref> --depth <depth> --models '${user_config.review_models}' --title "<PR or branch>"`
 
 with `--from <branch slug>` when a pull request now exists, so a file
 started on the branch moves to its number. Every later command takes the
@@ -193,6 +203,19 @@ items, each one that applies runs as one more finder: its own agent, with a
 
 Say which were picked and which were skipped.
 
+**The agent budget.** The round's agents are `agents.planned` (the finders,
+the test and hygiene reviewers, and the security reviewers) plus the data,
+stack and accessibility reviewers you picked. When that total is above
+`agents.budget` minus `agents.room`, run `select-reviewers.mjs` again with
+the same flags plus `--extra '<json>'`: a JSON object from each area's
+`name` to the agent names you picked for it, for example
+`{"React — web/": ["mochi-react:<agent>"]}`. It merges small areas on that
+count. Use its areas, and for each one the reviewers in its `extra`, not a
+new pick. When `agents.over` is true, or your total is still above
+`agents.budget`, ask one time before you launch the round: give the count
+and the budget, and offer to run it all or to narrow the scope. Ask in
+autonomous mode too: spending more is the user's call.
+
 **The requests.** Create the step folders one at a time (the script numbers
 them), with `<run>` the findings file's ID and `<n>` the round:
 
@@ -257,7 +280,11 @@ those (one bad folder makes the whole merge refuse):
 `flood: true`, more Important findings came than a vote can check: stop the
 vote, show the count, and say the change is too big for one review: ask
 how to split it. The findings stay open, awaiting the vote, and they block.
-Otherwise, for each candidate, create `voters` `verifier` requests, the
+Otherwise, add the candidates' `voters` to the agents that this round
+already ran. When that is above `agents.budget`, ask one time before you
+launch the verifiers, also in autonomous mode: give the count and the
+budget. A finding still `pending` after the vote counts its extra verifier
+the same way. Then, for each candidate, create `voters` `verifier` requests, the
 first one on the first model of `models`, the next on the next, with
 `params`: `finding` (its ID), `claim` (the candidate's `finding` object, as
 it is), `diff` (its area's whole-change file), `standards`

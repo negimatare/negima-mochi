@@ -16,6 +16,36 @@
       "title": "Autonomous mode",
       "description": "Take the recommended answer at the reversible stops of the mochi skills (plan approval, findings pick, area order, split order). Build still pushes its feature branch; other pushes, pull requests, force-pushes and installs still ask.",
       "default": false
+    },
+    "review_depth": {
+      "type": "string",
+      "title": "Review depth ceiling",
+      "description": "The deepest review that mochi starts on its own: quick, standard or deep. A sensitive path or a high risk asks for deep, but stays at this ceiling; a request that asks for a deeper review gets it, and a repository's cardinal.json depth wins over it.",
+      "options": [
+        "quick",
+        "standard",
+        "deep"
+      ],
+      "default": "standard"
+    },
+    "review_models": {
+      "type": "string",
+      "title": "Review models",
+      "description": "cheap: Sonnet for every finder and verifier, Opus only for the security reviewer. balanced: the kit's review presets. thorough: one step up each role's model ladder.",
+      "options": [
+        "cheap",
+        "balanced",
+        "thorough"
+      ],
+      "default": "cheap"
+    },
+    "review_agents": {
+      "type": "number",
+      "title": "Agents per review round",
+      "description": "The agents a review round may start: finders, domain reviewers, the security reviewer and the verifiers. Above it, small areas merge; when they still do not fit, the review asks before it goes over.",
+      "min": 3,
+      "max": 40,
+      "default": 12
     }
   }
 }

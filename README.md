@@ -185,6 +185,23 @@ The page also shows all links in a table.
   does without the mode. Any other push, a pull request, a comment, a
   force-push and an install still ask. Say `ask me` to turn it off for one
   request.
+- Three plugin options keep a review cheap. Set them in `/config`, or with
+  `echo '{"review_depth":"deep"}' | claude plugin configure mochi@negima-mochi --values-stdin`.
+  Claude Code keeps them in your user settings, so a repository cannot
+  change them.
+  - `review_depth` (default `standard`): the deepest review that
+    `/mochi:review` and `/mochi:build` start on their own. A sensitive
+    path of `REVIEW.md` asks for deep, but stays at this ceiling, and the
+    review says so in one line. Ask for `deep` in the request to get it. A
+    `depth` in the repository's `cardinal.json` is the lowest depth, and it
+    wins over this option.
+  - `review_models` (default `cheap`): `cheap` runs every finder and
+    verifier on Sonnet, and only the security reviewer on Opus. `balanced`
+    uses the kit's review presets. `thorough` goes one step up each role's
+    model ladder.
+  - `review_agents` (default `12`): the agents that one review round may
+    start, from finders to verifiers. Above it, small areas of one language
+    merge. When they still do not fit, the review asks before it starts more.
 
 ---
 

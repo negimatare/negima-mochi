@@ -172,7 +172,9 @@ hand-over.
 After the last slice, go on in this session: run `/mochi:review` with
 `<branch> for a build of <plan path>; the tidy skill ran on every slice`.
 Leave out the tidy phrase when the user skipped a tidy, or chose no tidy
-for a slice. For a stacked part, add `against <base>` after the branch, so
+for a slice. When the user's request asks for a deep review, add `; deep`:
+otherwise the review stays within the user's `review_depth` setting, and
+says in one line when a sensitive path would have made it deeper. For a stacked part, add `against <base>` after the branch, so
 that the review sees only this part; with `for a build of`, a fix for code
 of the part below stays on this part. The review runs one round over all
 areas. Its report is the **second stop**: the user picks which findings to

@@ -191,8 +191,9 @@ read in step 2:
 - **What failure looks like**: one line for each top-level area of the code,
   on what a mistake there costs the user. Leave out an area where a mistake
   only breaks a test.
-- **Sensitive paths**: each change there gets a Deep review, the costliest,
-  so keep the list short: money (billing, payments, prices), deleting or
+- **Sensitive paths**: each change there gets the deepest review that the
+  user's `review_depth` option allows (deep, the costliest, when it is set
+  to deep), so keep the list short: money (billing, payments, prices), deleting or
   exporting data, migrations, and the release and deploy workflows. The
   review finds trust boundaries itself (auth, routes, database access, a
   workflow that publishes a package) and reviews them for security: list

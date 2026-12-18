@@ -365,6 +365,35 @@ export const checks = {
       )
       .sort();
   },
+
+  // Claude Code fills `${user_config.<key>}` into a skill's or an agent's
+  // text from the plugin's options. A key that the manifest does not declare
+  // stays as it is written, and outside single quotes the shell then fails
+  // on it, so each one is declared and quoted: the script maps it to the
+  // default.
+  userConfig(root) {
+    return PLUGINS.flatMap((plugin) => {
+      const manifest = `plugins/${plugin}/.claude-plugin/plugin.json`;
+      let declared = new Set();
+      try {
+        declared = new Set(Object.keys(JSON.parse(read(root, manifest)).userConfig ?? {}));
+      } catch {
+        return [];
+      }
+      return [...skillFiles(root), ...agentFiles(root)]
+        .filter((path) => path.startsWith(`plugins/${plugin}/`))
+        .flatMap((path) =>
+          read(root, path)
+            .split('\n')
+            .flatMap((line, index) =>
+              [...line.matchAll(/(.)?\$\{user_config\.([A-Za-z0-9_]+)\}(.)?/g)].flatMap(([, before, key, after]) => [
+                ...(declared.has(key) ? [] : [`${path}:${index + 1}: \${user_config.${key}} is no option of ${manifest}.`]),
+                ...(before === "'" && after === "'" ? [] : [`${path}:${index + 1}: put \${user_config.${key}} in single quotes, so that a value that is not filled in reaches the script as text.`]),
+              ]),
+            ),
+        );
+    }).sort();
+  },
 };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

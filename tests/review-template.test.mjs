@@ -30,11 +30,11 @@ const filled = (paths) => {
 
 test('the review template uses the headings that select-reviewers reads', () => {
   const headings = TEMPLATE.split('\n').filter((line) => line.startsWith('## ')).map((line) => line.slice(3));
-  assert.deepEqual(headings, ['What failure looks like', 'Sensitive paths (always a Deep review)', 'Skip']);
+  assert.deepEqual(headings, ['What failure looks like', 'Sensitive paths (the deepest review that review_depth allows)', 'Skip']);
 
   const reviewMd = filled({
     'What failure looks like': 'server/',
-    'Sensitive paths (always a Deep review)': 'server/billing/',
+    'Sensitive paths (the deepest review that review_depth allows)': 'server/billing/',
     Skip: '**/__snapshots__/**',
   });
   assert.doesNotMatch(reviewMd, /`</);
@@ -46,7 +46,7 @@ test('the review template uses the headings that select-reviewers reads', () => 
   write(dir, { 'server/billing/fees.ts': 'export const fee = 2;\n', 'web/__snapshots__/cart.snap': 'snapshot\n' });
   sh(dir, 'git add -A && git commit -q -m change');
 
-  const result = spawnSync(process.execPath, [SCRIPT, '--base', 'main', '--head', 'HEAD'], { cwd: dir, encoding: 'utf8', env: ENV });
+  const result = spawnSync(process.execPath, [SCRIPT, '--base', 'main', '--head', 'HEAD', '--ceiling', 'deep'], { cwd: dir, encoding: 'utf8', env: ENV });
   assert.equal(result.status, 0, result.stderr);
   const json = JSON.parse(result.stdout);
   assert.equal(json.depth, 'deep');
