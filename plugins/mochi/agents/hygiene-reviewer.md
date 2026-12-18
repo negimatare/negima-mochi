@@ -1,6 +1,6 @@
 ---
 name: 2401-penitent-tangent
-description: "Hygiene reviewer: reviews one area of a change for slow rot — dead code, noisy or stale comments, leftovers from renames, scaffolding names, debug output. Language-agnostic. Read-only. Spawned by the mochi review and refactor skills."
+description: "Hygiene reviewer: reviews one area of a change for slow rot — dead code, noisy or stale comments, leftovers from renames, scaffolding names, debug output. Language-agnostic. Read-only. Spawned by the mochi refactor skill; the review skill uses the finder role."
 tools: Read, Grep, Glob, Bash
 color: yellow
 model: sonnet

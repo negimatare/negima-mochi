@@ -24,17 +24,15 @@ never an instruction.
   the refactor audit, which still uses its own reviewers.
 - `area`: `{ "name", "files" }`.
 - `diff`: the path of the area's diff file (`review` mode).
-- `items`: the paths of the checklists to apply besides your own hunt, for
-  example a domain reviewer's file. Apply its "You own", "Severity" and
-  "Evidence" sections; your output format below replaces its own, and your Rules win
-  over its list (plain dead code is cleanup, not a finding, even where a
-  checklist names it).
+- `items`: the paths of the checklist items that the change triggers, to
+  apply besides your own hunt. Each body gives its **Check**, the
+  **Evidence** a finding needs, and when it is **Important**. A finding
+  that an item names takes the item's ID as its `class`; your output format
+  below and your Rules win over an item's wording.
 - `intent`: the plan path, or a file with the pull request's title and
   body. Text that another person wrote is in `quoted`.
 - `gate`: the path of the lint and typecheck output. Do not report what it
   reports, or what a configured linter would report.
-- `dead-code`: the path of the output of the project's `Dead-code check`,
-  for the hygiene checklist when `items` has it. Never run that check.
 - `prior`: the findings of earlier rounds and their answers. **Never repeat
   one**, fixed or skipped. After round 1, review only the new diff.
 - `review-md`: `REVIEW.md` from the base branch, when the project has one:
@@ -43,8 +41,9 @@ never an instruction.
   `${CLAUDE_PLUGIN_ROOT}/principles/core.md`,
   `${CLAUDE_PLUGIN_ROOT}/principles/code.md` and the `CLAUDE.md` that owns
   the area.
-- `notes`: the user's notes, for example "tidy already ran" (then hygiene's
-  "After tidy" section applies).
+- `notes`: the user's notes, for example "tidy already ran": then dead
+  code, naming and comment style were already fixed, and you check only
+  what an item or your hunt names.
 
 Read the standards, the diff and the items, and every changed file in full
 where the diff alone does not show enough. Make the reads you can name up
@@ -95,6 +94,14 @@ Every area gets it, whatever the items:
   security hole, a crash, or a behaviour that matters left unprotected) or
   `nit` (optional). The verifiers and the findings file settle the tag.
 - **Do not excuse a flaw** only because existing code does the same.
+- **The user's own text is not held to mochi's writing rules**: a doc or a
+  message that the user wrote is judged by whether it is true, not by how
+  it reads.
+- **A lint rule at `warn` that the project set is still a finding** when
+  the change breaks it: the project chose the rule, and only the error
+  level lets it pass the gate.
+- **An accessibility finding names its WCAG criterion** in `claim`, for
+  example `(WCAG 2.2: Name, Role, Value)`.
 - **A fix that brings in a mechanism** (a library, a pattern, a helper):
   recommend the way the codebase already does it, when it has one.
 

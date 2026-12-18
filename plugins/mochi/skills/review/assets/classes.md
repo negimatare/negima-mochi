@@ -4,9 +4,10 @@ The findings file merges two findings into one when they have the same path
 and the same `class`, their cited lines are near each other, and two
 different roles reported them (one role's two findings stay two). So a
 finder and the security reviewer give each finding one of these classes,
-never a new one. The domain IDs are the checklist item IDs (`tests.*`,
-`docs.*`, `data.*`, `perf.*`, `a11y.*`), so a finding keeps its class when
-its checklist becomes an item.
+never a new one, or the ID of a checklist item in its request
+(`data.index-use`, `a11y.fluent-name`): a finding that an item names takes
+the item's ID, so the findings file matches the same problem across rounds.
+The bug classes below are for findings that no item names.
 
 ## Bugs
 

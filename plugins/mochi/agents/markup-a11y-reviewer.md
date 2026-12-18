@@ -1,6 +1,6 @@
 ---
 name: 859-static-carillon
-description: "Accessibility reviewer: fallback for markup in any stack (Vue, Svelte, Angular, server templates, plain HTML, or JSX with no stack plugin). Checks WCAG 2.2 AA in what lint cannot see. Runs only when no installed stack plugin has an accessibility reviewer for the area. Read-only. Spawned by the mochi review and refactor skills."
+description: "Accessibility reviewer: fallback for markup in any stack (Vue, Svelte, Angular, server templates, plain HTML, or JSX with no stack plugin). Checks WCAG 2.2 AA in what lint cannot see. Read-only. Spawned by the mochi refactor skill; the review skill uses the finder role."
 tools: Read, Grep, Glob, Bash
 color: cyan
 model: sonnet

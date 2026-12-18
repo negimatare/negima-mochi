@@ -54,12 +54,19 @@ export async function pickStandards(root, paths, { warn = () => {} } = {}) {
   if (!entries.length) warn('pick-standards: no stack plugin is registered for this repository, so no stack conventions.');
   for (const entry of entries) {
     // The plugin's own modules: its stack check, and its reading of a glob.
-    const { appliesTo } = await import(pathToFileURL(entry.stack).href);
-    const { globToRegExp } = await import(pathToFileURL(join(entry.root, 'scripts/skill-frontmatter.mjs')).href);
-    for (const convention of entry.conventions) {
-      const patterns = convention.paths.map(globToRegExp);
-      const applies = [...files].some((file) => patterns.some((pattern) => pattern.test(relative(root, file))) && appliesTo(dirname(file), convention.requires));
-      if (applies && existsSync(convention.file)) picked.add(convention.file);
+    // A plugin whose modules fail to load is skipped on its own.
+    try {
+      const { appliesTo } = await import(pathToFileURL(entry.stack).href);
+      const { globToRegExp } = await import(pathToFileURL(join(entry.root, 'scripts/skill-frontmatter.mjs')).href);
+      const found = [];
+      for (const convention of entry.conventions ?? []) {
+        const patterns = convention.paths.map(globToRegExp);
+        const applies = [...files].some((file) => patterns.some((pattern) => pattern.test(relative(root, file))) && appliesTo(dirname(file), convention.requires));
+        if (applies && existsSync(convention.file)) found.push(convention.file);
+      }
+      for (const file of found) picked.add(file);
+    } catch (error) {
+      warn(`pick-standards: ${entry.plugin ?? 'a stack plugin'}: its modules cannot be loaded (${error.code ?? error.message}); its conventions are skipped.`);
     }
   }
   return [...picked];

@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { inside } from './real-path.mjs';
+import { inside, realPath } from './real-path.mjs';
 
 export const stateHome = () => process.env.XDG_STATE_HOME || join(homedir(), '.local/state');
 export const registryKey = (top) => createHash('sha256').update(realpathSync.native(top)).digest('hex').slice(0, 16);
@@ -82,10 +82,28 @@ export const readRegistry = (root, warn = () => {}) => {
       if (!entry || typeof entry !== 'object') return [];
       if (entry.repo !== repo) return [];
       if (typeof entry.root !== 'string' || !isAbsolute(entry.root) || !existsSync(entry.root)) return [];
-      const pluginRoot = realpathSync(entry.root);
-      const modules = [entry.stack, join(entry.root, 'scripts/skill-frontmatter.mjs')];
-      if (inside(repo, pluginRoot) || !modules.every((module) => typeof module === 'string' && existsSync(module) && inside(pluginRoot, realpathSync(module)))) {
-        warn(`registry: ${name} names a plugin inside the repository or modules outside its folder; skipped.`);
+      const plugin = `${typeof entry.plugin === 'string' ? entry.plugin : name} (${name})`;
+      // A plugin whose files this process cannot read (a sandbox that hides
+      // another plugin's folder) is skipped on its own, with its name, and
+      // the other entries still load.
+      try {
+        const pluginRoot = realpathSync(entry.root);
+        const modules = [entry.stack, join(entry.root, 'scripts/skill-frontmatter.mjs')];
+        if (inside(repo, pluginRoot) || !modules.every((module) => typeof module === 'string' && isAbsolute(module) && inside(pluginRoot, realPath(module)))) {
+          warn(`registry: ${name} names a plugin inside the repository or modules outside its folder; skipped.`);
+          return [];
+        }
+        const unreadable = modules.find((module) => !existsSync(module));
+        if (unreadable) {
+          warn(`registry: ${plugin}: ${unreadable} cannot be read; its conventions and items are skipped.`);
+          return [];
+        }
+        if (!modules.every((module) => inside(pluginRoot, realpathSync(module)))) {
+          warn(`registry: ${name} names a plugin inside the repository or modules outside its folder; skipped.`);
+          return [];
+        }
+      } catch (error) {
+        warn(`registry: ${plugin}: its files cannot be read (${error.code ?? error.message}); its conventions and items are skipped.`);
         return [];
       }
       return [entry];

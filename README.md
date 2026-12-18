@@ -43,7 +43,8 @@ where it must stop for your decision.
    each slice and pushes it to a feature branch. It never pushes to the default
    branch.
 5. **Review.** Finders on different models look for bugs in the branch,
-   with the checklists for tests, hygiene and the conventions of your stack.
+   with the checklist items that the branch's diff triggers: tests, data,
+   accessibility, false claims and the conventions of your stack.
    A security reviewer checks each trust boundary. Verifiers vote on each
    finding, so that a false one does not reach you. Each finding is
    Important, a Nit, or Pre-existing. You select the findings to fix.
@@ -227,14 +228,17 @@ reviewers. The transcript shows the role of the reviewer next to its name.
 | `security-reviewer` | Trust boundaries: input, owner checks, secrets, paths, URLs and queries built from input | `mochi` |
 | `05-032-mendicant-bias` | The plan, before Claude writes code | `mochi` |
 | `117649-despondent-pyre` | Correctness, in a refactor audit: logic, error paths and security | `mochi` |
-| `049-abject-testament` | Tests: the most protection for the lowest cost | `mochi` |
-| `2401-penitent-tangent` | Hygiene: dead code, comments that do not agree with the code, and rename leftovers | `mochi` |
-| `031-exuberant-witness` | Data: indexes, statement timeouts, query fan-out and migrations | `mochi` |
-| `859-static-carillon` | Accessibility of all markup, when no stack plugin reviews it | `mochi` |
-| `343-guilty-spark` | React, Fluent UI and Griffel conventions that lint cannot check | `mochi-react` |
-| `000-tragic-solitude` | Accessibility problems that lint cannot find | `mochi-react` |
-| `686-ebullient-prism` | Slices, domain model, layers and tests in FastAPI services | `mochi-python` |
-| `295-harken-watch` | The API contract: breaking changes, errors, pagination and OpenAPI | `mochi-python` |
+| `049-abject-testament` | Tests, in a refactor audit: the most protection for the lowest cost | `mochi` |
+| `2401-penitent-tangent` | Hygiene, in a refactor audit: dead code, comments that do not agree with the code, and rename leftovers | `mochi` |
+| `031-exuberant-witness` | Data, in a refactor audit: indexes, statement timeouts, query fan-out and migrations | `mochi` |
+| `859-static-carillon` | Accessibility of all markup, in a refactor audit | `mochi` |
+
+A review gives its finders the checklist items that the diff triggers,
+from `checklist/items.json` in `mochi` and in each stack plugin: tests,
+data, performance, false claims and dead code that looks wired, and
+accessibility in `mochi`; Fluent accessibility and React conventions in
+`mochi-react`; FastAPI conventions and the API contract in `mochi-python`.
+A stack item replaces the generic item it names.
 
 ---
 

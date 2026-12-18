@@ -176,10 +176,10 @@ when Claude reads the files of the package.
    to the review in the same session.
 3. **Review.** After the last slice, the reviewers examine every area of the
    branch in one round, and **you select the findings to fix**. Claude
-   already tidied each slice, so the hygiene reviewer does not search for
-   dead code by hand or check names. It runs the dead-code check of the
-   project, and it examines the comments, the docs, rename leftovers and
-   scaffolding. The review fixes what you select. Claude runs the
+   already tidied each slice, so the review looks for bugs, not for cleanup:
+   the finders get the checklist items that the diff triggers, for example
+   a comment or a doc that no longer agrees with the code. The review fixes
+   what you select. Claude runs the
    verification commands again, and commits and pushes the fixes.
 4. **Report.** Claude tells you what it built, the commits, the tests, where
    the code differs from the plan, the follow-ups it proposes as issues
@@ -372,12 +372,13 @@ All areas are reviewed in one round, by these roles:
   model's blind spot does not hide a bug. With `cheap`, the default, they
   all run on Sonnet, at different efforts. A standard review has
   two finders, a deep review three, a quick review one.
-- **Domain checklists**: in a standard or deep review, the test, hygiene,
-  data and accessibility checklists, and the checklists of the applicable
-  stack plugin, each get a finder of their own; in a quick review, the one
-  finder applies the test and hygiene checklists itself. A stack checklist can state when it applies. For
-  example, the API contract checklist applies only when the area touches the
-  HTTP surface.
+- **Checklist items**: each finder of an area gets the checklist items that
+  the area's diff triggers, by its paths or its added or removed lines:
+  tests, data, performance, false claims, accessibility, and the items of
+  the applicable stack plugin, at every depth. A stack item replaces the
+  generic item it names, for example Fluent's control names over the
+  generic accessible name. An area of more than 12 important items is split,
+  by its files or, for one file, by its items; nit items never split an area.
 - **A security reviewer**, on a strong model, for an area that reaches a
   trust boundary (database access, auth or a permission check, a route,
   request input, a file read or write, an outbound request, a published
@@ -535,11 +536,11 @@ During setup, confirm the parts of the root `CLAUDE.md` that do not apply to
 each package.
 
 - In `apps/web`, the `mochi-react` hooks lint each edit and run `typecheck`
-  and `test`. The React reviewers are part of each review.
+  and `test`. The React checklist items join the review when the diff
+  triggers them.
 - In `services/api`, the `mochi-python` hooks run Ruff on each edit. They also
   run the type checker, import-linter and pytest from the virtualenv of the
-  package. The Python conventions reviewer is part of each review. The API
-  contract reviewer is also part of the review when the change touches the
-  API.
+  package. The Python checklist items join the review when the diff
+  triggers them; the API contract items, when the change touches the API.
 
 The hooks of each plugin do not touch the other package.

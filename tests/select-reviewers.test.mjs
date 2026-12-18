@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -184,8 +184,7 @@ test('each review case fixture gets the depth and the security reviewer its case
     'review-flags-an-order-read-without-an-owner-check',
     'review-flags-sql-built-from-input',
     'review-resumes-from-the-findings-file',
-    'review-runs-a-stack-reviewer-whose-condition-holds',
-    'review-runs-the-data-reviewer-on-a-query',
+    'review-gives-the-data-items-on-a-query',
     'review-runs-the-panel-at-a-trust-boundary',
   ]);
   const standardOnly = new Set(['review-caps-a-sensitive-path-at-standard', 'review-flags-a-package-without-its-claude-md']);
@@ -379,6 +378,10 @@ const plugin = (dir, items, { appliesTo = 'true' } = {}) => {
   plant(dir, 'mochi-shop.json', { plugin: 'mochi-shop', root, stack: join(root, 'scripts/stack.mjs'), conventions: [], checklist: join(root, 'checklist/items.json') });
   return root;
 };
+// The ids of the planted plugin's items: the kit's own core items match these
+// fixtures too, and are tested in tests/checklist-items.test.mjs.
+const CORE = new Set(JSON.parse(readFileSync(fileURLToPath(new URL('../plugins/mochi/checklist/items.json', import.meta.url)), 'utf8')).items.map(({ id }) => id));
+const own = (items) => items.map(({ id }) => id).filter((id) => !CORE.has(id));
 const item = (id, trigger, extra = {}) => ({ id, title: id, domain: id.split('.')[0], for: ['finder'], hint: 'important', trigger, body: `${id}.md`, ...extra });
 
 test('an item matches by path, by an added line, by a surface, or always', () => {
@@ -393,41 +396,41 @@ test('an item matches by path, by an added line, by a surface, or always', () =>
   const { json } = withHead(dir, ['--surfaces', 'ui']);
   const area = json.areas.find(({ name }) => name === 'SQL — shop/');
   assert.deepEqual(
-    area.items.map(({ id }) => id),
+    own(area.items),
     ['data.by-path', 'data.by-added', 'ui.by-surface', 'tests.always'],
   );
-  assert.equal(area.items[0].body, join(root, 'checklist/data.by-path.md'));
+  assert.equal(area.items.find(({ id }) => id === 'data.by-path').body, join(root, 'checklist/data.by-path.md'));
   const python = json.areas.find(({ name }) => name === 'Python — shop/');
-  assert.deepEqual(python.items.map(({ id }) => id), ['ui.by-surface', 'tests.always']);
+  assert.deepEqual(own(python.items), ['ui.by-surface', 'tests.always']);
 });
 
 test('a stack item matches only where the stack module of its plugin says so', () => {
   const dir = repo({}, { 'web/cart.ts': 'const total = 1;\n' });
   plugin(dir, [item('conv.fluent', { always: true, stack: 'shop-ui' })], { appliesTo: 'dir.endsWith("/web")' });
-  assert.deepEqual(withHead(dir).json.areas[0].items.map(({ id }) => id), ['conv.fluent']);
+  assert.deepEqual(own(withHead(dir).json.areas[0].items), ['conv.fluent']);
   const other = repo({}, { 'server/cart.ts': 'const total = 1;\n' });
   plugin(other, [item('conv.fluent', { always: true, stack: 'shop-ui' })], { appliesTo: 'dir.endsWith("/web")' });
-  assert.deepEqual(withHead(other).json.areas[0].items, []);
+  assert.deepEqual(own(withHead(other).json.areas[0].items), []);
 });
 
 test("a stack item passes its required packages to appliesTo, and a stack trigger alone is enough", () => {
   const dir = repo({}, { 'shop/api.py': 'total = 1\n' });
   plugin(dir, [item('api.paging', { stack: 'fastapi', requires: ['fastapi'] }), item('conv.python', { stack: 'python' })], { appliesTo: '!requires.length' });
-  assert.deepEqual(withHead(dir).json.areas[0].items.map(({ id }) => id), ['conv.python']);
+  assert.deepEqual(own(withHead(dir).json.areas[0].items), ['conv.python']);
 });
 
 test('a stack item from a plugin with no appliesTo export never matches, and says so', () => {
   const dir = repo({}, { 'web/cart.ts': 'const total = 1;\n' });
   plugin(dir, [item('conv.fluent', { always: true, stack: 'shop-ui' })], { appliesTo: null });
   const result = withHead(dir);
-  assert.deepEqual(result.json.areas[0].items, []);
+  assert.deepEqual(own(result.json.areas[0].items), []);
   assert.match(result.stderr, /no appliesTo export; conv\.fluent never matches/);
 });
 
 test('an item that replaces another wins over it', () => {
   const dir = repo({}, { 'web/Cart.tsx': '<button />\n' });
   plugin(dir, [item('a11y.name', { paths: ['**/*.tsx'] }), item('a11y.fluent-name', { paths: ['**/*.tsx'] }, { replaces: 'a11y.name' })]);
-  assert.deepEqual(withHead(dir).json.areas[0].items.map(({ id }) => id), ['a11y.fluent-name']);
+  assert.deepEqual(own(withHead(dir).json.areas[0].items), ['a11y.fluent-name']);
 });
 
 test('security items go to an area only when the security reviewer runs there', () => {
@@ -436,8 +439,8 @@ test('security items go to an area only when the security reviewer runs there', 
   const { json } = withHead(dir);
   const server = json.areas.find(({ name }) => name === 'TypeScript — server/');
   const docs = json.areas.find(({ name }) => name === 'Docs — docs/');
-  assert.deepEqual(server.items.map(({ id }) => id), ['security.owner-check']);
-  assert.deepEqual(docs.items, []);
+  assert.deepEqual(own(server.items), ['security.owner-check']);
+  assert.deepEqual(own(docs.items), []);
 });
 
 test('an area with more than 12 finder items is split by its files', () => {
@@ -549,9 +552,9 @@ test('the round is counted, and the smallest areas of a family merge until one v
       'web/cart.ts': lines(5),
     },
   );
-  const { json } = withHead(dir);
-  // 17 agents: 4 areas × (2 finders + test + hygiene) + 1 security
-  // reviewer. The budget of 12 keeps 3 for one vote, so they merge to 9.
+  const { json } = withHead(dir, ['--agents', '8']);
+  // 9 agents: 4 areas × 2 finders + 1 security reviewer. A budget of 8
+  // keeps 3 for one vote, so they merge to 5.
   assert.deepEqual(
     json.areas.map(({ name }) => name),
     ['TypeScript — server/ + shared/ + web/', 'React — web/'],
@@ -559,33 +562,19 @@ test('the round is counted, and the smallest areas of a family merge until one v
   assert.deepEqual(json.areas[0].files, ['server/orders.ts', 'shared/money.ts', 'web/cart.ts']);
   assert.equal(json.areas[0].security, 'trust boundary');
   assert.deepEqual(json.agents, {
-    planned: 9,
-    budget: 12,
+    planned: 5,
+    budget: 8,
     room: 3,
     merged: [{ name: 'TypeScript — server/ + shared/ + web/', from: ['TypeScript — server/', 'TypeScript — shared/', 'TypeScript — web/'] }],
     over: false,
   });
 });
 
-test('the picks of --extra count, so two areas that fit without them merge, and keep the union of the picks', () => {
-  const dir = repo({}, { 'web/Cart.tsx': lines(50), 'web/cart.ts': lines(50) });
-  const without = withHead(dir).json;
-  assert.deepEqual(without.areas.map(({ name }) => name), ['TypeScript — web/', 'React — web/']);
-  assert.equal(without.agents.planned, 8);
-  const extra = JSON.stringify({ 'React — web/': ['mochi-react:conventions'], 'TypeScript — web/': ['mochi-react:conventions'] });
-  const { json } = withHead(dir, ['--extra', extra]);
-  assert.deepEqual(json.areas.map(({ name, extra: picks }) => [name, picks]), [['React + TypeScript — web/', ['mochi-react:conventions']]]);
-  assert.equal(json.agents.planned, 5);
-  // The merged name, as a later --extra gives it, names both areas.
-  const again = withHead(dir, ['--extra', JSON.stringify({ 'React + TypeScript — web/': ['mochi:031-exuberant-witness'] })]).json;
-  assert.deepEqual(again.areas.map(({ name, extra: picks }) => [name, picks]), [['React + TypeScript — web/', ['mochi:031-exuberant-witness']]]);
-});
-
 test('areas of different families never merge, and a round that cannot fit is over', () => {
   const dir = repo({}, { 'shop/cart.py': lines(50), 'web/cart.ts': lines(50) });
   const { json } = withHead(dir, ['--agents', '3']);
   assert.equal(json.areas.length, 2);
-  assert.deepEqual(json.agents, { planned: 8, budget: 3, room: 3, merged: [], over: true });
+  assert.deepEqual(json.agents, { planned: 4, budget: 3, room: 3, merged: [], over: true });
 });
 
 test('the parts of a split area never merge, and no merge goes past 12 items', () => {
@@ -606,28 +595,41 @@ test('the parts of a split area never merge, and no merge goes past 12 items', (
   assert.equal(json.agents.over, true);
 });
 
-test('--extra must be a JSON object of agent lists', () => {
-  const dir = repo({}, { 'docs/a.md': 'a\n' });
-  const bad = withHead(dir, ['--extra', '{"Docs — docs/": "one"}']);
-  assert.equal(bad.status, 2);
-  assert.match(bad.stderr, /--extra must be a JSON object/);
-  const unknown = withHead(dir, ['--extra', '{"Go — cmd/": ["x"]}']);
-  assert.equal(unknown.status, 0);
-  assert.match(unknown.stderr, /--extra names no area of this change: Go — cmd\//);
-  assert.deepEqual(unknown.json.areas[0].extra, []);
+test('one file over 12 important items splits them into ceil(n/12) groups; the nits and the security reviewer go to the first', () => {
+  const items = [];
+  for (let n = 1; n <= 30; n++) items.push(item(`code.x${String(n).padStart(2, '0')}`, { paths: ['server/orders.ts'] }, { hint: n <= 4 ? 'nit' : 'important' }));
+  const dir = repo({}, { 'server/orders.ts': "router.get('/orders/:id', load);\n" });
+  plugin(dir, items);
+  const { json } = withHead(dir);
+  const parts = json.areas.filter(({ name }) => name.startsWith('TypeScript — server/'));
+  assert.deepEqual(parts.map(({ name, files }) => [name, files]), [1, 2, 3].map((n) => [`TypeScript — server/ (part ${n} of 3)`, ['server/orders.ts']]));
+  const hintsOf = (part) => own(part.items).map((id) => items.find((entry) => entry.id === id).hint);
+  for (const part of parts) assert.ok(hintsOf(part).filter((hint) => hint === 'important').length <= 12, part.name);
+  assert.equal(own(parts.flatMap((part) => part.items)).length, 30);
+  assert.deepEqual(parts.map((part) => hintsOf(part).filter((hint) => hint === 'nit').length), [4, 0, 0]);
+  assert.deepEqual(parts.map(({ security }) => security), ['trust boundary', null, null]);
+  assert.equal(json.agents.planned, 3 * 2 + 1);
 });
 
-test('the test and hygiene reviewers in --extra are not counted twice', () => {
-  const dir = repo({}, { 'shop/cart.py': lines(50), 'web/cart.ts': lines(50) });
-  assert.equal(withHead(dir).json.agents.planned, 8);
-  const extra = JSON.stringify({
-    'Python — shop/': ['mochi:049-abject-testament', 'mochi:2401-penitent-tangent', 'mochi-python:conventions-reviewer'],
-    'TypeScript — web/': ['mochi:049-abject-testament', '2401-penitent-tangent'],
-  });
-  const { json } = withHead(dir, ['--extra', extra]);
-  assert.deepEqual(json.agents, { planned: 9, budget: 12, room: 3, merged: [], over: false });
-  assert.deepEqual(json.areas.map(({ name, extra: picks }) => [name, picks]), [
-    ['Python — shop/', ['mochi-python:conventions-reviewer']],
-    ['TypeScript — web/', []],
-  ]);
+test('nit items never split an area: 12 important and 10 nits on one file stay one area', () => {
+  const items = [];
+  for (let n = 1; n <= 22; n++) items.push(item(`code.y${String(n).padStart(2, '0')}`, { paths: ['server/orders.ts'] }, { hint: n <= 10 ? 'nit' : 'important' }));
+  const dir = repo({}, { 'server/orders.ts': "router.get('/orders/:id', load);\n" });
+  plugin(dir, items);
+  const { json } = withHead(dir);
+  const areas = json.areas.filter(({ name }) => name.startsWith('TypeScript — server/'));
+  assert.deepEqual(areas.map(({ name }) => name), ['TypeScript — server/']);
+  assert.equal(own(areas[0].items).length, 22);
+});
+
+test('a stack entry whose items.json cannot be read or parsed is skipped, and the others still load', () => {
+  const dir = repo({}, { 'docs/shipping.md': 'Shipping is free from 50 euros.\n' });
+  const root = plugin(dir, [item('shop.one', { paths: ['docs/**'] })]);
+  writeFileSync(join(root, 'checklist/items.json'), '{ not json');
+  const result = withHead(dir);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /mochi-shop: .*items\.json cannot be read/);
+  const ids = result.json.areas[0].items.map(({ id }) => id);
+  assert.ok(ids.includes('docs.claim-false'), 'the core items still load');
+  assert.ok(!ids.includes('shop.one'));
 });

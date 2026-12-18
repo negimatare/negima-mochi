@@ -7,7 +7,7 @@
 //        [--depth auto|quick|standard|deep] [--risk low|medium|high]
 //        [--surfaces ui,security,...] [--full] [--repo <path>]
 //        [--ceiling quick|standard|deep] [--models cheap|balanced|thorough]
-//        [--agents <n>] [--extra <json>]
+//        [--agents <n>]
 //
 // --ceiling, --models and --agents are the user's settings (the plugin
 // options review_depth, review_models and review_agents), and take the
@@ -15,11 +15,15 @@
 // is the auto depth capped at the ceiling, then raised to cardinal.json's;
 // a --depth or a --full from the user's request is not capped. The models
 // of the presets and roles.json go through the tier. The round's agents
-// (finders, the test and hygiene reviewers above quick, the security
-// reviewer, and the --extra picks: {"<area name>": ["<agent>", ...]}, the
-// reviewers that the skill picks from the diff) are counted, and the
+// (each area's finders and its security reviewer) are counted, and the
 // smallest mergeable areas merge while they are above the budget minus one
 // Important finding's voters.
+//
+// An item also matches by trigger.removed, regexes on the removed lines.
+// An area over 12 important finder items is split by its files; one file
+// is split by its important items instead, into ceil(n/12) groups, and only
+// the first group gets the nit items and the security reviewer. Nit items
+// never cause a split.
 //
 // The change is <base>...<head>. Without --head, it is the working tree
 // against the merge base of <base> and HEAD, plus the untracked files that
@@ -59,12 +63,9 @@ const CORE_ITEMS = resolve(HERE, '../../../checklist/items.json');
 const DEPTHS = ['quick', 'standard', 'deep'];
 const SMALL = 80;
 const ITEM_CAP = 12;
-// The test and hygiene reviewers, which the count gives each area above
-// quick, so a pick of either in --extra adds nothing.
-const COUNTED = ['049-abject-testament', '2401-penitent-tangent'];
 
 const USAGE =
-  'Usage: select-reviewers.mjs --base <ref> [--head <sha>] [--depth auto|quick|standard|deep] [--risk low|medium|high] [--surfaces a,b] [--full] [--repo <path>] [--ceiling quick|standard|deep] [--models cheap|balanced|thorough] [--agents <n>] [--extra <json>]';
+  'Usage: select-reviewers.mjs --base <ref> [--head <sha>] [--depth auto|quick|standard|deep] [--risk low|medium|high] [--surfaces a,b] [--full] [--repo <path>] [--ceiling quick|standard|deep] [--models cheap|balanced|thorough] [--agents <n>]';
 
 const globToRegExp = (glob) =>
   new RegExp(
@@ -214,7 +215,7 @@ const BOUNDARIES = [
 const PUBLISH = /pypa\/gh-action-pypi-publish|twine\s+upload|uv\s+publish|poetry\s+publish|flit\s+publish/;
 
 const parseArgs = (argv) => {
-  const options = { depth: 'auto', surfaces: [], full: false, extra: {} };
+  const options = { depth: 'auto', surfaces: [], full: false };
   for (let at = 0; at < argv.length; at++) {
     const flag = argv[at];
     const value = () => {
@@ -232,19 +233,6 @@ const parseArgs = (argv) => {
     else if (flag === '--ceiling') options.ceiling = value();
     else if (flag === '--models') options.models = value();
     else if (flag === '--agents') options.agents = value();
-    else if (flag === '--extra') {
-      const text = argv[++at];
-      if (text === undefined) throw new Error('--extra needs a value');
-      let parsed;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        throw new Error('--extra must be a JSON object: {"<area name>": ["<agent>", ...]}');
-      }
-      const valid = parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.values(parsed).every((list) => Array.isArray(list) && list.every((name) => typeof name === 'string'));
-      if (!valid) throw new Error('--extra must be a JSON object: {"<area name>": ["<agent>", ...]}');
-      options.extra = parsed;
-    }
     else throw new Error(`unknown argument ${flag}`);
   }
   if (!options.base) throw new Error('--base is required');
@@ -460,12 +448,25 @@ const selectReviewers = async (options) => {
   if (existsSync(CORE_ITEMS)) sources.push({ plugin: 'mochi', items: CORE_ITEMS, stack: null });
   // The stack registry, outside the working tree (registry.mjs): a change
   // cannot bring an entry, and each entry names code to import.
-  for (const entry of readRegistry(root, (text) => process.stderr.write(`select-reviewers: ${text}\n`)))
-    if (typeof entry.checklist === 'string' && existsSync(entry.checklist) && inside(realpathSync(entry.root), realpathSync(entry.checklist)))
-      sources.push({ plugin: entry.plugin ?? 'stack', items: entry.checklist, stack: entry.stack });
+  for (const entry of readRegistry(root, (text) => process.stderr.write(`select-reviewers: ${text}\n`))) {
+    if (typeof entry.checklist !== 'string') continue;
+    try {
+      if (existsSync(entry.checklist) && inside(realpathSync(entry.root), realpathSync(entry.checklist)))
+        sources.push({ plugin: entry.plugin ?? 'stack', items: entry.checklist, stack: entry.stack });
+    } catch (error) {
+      process.stderr.write(`select-reviewers: ${entry.plugin ?? 'a stack plugin'}: its checklist cannot be read (${error.code ?? error.message}); its items are skipped\n`);
+    }
+  }
   const items = [];
   for (const source of sources) {
-    const file = JSON.parse(readFileSync(source.items, 'utf8'));
+    // A plugin's items.json that cannot be read or parsed is skipped on its own.
+    let file;
+    try {
+      file = JSON.parse(readFileSync(source.items, 'utf8'));
+    } catch (error) {
+      process.stderr.write(`select-reviewers: ${source.plugin}: ${source.items} cannot be read (${error.code ?? error.message}); its items are skipped\n`);
+      continue;
+    }
     for (const item of file.items ?? []) items.push({ ...item, source, body: resolve(dirname(source.items), item.body) });
   }
   const stackModules = new Map();
@@ -484,14 +485,16 @@ const selectReviewers = async (options) => {
   };
   const matching = async (files) => {
     const lines = files.flatMap((path) => [...(added.get(path)?.values() ?? [])]);
+    const gone = files.flatMap((path) => [...(removed.get(path)?.values() ?? [])]);
     const found = [];
     for (const item of items) {
       const trigger = item.trigger ?? {};
       const byPath = (trigger.paths ?? []).some((glob) => files.some((path) => globToRegExp(glob).test(path)));
       const byAdded = (trigger.added ?? []).some((pattern) => lines.some((line) => new RegExp(pattern).test(line)));
       const bySurface = (trigger.surfaces ?? []).some((surface) => options.surfaces.includes(surface));
-      const stackOnly = trigger.stack && !trigger.paths && !trigger.added && !trigger.surfaces && trigger.always === undefined;
-      if (!(stackOnly || trigger.always === true || byPath || byAdded || bySurface)) continue;
+      const byRemoved = (trigger.removed ?? []).some((pattern) => gone.some((line) => new RegExp(pattern).test(line)));
+      const stackOnly = trigger.stack && !trigger.paths && !trigger.added && !trigger.removed && !trigger.surfaces && trigger.always === undefined;
+      if (!(stackOnly || trigger.always === true || byPath || byAdded || byRemoved || bySurface)) continue;
       if (trigger.stack && !(await stackHolds(item, files))) continue;
       found.push(item);
     }
@@ -499,11 +502,23 @@ const selectReviewers = async (options) => {
     return found.filter((item) => !replaced.has(item.id));
   };
   const finderItems = (list) => list.filter((item) => (item.for ?? []).includes('finder'));
+  // Only important items count toward ITEM_CAP: the nits ride along.
+  const importantItems = (list) => finderItems(list).filter((item) => item.hint !== 'nit');
 
-  // Split an area whose finders would get more than ITEM_CAP items.
+  // Split an area whose finders would get more than ITEM_CAP important items.
   const split = async (area) => {
     const found = await matching(area.files);
-    if (finderItems(found).length <= ITEM_CAP || area.files.length < 2) return [{ ...area, found }];
+    const important = importantItems(found);
+    if (important.length <= ITEM_CAP) return [{ ...area, found }];
+    // One file cannot be split: its important items go to ceil(n/12)
+    // groups, each with its own finders on the same file. Only the first
+    // group gets the nits, the security reviewer and the items for it.
+    if (area.files.length < 2) {
+      const rest = found.filter((item) => !important.includes(item));
+      const count = Math.ceil(important.length / ITEM_CAP);
+      const size = Math.ceil(important.length / count);
+      return Array.from({ length: count }, (_, at) => ({ ...area, found: [...important.slice(at * size, (at + 1) * size), ...(at === 0 ? rest : [])], noSecurity: at > 0 }));
+    }
     const half = Math.ceil(area.files.length / 2);
     const parts = [area.files.slice(0, half), area.files.slice(half)].map((files) => ({
       ...area,
@@ -524,31 +539,14 @@ const selectReviewers = async (options) => {
         labels: new Set([label]),
         folders: new Set([folder]),
         part: parts.length > 1,
-        picks: new Set(),
       }),
     );
   }
 
-  // The reviewers that the skill picked for an area (--extra), by the area's
-  // name. A merged area's name gives each area that it merges.
-  for (const [key, picks] of Object.entries(options.extra)) {
-    let targets = expanded.filter((area) => area.name === key);
-    if (!targets.length && key.includes(' — ')) {
-      const [labels, folders] = key.split(' — ').map((side) => side.split(' + '));
-      targets = expanded.filter((area) => !area.part && labels.includes([...area.labels][0]) && folders.includes([...area.folders][0]));
-    }
-    if (!targets.length) process.stderr.write(`select-reviewers: --extra names no area of this change: ${key}\n`);
-    // The test and hygiene reviewers are counted for every area already.
-    const own = picks.filter((pick) => !COUNTED.some((name) => pick === name || pick.endsWith(`:${name}`)));
-    for (const area of targets) for (const pick of own) area.picks.add(pick);
-  }
-
   const securityOf = (area) =>
-    preset.security === 'always' ? `${depth} review` : area.boundary.length ? 'trust boundary' : options.surfaces.includes('security') ? 'surfaces: security' : null;
-  // The agents that an area starts: its finders, the test and hygiene
-  // reviewers above quick (at quick, the one finder applies their
-  // checklists), its security reviewer and the skill's picks.
-  const agentsOf = (area) => preset.finders.length + (depth === 'quick' ? 0 : 2) + (securityOf(area) ? 1 : 0) + area.picks.size;
+    area.noSecurity ? null : preset.security === 'always' ? `${depth} review` : area.boundary.length ? 'trust boundary' : options.surfaces.includes('security') ? 'surfaces: security' : null;
+  // The agents that an area starts: its finders and its security reviewer.
+  const agentsOf = (area) => preset.finders.length + (securityOf(area) ? 1 : 0);
   const planned = () => expanded.reduce((sum, area) => sum + agentsOf(area), 0);
   const budget = options.settings.agents.value;
   // Room for the vote on one Important finding, so that a round that fits
@@ -572,7 +570,7 @@ const selectReviewers = async (options) => {
       const [one, two] = [expanded[a], expanded[b]];
       const files = [...one.files, ...two.files].sort();
       const found = await matching(files);
-      if (finderItems(found).length > ITEM_CAP) continue;
+      if (importantItems(found).length > ITEM_CAP) continue;
       const labels = new Set([...one.labels, ...two.labels]);
       const folders = new Set([...one.folders, ...two.folders]);
       const area = {
@@ -584,7 +582,6 @@ const selectReviewers = async (options) => {
         labels,
         folders,
         part: false,
-        picks: new Set([...one.picks, ...two.picks]),
       };
       const from = [...(one.from ?? [one.name]), ...(two.from ?? [two.name])].sort();
       area.from = from;
@@ -602,14 +599,14 @@ const selectReviewers = async (options) => {
   }
 
   const security = mapSpec(`${securityRole.model}/${securityRole.effort}`, 'security-reviewer', tier);
-  areas = expanded.map(({ found, labels, folders, part, picks, from, ...area }) => {
-    const reason = securityOf(area);
+  areas = expanded.map(({ found, labels, folders, part, from, noSecurity, ...area }) => {
+    const reason = securityOf({ ...area, noSecurity });
     const roles = preset.finders.map((spec) => ({ role: 'finder', ...modelOf(mapSpec(spec, 'finder', tier)) }));
     if (reason) roles.push({ role: 'security-reviewer', ...modelOf(security) });
     const listed = found
       .filter((item) => (item.for ?? []).some((reader) => reader === 'finder' || (reader === 'security' && reason)))
       .map((item) => ({ id: item.id, body: item.body, for: item.for }));
-    return { ...area, items: listed, security: reason, roles, extra: [...picks] };
+    return { ...area, items: listed, security: reason, roles };
   });
   const count = planned();
 
