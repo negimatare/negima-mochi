@@ -937,3 +937,56 @@ test('an old Markdown-only audit file is named and kept; one of today moves asid
   assert.match(moved.old, /REF-\d{8}-src-checkout\.old\.md$/);
   assert.equal(readFileSync(moved.old, 'utf8'), '# Refactor audit: src/checkout\n');
 });
+
+test('an audit keeps every nit: five structural nits from two finders all stay, under Later', () => {
+  const dir = audited();
+  const nit = (path, cls, claim) => finding({ path, line: 1, class: cls, claim, hint: 'nit' });
+  const merged = audit(dir, 'merge', '--round', '1',
+    auditFinder(dir, [nit('src/checkout/h3.ts', 'code.naming', 'h3 says nothing.'), nit('src/checkout/h4.ts', 'code.naming', 'h4 says nothing.')]),
+    auditFinder(dir, [nit('src/checkout/h5.ts', 'code.file-size', 'h5 is too long.'), nit('src/checkout/h6.ts', 'code.dead-code', 'handle6 is unused.'), nit('src/checkout/h7.ts', 'code.dead-code', 'handle7 is unused.')]));
+  assert.equal(merged.added.length, 5);
+  assert.deepEqual(merged.dropped, []);
+  assert.deepEqual(auditData(dir).findings.map(({ state }) => state), Array(5).fill('open'));
+  const text = readFileSync(audit(dir, 'render'), 'utf8');
+  assert.equal((text.split('## Later\n')[1].match(/🔵 Minor/g) ?? []).length, 5);
+  assert.doesNotMatch(text, /## Dropped/);
+});
+
+test('an audit of 16 Important findings has no flood stop: it gives the voters against the budget, and an unvoted finding stays unverified', () => {
+  const dir = audited();
+  const many = Array.from({ length: 16 }, (_, n) => finding({ class: 'code.duplication', path: `src/checkout/h${n}.ts`, line: 3, claim: `Rule ${n} is repeated.` }));
+  audit(dir, 'merge', '--round', '1', auditFinder(dir, many));
+  const asked = audit(dir, 'candidates', '--round', '1', '--agents', '12');
+  assert.equal(asked.flood, false);
+  assert.equal(asked.candidates.length, 16);
+  assert.deepEqual(asked.agents, { voters: 16 * 3, budget: 12, over: true });
+  // The user votes on four now.
+  const voted = asked.candidates.slice(0, 4).map(({ id }) => id);
+  audit(dir, 'vote', '--round', '1', ...voted.flatMap((id) => [verifier(dir, id, 'CONFIRMED'), verifier(dir, id, 'CONFIRMED')]));
+  const after = auditData(dir).findings;
+  assert.deepEqual(after.filter(({ votes }) => votes?.decided === 'confirmed').map(({ id }) => id), voted);
+  const rest = asked.candidates[4].id;
+  const refused = run(dir, 'candidate', '--kind', 'audit', '--id', 'src-checkout', '--title', 't', '--findings', rest, '--cost', 'c', '--files', 'src/checkout/h4.ts', '--pinning', 'none', '--size', 'S', '--grade', 'medium');
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /awaits its vote/);
+  const text = readFileSync(audit(dir, 'render'), 'utf8');
+  assert.match(text, new RegExp(`## Later\\n[\\s\\S]*- \\[ \\] ${rest} 🔵 Minor  src/checkout/h4\\.ts:3 — Rule 4 is repeated\\. \\(unverified: not voted\\)`));
+  const within = audit(dir, 'candidates', '--round', '1', '--agents', '40');
+  assert.deepEqual(within.agents, { voters: 12 * 3, budget: 40, over: false }, 'only the unvoted 12 are left, and they fit');
+});
+
+test('resuming an audit after the merge and before the vote reports the findings that await it, then the ungrouped ones', () => {
+  const dir = audited();
+  audit(dir, 'merge', '--round', '1', auditFinder(dir, [DUPLICATION, ROUNDING, finding({ class: 'code.naming', path: 'src/checkout/utils.ts', line: 12, hint: 'nit', claim: 'The name mixes layers.' })]));
+  const before = audit(dir, 'init', '--title', 'src/checkout');
+  assert.equal(before.created, false);
+  assert.deepEqual([before.awaiting, before.ungrouped, before.bugs, before.candidates], [2, 1, 0, []]);
+  const [dup, bug] = auditData(dir).findings;
+  audit(dir, 'candidates', '--round', '1');
+  audit(dir, 'vote', '--round', '1', ...[dup, bug].flatMap(({ id }) => [verifier(dir, id, 'CONFIRMED'), verifier(dir, id, 'CONFIRMED')]));
+  const voted = audit(dir, 'init', '--title', 'src/checkout');
+  assert.deepEqual([voted.awaiting, voted.ungrouped, voted.bugs], [0, 2, 1]);
+  audit(dir, 'candidate', '--title', 'One home', '--findings', dup.id, '--cost', 'three edits per change.', '--files', 'src/checkout/cart.ts', '--pinning', 'partly', '--size', 'M', '--grade', 'high');
+  const grouped = audit(dir, 'init', '--title', 'src/checkout');
+  assert.deepEqual([grouped.awaiting, grouped.ungrouped, grouped.candidates], [0, 1, [{ id: 'R-1', state: 'open' }]]);
+});

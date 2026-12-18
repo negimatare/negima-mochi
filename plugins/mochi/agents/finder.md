@@ -89,7 +89,7 @@ Every area gets it, whatever the items:
   but is never reached is a bug (`code.looks-wired-but-dead`).
 - **Flag the class**: list every instance in the change in `instances`, so
   it is fixed once.
-- **At most 3 nits**, the most useful.
+- **At most 3 nits**, the most useful (in a review; an audit has no limit).
 - **A missing test for a rare-path guard** (a race, a restart, an input
   that production cannot send) is a `nit` at most, and its `fix` asks for
   no test, not even as an option: `none; no test is needed for <the rare
@@ -119,7 +119,8 @@ The items of an audit include the structural ones (duplication, shotgun
 surgery, naming, file size, dead code): report what an item names, with the
 item's ID as `class`, also when it is cleanup. Its `consequence` is the
 cost today: the change it makes harder, or the bug it invites. A rule broken
-at no cost today is a `nit`. The rule of at most 3 nits holds.
+at no cost today is a `nit`. The rule of at most 3 nits does not apply in an
+audit: report each nit that an item names, as each one is a refactor lead.
 
 ## Report
 

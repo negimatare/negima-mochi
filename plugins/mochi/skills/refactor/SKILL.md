@@ -43,9 +43,15 @@ command below takes `--kind audit --id <area-slug>`. Start with:
 `node ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/findings-file.mjs init --kind audit --id <area-slug> --title "<area>" --goal "<the user's goal, or general health>"`
 
 - `created: false`: the area has an audit. Run `render`, read the Markdown,
-  and continue from its open candidates (`candidates`) at the first stop of
-  step 4, instead of auditing again. With no open candidate, say so and ask
-  whether to audit the area again.
+  and continue where it stopped, instead of auditing again:
+  - `awaiting` is not 0: findings still wait for their vote. Continue at
+    the vote (step 3, item 6).
+  - else `ungrouped` is not 0: voted findings are in no candidate yet.
+    Continue at step 4.
+  - else `candidates` or `bugs` is not empty: continue at the first stop
+    of step 4 with them.
+  - Only when all of them are 0 or empty is nothing open: say so, and ask
+    whether to audit the area again.
 - `old` is a path: an audit file from before this format. Say in one line
   that it stays where it is, and that its states (`[p]`, `[x]`, `[~]`) do
   not carry over to the new audit.
@@ -95,8 +101,16 @@ verifiers that vote on each finding before the user sees it.
    `findings-file.mjs merge --kind audit --id <area-slug> --round 1 <step folder>...`.
    Name each folder that failed its check in the report.
 6. **The vote.** Run `findings-file.mjs candidates --kind audit --id <area-slug> --round 1`.
-   With `flood: true`, stop: give the count and offer to narrow the area.
-   Otherwise create `voters` `verifier` requests for each candidate, the
+   An audit has no flood stop: its `agents` gives the verifiers that the
+   vote starts (`voters`) and the budget. Add `voters` to the agents that
+   this audit already ran (`agents.planned` of 2.). When that is above the
+   budget, ask one time before you launch the verifiers, also in autonomous
+   mode: give the count and the budget, and offer to vote on all of them or
+   on as many as the budget leaves, Important first. A finding that is not
+   voted now stays in the file as unverified, under Later, and cannot
+   become a candidate; a later `/mochi:refactor` of the area offers its
+   vote again. Then create `voters` `verifier` requests for each
+   candidate that is voted now, the
    first on the first model of `models`, the next on the next, with
    `params`: `finding` (its ID), `claim` (the candidate's `finding` object
    as it is), `standards` (`${CLAUDE_PLUGIN_ROOT}/principles/core.md` and

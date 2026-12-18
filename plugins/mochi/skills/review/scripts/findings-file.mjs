@@ -34,8 +34,10 @@
 //        --evidence <command and exit code> [--class <c>]
 //        a lint or typecheck failure on a line the change adds: one
 //        Important finding from the tool, decided without a vote
-//   candidates --round <n>
-//        the findings that need a vote, with the voters each needs
+//   candidates --round <n> [--agents <n>]
+//        the findings that need a vote, with the voters each needs. An
+//        audit has no flood stop: it gives agents { voters, budget, over },
+//        the budget being review_agents (--agents).
 //   vote --round <n> <step folder>...
 //        records verifier results (params.finding names the finding)
 //   reviewed --round <n> [--head <sha>]
@@ -295,7 +297,14 @@ const commands = {
     if (flags.kind === 'audit') {
       if (data) {
         const open = (data.candidates ?? []).filter((candidate) => ['open', 'planned'].includes(candidate.state)).map(({ id, state }) => ({ id, state }));
-        return { output: { file: context.file, created: false, old: null, ignored: context.ignored, candidates: open, 'next-round': Math.max(0, ...data.rounds.map((round) => round.n)) + 1 } };
+        // Where an interrupted audit goes on: findings that still need their
+        // vote, and findings that no candidate groups yet.
+        const grouped = new Set((data.candidates ?? []).flatMap((candidate) => candidate.findings));
+        const live = data.findings.filter((finding) => finding.state === 'open');
+        const awaiting = live.filter(awaitingVote).length;
+        const ungrouped = live.filter((finding) => !awaitingVote(finding) && !isBug(finding) && !grouped.has(finding.id)).length;
+        const bugs = live.filter((finding) => !awaitingVote(finding) && isBug(finding)).length;
+        return { output: { file: context.file, created: false, old: null, ignored: context.ignored, candidates: open, awaiting, ungrouped, bugs, 'next-round': Math.max(0, ...data.rounds.map((round) => round.n)) + 1 } };
       }
       if (!flags.title) throw new UsageError('init --kind audit needs --title <area>');
       const base = gitIn(context.root, 'rev-parse', '--verify', 'HEAD');
@@ -443,7 +452,9 @@ const commands = {
       data.findings.push(record);
       added.push(record.id);
     }
-    for (const id of capNits(data, n, added)) {
+    // An audit keeps every nit: its structural findings are nits, and a nit
+    // gets no vote, so it costs no agent.
+    for (const id of audit ? [] : capNits(data, n, added)) {
       added.splice(added.indexOf(id), 1);
       const finding = data.findings.find((entry) => entry.id === id);
       dropped.push({ finding: summary(finding), reason: finding.dropped });
@@ -492,7 +503,10 @@ const commands = {
     const preset = PRESETS[data.depth];
     const pending = data.findings.filter((finding) => finding.round === n && awaitingVote(finding) && finding.votes?.decided !== 'refuted');
     const important = pending.filter((finding) => finding.tag === 'important').length;
-    if (important > PRESETS.flood) return { output: { round: n, flood: true, important, limit: PRESETS.flood, candidates: [] } };
+    const audit = data.kind === 'audit';
+    // A review with more Important findings than a vote can check is too big
+    // a change. An audit often has more: there, the agent budget decides.
+    if (!audit && important > PRESETS.flood) return { output: { round: n, flood: true, important, limit: PRESETS.flood, candidates: [] } };
     for (const finding of pending) {
       if (finding.votes) continue;
       finding.votes = { ...voteSize(finding, preset), confirmed: 0, refuted: 0, list: [], decided: null };
@@ -503,7 +517,14 @@ const commands = {
         round: n,
         flood: false,
         important,
-        limit: PRESETS.flood,
+        limit: audit ? null : PRESETS.flood,
+        // The verifiers that the vote starts: an audit asks before it goes
+        // over review_agents.
+        ...(audit && (() => {
+          const voters = pending.reduce((sum, finding) => sum + finding.votes.needed, 0);
+          const budget = readSetting('agents', flags.agents).value;
+          return { agents: { voters, budget, over: voters > budget } };
+        })()),
         candidates: pending.map((finding) => ({
           id: finding.id,
           voters: finding.votes.needed,
@@ -561,7 +582,7 @@ const commands = {
         refuted.push(finding.id);
       } else pending.push(finding.id);
     }
-    const capped = capNits(data, n, confirmed.filter((id) => data.findings.find((finding) => finding.id === id).tag === 'nit'));
+    const capped = data.kind === 'audit' ? [] : capNits(data, n, confirmed.filter((id) => data.findings.find((finding) => finding.id === id).tag === 'nit'));
     return { data, output: { round: n, confirmed: confirmed.filter((id) => !capped.includes(id)), refuted, pending, 'over-nit-cap': capped, ignored } };
   },
 
@@ -733,10 +754,12 @@ const renderAudit = (data, context) => {
   const where = (finding) => `${finding.path}${finding.line ? `:${finding.line}` : ''}`;
   const shown = data.findings.filter((finding) => finding.state !== 'dropped');
   const grouped = new Set((data.candidates ?? []).flatMap((candidate) => candidate.findings));
-  const bugs = shown.filter(isBug);
-  const later = shown.filter((finding) => !isBug(finding) && !grouped.has(finding.id));
+  // A finding that still awaits its vote is unverified: it goes under Later,
+  // also when its class is a bug, and no candidate can take it.
+  const bugs = shown.filter((finding) => isBug(finding) && !awaitingVote(finding));
+  const later = shown.filter((finding) => (awaitingVote(finding) || !isBug(finding)) && !grouped.has(finding.id));
   const bugGrade = (finding) => (finding.security ? GRADES.critical : GRADES.high);
-  const note = (finding) => (awaitingVote(finding) ? ' (awaiting the vote)' : finding.state === 'skipped' ? ` (skipped: ${finding.answer.reason})` : '');
+  const note = (finding) => (awaitingVote(finding) ? ' (unverified: not voted)' : finding.state === 'skipped' ? ` (skipped: ${finding.answer.reason})` : '');
   const size = { S: 0, M: 1, L: 2 };
   const candidates = [...(data.candidates ?? [])].sort((a, b) => Number(a.grade !== 'high') - Number(b.grade !== 'high') || size[a.size] - size[b.size] || Number(a.id.slice(2)) - Number(b.id.slice(2)));
   const isOpen = (state) => state === 'open' || state === 'planned';
