@@ -7,11 +7,14 @@
 //
 //   node findings-file.mjs <command> --id <pr or slug> [--repo <path>] ...
 //
-//   init --base <ref> [--head <sha>] [--depth quick|standard|deep] [--title <text>] [--from <old id>]
+//   init --base <ref> [--head <sha>] [--depth quick|standard|deep] [--models cheap|balanced|thorough] [--title <text>] [--from <old id>]
 //        finds the file by its ID at any date (a resumed review), or creates
 //        it with today's date. --head, as given to select-reviewers, when the
 //        change is not the working tree. --from renames the file of an earlier ID (the
 //        branch slug, before the pull request existed), keeping its date.
+//        --models is the user's review_models (cheap by default, also for
+//        a file that has none); a resume saves this session's tier, and
+//        candidates gives the voters' models through it.
 //   area <name> --state pending|current|done|out
 //   merge --round <n> <step folder>...
 //        merges the findings of finder and security-reviewer results
@@ -65,6 +68,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addedLines } from './diff-lines.mjs';
 import { hostileState } from '../../../scripts/state-dirs.mjs';
+import { mapSpec, readSetting } from './review-settings.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PRESETS = JSON.parse(readFileSync(join(HERE, 'review-presets.json'), 'utf8'));
@@ -275,13 +279,18 @@ const commands = {
           finding.votes.threshold = Math.max(finding.votes.threshold, size.threshold);
         }
       }
+      // The models follow this session's setting (review_models), so that
+      // its votes run on the tier that the user has set now.
+      const models = flags.models === undefined ? null : readSetting('models', flags.models).value;
+      const retiered = models !== null && models !== (data.models ?? 'cheap');
+      if (retiered) data.models = models;
       const last = Math.max(0, ...data.rounds.map((round) => round.n), ...data.findings.map((finding) => finding.round));
       const rounds = data.rounds.map((round) => ({ n: round.n, reviewed: round.reviewed ?? null }));
-      const output = { file: context.file, created: false, moved: null, ignored: context.ignored, depth: data.depth, raised: Boolean(raised), rounds, 'next-round': last + 1 };
-      return { data: raised ? data : undefined, output };
+      const output = { file: context.file, created: false, moved: null, ignored: context.ignored, depth: data.depth, models: data.models ?? 'cheap', raised: Boolean(raised), rounds, 'next-round': last + 1 };
+      return { data: raised || retiered ? data : undefined, output };
     }
     if (!flags.base) throw new UsageError('init needs --base <ref>');
-    const fresh = { format: 1, id: flags.id, title: flags.title ?? null, base: flags.base, head: flags.head ?? null, depth: flags.depth ?? 'standard', date: today(), areas: [], rounds: [], findings: [] };
+    const fresh = { format: 1, id: flags.id, title: flags.title ?? null, base: flags.base, head: flags.head ?? null, depth: flags.depth ?? 'standard', models: readSetting('models', flags.models).value, date: today(), areas: [], rounds: [], findings: [] };
     return { data: fresh, output: { file: context.file, created: true, moved: null, ignored: context.ignored } };
   },
 
@@ -460,7 +469,8 @@ const commands = {
           id: finding.id,
           voters: finding.votes.needed,
           threshold: finding.votes.threshold,
-          models: preset.voters.slice(0, finding.votes.needed),
+          // A file from before review_models has no tier: cheap.
+          models: preset.voters.slice(0, finding.votes.needed).map((spec) => mapSpec(spec, 'verifier', readSetting('models', data.models).value)),
           finding: { id: finding.id, path: finding.path, line: finding.line, claim: finding.claim, evidence: finding.evidence },
         })),
       },

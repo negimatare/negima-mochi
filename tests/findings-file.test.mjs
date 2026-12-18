@@ -772,3 +772,40 @@ test('a confirming vote that read the code, or a proof that proved nothing, is n
   ok(dir, 'vote', '--id', '42', '--round', '1', step(dir, 'verifier', { finding: 'S-1' }, { verdict: 'CONFIRMED', outputs: { tag: 'important', reason: 'prove-test: proves nothing (it refused)' } }));
   assert.doesNotMatch(readFileSync(ok(dir, 'render', '--id', '42'), 'utf8'), /proven by running the tests/);
 });
+
+test('init stores the models tier, and the vote runs on its models', () => {
+  const dir = repo();
+  ok(dir, 'init', '--id', '42', '--base', 'origin/main', '--depth', 'standard', '--models', 'balanced');
+  assert.equal(data(dir).models, 'balanced');
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
+  const { candidates } = ok(dir, 'candidates', '--id', '42', '--round', '1');
+  assert.deepEqual(candidates[0].models, ['sonnet/medium', 'sonnet/medium', 'opus/medium']);
+});
+
+test('with no tier, or one that was not filled in, the vote is cheap', () => {
+  const dir = repo();
+  ok(dir, 'init', '--id', '42', '--base', 'origin/main', '--depth', 'standard', '--models', '${user_config.review_models}');
+  assert.equal(data(dir).models, 'cheap');
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
+  assert.deepEqual(ok(dir, 'candidates', '--id', '42', '--round', '1').candidates[0].models, ['sonnet/medium', 'sonnet/medium', 'sonnet/medium']);
+  // A file written before review_models has no tier.
+  const old = repo();
+  ok(old, 'init', '--id', '7', '--base', 'origin/main', '--depth', 'standard');
+  const name = readdirSync(join(old, '.reviews')).find((file) => file.endsWith('-7.json'));
+  const file = JSON.parse(readFileSync(join(old, '.reviews', name), 'utf8'));
+  delete file.models;
+  writeFileSync(join(old, '.reviews', name), JSON.stringify(file));
+  ok(old, 'merge', '--id', '7', '--round', '1', finder(old, [finding()]));
+  assert.deepEqual(ok(old, 'candidates', '--id', '7', '--round', '1').candidates[0].models, ['sonnet/medium', 'sonnet/medium', 'sonnet/medium']);
+});
+
+test("a resume saves this session's tier, also when the depth stays", () => {
+  const dir = repo();
+  ok(dir, 'init', '--id', '42', '--base', 'origin/main', '--depth', 'standard', '--models', 'cheap');
+  const resumed = ok(dir, 'init', '--id', '42', '--base', 'origin/main', '--depth', 'standard', '--models', 'thorough');
+  assert.equal(resumed.created, false);
+  assert.equal(resumed.models, 'thorough');
+  assert.equal(data(dir).models, 'thorough');
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
+  assert.deepEqual(ok(dir, 'candidates', '--id', '42', '--round', '1').candidates[0].models, ['opus/medium', 'opus/medium', 'opus/high']);
+});

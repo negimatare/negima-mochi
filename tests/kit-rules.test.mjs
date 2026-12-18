@@ -207,3 +207,15 @@ test('an agent that is not a role has no write tool and lists its tools', () => 
   assert.match(readFileSync(join(dir, 'plugins/mochi/agents/builder.md'), 'utf8'), /^tools: .*Edit, Write$/m, 'the builder, a write role, keeps its write tools');
   rmSync(dir, { recursive: true, force: true });
 });
+
+test('a ${user_config.*} key that the manifest does not declare, or one outside single quotes, is named', () => {
+  const dir = copy();
+  const path = 'plugins/mochi/skills/review/SKILL.md';
+  assert.deepEqual(checks.userConfig(dir), []);
+  assert.match(readFileSync(join(dir, path), 'utf8'), /'\$\{user_config\.review_depth\}'/);
+  edit(dir, path, (text) => text.replace("'${user_config.review_depth}'", "'${user_config.review_dept}'").replace("'${user_config.review_models}' --agents", '${user_config.review_models} --agents'));
+  const problems = checks.userConfig(dir);
+  assert.equal(problems.length, 2);
+  assert.match(problems.join('\n'), /SKILL\.md:\d+: \$\{user_config\.review_dept\} is no option of plugins\/mochi\/\.claude-plugin\/plugin\.json\./);
+  assert.match(problems.join('\n'), /SKILL\.md:\d+: put \$\{user_config\.review_models\} in single quotes/);
+});

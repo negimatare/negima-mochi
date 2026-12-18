@@ -33,6 +33,9 @@ const select = (dir, args = []) => {
   return { ...result, json: result.status === 0 ? JSON.parse(result.stdout) : undefined };
 };
 const withHead = (dir, args = []) => select(dir, ['--head', 'HEAD', ...args]);
+// The settings that keep today's rules: no ceiling below deep, the presets'
+// own models, and room for every area.
+const TODAY = ['--ceiling', 'deep', '--models', 'balanced', '--agents', '40'];
 
 test('a small change with no trust boundary gets a Quick review with one finder', () => {
   const dir = repo({}, { 'docs/shipping.md': lines(30) });
@@ -49,7 +52,7 @@ test('a small change with no trust boundary gets a Quick review with one finder'
 
 test('a small change that reaches a route handler gets a Standard review and the security reviewer', () => {
   const dir = repo({}, { 'server/orders.ts': "router.get('/orders/:id', load);\n" });
-  const { json } = withHead(dir);
+  const { json } = withHead(dir, TODAY);
   assert.equal(json.depth, 'standard');
   assert.match(json.reason, /the area TypeScript — server\/ reaches a trust boundary \(route handler\)/);
   assert.deepEqual(json.areas[0].boundary, ['route handler: server/orders.ts']);
@@ -185,7 +188,7 @@ test('each review case fixture gets the depth and the security reviewer its case
     'review-runs-the-data-reviewer-on-a-query',
     'review-runs-the-panel-at-a-trust-boundary',
   ]);
-  const standardOnly = new Set(['review-flags-a-package-without-its-claude-md']);
+  const standardOnly = new Set(['review-caps-a-sensitive-path-at-standard', 'review-flags-a-package-without-its-claude-md']);
   const cases = readdirSync(EVALS).filter((name) => name.startsWith('review-'));
   assert.ok(cases.length > 20, `only ${cases.length} review cases`);
   for (const name of cases) {
@@ -250,7 +253,7 @@ test('a manifest that does not parse counts as a trust boundary', () => {
 test('a sensitive path of REVIEW.md on the base forces Deep, also when the change removes the rule', () => {
   const rules = '# Review\n\n## Sensitive paths (always a Deep review)\n- `server/billing/`\n';
   const dir = repo({ 'REVIEW.md': rules }, { 'server/billing/fees.ts': 'const fee = 2;\n', 'REVIEW.md': '# Review\n' });
-  const { json } = withHead(dir);
+  const { json } = withHead(dir, TODAY);
   assert.equal(json.depth, 'deep');
   assert.equal(json.reason, 'a sensitive path of REVIEW.md: server/billing/fees.ts (server/billing/)');
   for (const area of json.areas) assert.equal(area.security, 'deep review');
@@ -260,7 +263,7 @@ test('a sensitive path of REVIEW.md on the base forces Deep, also when the chang
 test('a folder rule of REVIEW.md is a plain prefix: regex characters and a backslash in it match only themselves', () => {
   const rules = '## Sensitive paths\n- `server/bill+ing/`\n- `server/a\\b/`\n';
   const literal = repo({ 'REVIEW.md': rules }, { 'server/bill+ing/fees.ts': 'const fee = 2;\n' });
-  assert.equal(withHead(literal).json.depth, 'deep');
+  assert.equal(withHead(literal, TODAY).json.depth, 'deep');
   const other = repo({ 'REVIEW.md': rules }, { 'server/billling/fees.ts': 'const fee = 2;\n', 'server/ab/x.ts': 'const x = 1;\n' });
   assert.equal(withHead(other).json.depth, 'quick');
 });
@@ -284,7 +287,7 @@ test('surfaces: security sends the security reviewer to an area with no trust bo
 
 test('risk high gives Deep; --full turns a small change into Standard', () => {
   const dir = repo({}, { 'docs/a.md': lines(5) });
-  assert.equal(withHead(dir, ['--risk', 'high']).json.depth, 'deep');
+  assert.equal(withHead(dir, ['--risk', 'high', ...TODAY]).json.depth, 'deep');
   const full = withHead(dir, ['--full']).json;
   assert.equal(full.depth, 'standard');
   assert.match(full.reason, /a full review was asked/);
@@ -355,7 +358,7 @@ test('areas are grouped by language and first folder, boundary areas first and U
       'web/cart.ts': lines(5),
     },
   );
-  const { json } = withHead(dir);
+  const { json } = withHead(dir, TODAY);
   assert.deepEqual(
     json.areas.map(({ name }) => name),
     ['TypeScript — server/', 'TypeScript — shared/', 'TypeScript — web/', 'React — web/'],
@@ -471,4 +474,167 @@ test('a base that is not a commit exits 1, and wrong arguments exit 2', () => {
   const wrong = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', env: ENV });
   assert.equal(wrong.status, 2);
   assert.match(wrong.stderr, /--base is required/);
+});
+
+// The user's settings: review_depth, review_models and review_agents.
+
+test('with no settings, a sensitive path gets a standard review on cheap models, and the reason says what the cap held back', () => {
+  const rules = '## Sensitive paths\n- `server/billing/`\n';
+  const dir = repo({ 'REVIEW.md': rules }, { 'server/billing/fees.ts': 'const fee = 2;\n' });
+  const { json } = withHead(dir);
+  assert.equal(json.depth, 'standard');
+  assert.equal(json.capped, 'deep');
+  assert.equal(json.reason, 'capped at standard by review_depth: deep for a sensitive path of REVIEW.md: server/billing/fees.ts (server/billing/)');
+  assert.deepEqual(
+    json.areas[0].roles.map(({ role, model, effort }) => `${role} ${model}/${effort}`),
+    ['finder sonnet/high', 'finder sonnet/medium'],
+  );
+  assert.deepEqual(json.voters.models.map(({ model }) => model), ['sonnet', 'sonnet', 'sonnet']);
+  assert.deepEqual(json.settings, {
+    ceiling: { value: 'standard', from: 'default' },
+    models: { value: 'cheap', from: 'default' },
+    agents: { value: 12, from: 'default' },
+  });
+});
+
+test('cheap keeps the security reviewer on Opus', () => {
+  const { json } = withHead(repo({}, { 'server/orders.ts': "router.get('/orders/:id', load);\n" }));
+  assert.deepEqual(json.areas[0].roles.at(-1), { role: 'security-reviewer', model: 'opus', effort: 'high' });
+});
+
+test('a placeholder that was not filled in takes the default', () => {
+  const dir = repo({ 'REVIEW.md': '## Sensitive paths\n- `server/`\n' }, { 'server/fees.ts': 'const fee = 2;\n' });
+  const { json } = withHead(dir, ['--ceiling', '${user_config.review_depth}', '--models', '${user_config.review_models}', '--agents', '${user_config.review_agents}']);
+  assert.equal(json.depth, 'standard');
+  assert.equal(json.settings.ceiling.from, 'default');
+  assert.equal(json.settings.agents.value, 12);
+});
+
+test('a depth that the request asks for is not capped', () => {
+  const dir = repo({}, { 'docs/a.md': lines(5) });
+  const { json } = withHead(dir, ['--depth', 'deep', '--ceiling', 'quick']);
+  assert.equal(json.depth, 'deep');
+  assert.equal(json.capped, null);
+  assert.equal(json.reason, 'forced by --depth deep');
+});
+
+test('a full review that the request asks for is standard under a quick ceiling', () => {
+  const { json } = withHead(repo({}, { 'docs/a.md': lines(5) }), ['--full', '--ceiling', 'quick']);
+  assert.equal(json.depth, 'standard');
+});
+
+test('a quick ceiling caps a standard review', () => {
+  const { json } = withHead(repo({}, { 'server/orders.ts': "router.get('/orders/:id', load);\n" }), ['--ceiling', 'quick']);
+  assert.equal(json.depth, 'quick');
+  assert.equal(json.capped, 'standard');
+  assert.match(json.reason, /^capped at quick by review_depth: standard for /);
+});
+
+test("cardinal.json's depth wins over the user's ceiling, and the reason says so", () => {
+  const dir = repo({ 'cardinal.json': '{"format":1,"depth":"standard"}\n' }, { 'docs/a.md': lines(20) });
+  const { json } = withHead(dir, ['--ceiling', 'quick']);
+  assert.equal(json.depth, 'standard');
+  assert.equal(json.reason, '20 lines, under 80, and no trust boundary or sensitive path; raised to standard, the lowest depth of cardinal.json, over review_depth quick');
+});
+
+test('thorough goes one step up each role ladder from the presets', () => {
+  const { json } = withHead(repo({}, { 'server/orders.ts': "router.get('/orders/:id', load);\n" }), ['--models', 'thorough']);
+  assert.deepEqual(
+    json.areas[0].roles.map(({ role, model, effort }) => `${role} ${model}/${effort}`),
+    ['finder opus/medium', 'finder opus/high', 'security-reviewer opus/xhigh'],
+  );
+  assert.deepEqual(json.voters.models.map(({ model, effort }) => `${model}/${effort}`), ['opus/medium', 'opus/medium', 'opus/high']);
+});
+
+test('the round is counted, and the smallest areas of a family merge until one vote fits', () => {
+  const dir = repo(
+    {},
+    {
+      'web/Cart.tsx': lines(50),
+      'shared/money.ts': lines(10),
+      'server/orders.ts': "router.post('/orders', save);\n",
+      'web/cart.ts': lines(5),
+    },
+  );
+  const { json } = withHead(dir);
+  // 17 agents: 4 areas × (2 finders + test + hygiene) + 1 security
+  // reviewer. The budget of 12 keeps 3 for one vote, so they merge to 9.
+  assert.deepEqual(
+    json.areas.map(({ name }) => name),
+    ['TypeScript — server/ + shared/ + web/', 'React — web/'],
+  );
+  assert.deepEqual(json.areas[0].files, ['server/orders.ts', 'shared/money.ts', 'web/cart.ts']);
+  assert.equal(json.areas[0].security, 'trust boundary');
+  assert.deepEqual(json.agents, {
+    planned: 9,
+    budget: 12,
+    room: 3,
+    merged: [{ name: 'TypeScript — server/ + shared/ + web/', from: ['TypeScript — server/', 'TypeScript — shared/', 'TypeScript — web/'] }],
+    over: false,
+  });
+});
+
+test('the picks of --extra count, so two areas that fit without them merge, and keep the union of the picks', () => {
+  const dir = repo({}, { 'web/Cart.tsx': lines(50), 'web/cart.ts': lines(50) });
+  const without = withHead(dir).json;
+  assert.deepEqual(without.areas.map(({ name }) => name), ['TypeScript — web/', 'React — web/']);
+  assert.equal(without.agents.planned, 8);
+  const extra = JSON.stringify({ 'React — web/': ['mochi-react:conventions'], 'TypeScript — web/': ['mochi-react:conventions'] });
+  const { json } = withHead(dir, ['--extra', extra]);
+  assert.deepEqual(json.areas.map(({ name, extra: picks }) => [name, picks]), [['React + TypeScript — web/', ['mochi-react:conventions']]]);
+  assert.equal(json.agents.planned, 5);
+  // The merged name, as a later --extra gives it, names both areas.
+  const again = withHead(dir, ['--extra', JSON.stringify({ 'React + TypeScript — web/': ['mochi:031-exuberant-witness'] })]).json;
+  assert.deepEqual(again.areas.map(({ name, extra: picks }) => [name, picks]), [['React + TypeScript — web/', ['mochi:031-exuberant-witness']]]);
+});
+
+test('areas of different families never merge, and a round that cannot fit is over', () => {
+  const dir = repo({}, { 'shop/cart.py': lines(50), 'web/cart.ts': lines(50) });
+  const { json } = withHead(dir, ['--agents', '3']);
+  assert.equal(json.areas.length, 2);
+  assert.deepEqual(json.agents, { planned: 8, budget: 3, room: 3, merged: [], over: true });
+});
+
+test('the parts of a split area never merge, and no merge goes past 12 items', () => {
+  const change = {};
+  const items = [];
+  for (let n = 1; n <= 8; n++) {
+    change[`shop/a${n}.py`] = 'total = 1\n';
+    items.push(item(`code.a${n}`, { paths: [`shop/a${n}.py`] }), item(`code.b${n}`, { paths: [`shop/a${n}.py`] }));
+  }
+  for (let n = 1; n <= 7; n++) {
+    change[`lib/c${n}.py`] = 'total = 1\n';
+    items.push(item(`code.c${n}`, { paths: [`lib/c${n}.py`] }));
+  }
+  const dir = repo({}, change);
+  plugin(dir, items);
+  const { json } = withHead(dir, ['--depth', 'standard', '--agents', '3']);
+  assert.deepEqual(json.areas.map(({ name }) => name).sort(), ['Python — lib/', 'Python — shop/ (part 1 of 2)', 'Python — shop/ (part 2 of 2)']);
+  assert.equal(json.agents.over, true);
+});
+
+test('--extra must be a JSON object of agent lists', () => {
+  const dir = repo({}, { 'docs/a.md': 'a\n' });
+  const bad = withHead(dir, ['--extra', '{"Docs — docs/": "one"}']);
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /--extra must be a JSON object/);
+  const unknown = withHead(dir, ['--extra', '{"Go — cmd/": ["x"]}']);
+  assert.equal(unknown.status, 0);
+  assert.match(unknown.stderr, /--extra names no area of this change: Go — cmd\//);
+  assert.deepEqual(unknown.json.areas[0].extra, []);
+});
+
+test('the test and hygiene reviewers in --extra are not counted twice', () => {
+  const dir = repo({}, { 'shop/cart.py': lines(50), 'web/cart.ts': lines(50) });
+  assert.equal(withHead(dir).json.agents.planned, 8);
+  const extra = JSON.stringify({
+    'Python — shop/': ['mochi:049-abject-testament', 'mochi:2401-penitent-tangent', 'mochi-python:conventions-reviewer'],
+    'TypeScript — web/': ['mochi:049-abject-testament', '2401-penitent-tangent'],
+  });
+  const { json } = withHead(dir, ['--extra', extra]);
+  assert.deepEqual(json.agents, { planned: 9, budget: 12, room: 3, merged: [], over: false });
+  assert.deepEqual(json.areas.map(({ name, extra: picks }) => [name, picks]), [
+    ['Python — shop/', ['mochi-python:conventions-reviewer']],
+    ['TypeScript — web/', []],
+  ]);
 });

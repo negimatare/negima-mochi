@@ -93,8 +93,9 @@ sections:
 
 - **What failure looks like**: for each area of the code, what a mistake
   costs the user. The reviewers judge their findings by it.
-- **Sensitive paths**: each change to these paths gets a Deep review, the
-  review with the most reviewers. Setup proposes only paths where a mistake
+- **Sensitive paths**: each change to these paths gets the deepest review
+  that your `review_depth` option allows: a Deep review, the one with the
+  most reviewers, when it is set to `deep`. Setup proposes only paths where a mistake
   costs money or data, the migrations, and the release and deploy
   workflows. The review finds trust boundaries, such as auth and routes,
   without this list.
@@ -359,14 +360,20 @@ A script decides how deep to review, from the size of the change and the
 trust boundaries it reaches: **quick**, **standard** or **deep**. It also
 divides the change by stack, for example "Python, api/" and "React, web/".
 Claude says which depth it chose and why. To change it, ask for a quick, a
-full or a deep review.
+full or a deep review. Your `review_depth` option (standard by default)
+caps the depth that the script chooses, and Claude says when a sensitive
+path or a trust boundary would have made it deeper. `review_models` and
+`review_agents` set the models and the number of agents in a round: see
+the README.
 
 All areas are reviewed in one round, by these roles:
 
 - **Finders** look for bugs: logic, error paths, state across `await`,
   resources that other code still holds, copied flaws, and claims that are
-  not true. Each finder works alone, and the finders use different models,
-  so that one model's blind spot does not hide a bug. A standard review has
+  not true. Each finder works alone, and with `review_models` set to
+  `balanced` or `thorough` the finders use different models, so that one
+  model's blind spot does not hide a bug. With `cheap`, the default, they
+  all run on Sonnet, at different efforts. A standard review has
   two finders, a deep review three, a quick review one.
 - **Domain checklists**: in a standard or deep review, the test, hygiene,
   data and accessibility checklists, and the checklists of the applicable

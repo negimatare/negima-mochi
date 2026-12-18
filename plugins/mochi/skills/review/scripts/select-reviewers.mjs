@@ -6,6 +6,20 @@
 //   node select-reviewers.mjs --base <ref> [--head <sha>]
 //        [--depth auto|quick|standard|deep] [--risk low|medium|high]
 //        [--surfaces ui,security,...] [--full] [--repo <path>]
+//        [--ceiling quick|standard|deep] [--models cheap|balanced|thorough]
+//        [--agents <n>] [--extra <json>]
+//
+// --ceiling, --models and --agents are the user's settings (the plugin
+// options review_depth, review_models and review_agents), and take the
+// cheap default when missing or not valid (review-settings.mjs). The depth
+// is the auto depth capped at the ceiling, then raised to cardinal.json's;
+// a --depth or a --full from the user's request is not capped. The models
+// of the presets and roles.json go through the tier. The round's agents
+// (finders, the test and hygiene reviewers above quick, the security
+// reviewer, and the --extra picks: {"<area name>": ["<agent>", ...]}, the
+// reviewers that the skill picks from the diff) are counted, and the
+// smallest mergeable areas merge while they are above the budget minus one
+// Important finding's voters.
 //
 // The change is <base>...<head>. Without --head, it is the working tree
 // against the merge base of <base> and HEAD, plus the untracked files that
@@ -35,6 +49,7 @@ import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { addedLines, removedLines } from './diff-lines.mjs';
 import { hostileState } from '../../../scripts/state-dirs.mjs';
+import { deeper, mapSpec, modelOf, readSetting } from './review-settings.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PRESETS_FILE = join(HERE, 'review-presets.json');
@@ -43,9 +58,12 @@ const CORE_ITEMS = resolve(HERE, '../../../checklist/items.json');
 const DEPTHS = ['quick', 'standard', 'deep'];
 const SMALL = 80;
 const ITEM_CAP = 12;
+// The test and hygiene reviewers, which the count gives each area above
+// quick, so a pick of either in --extra adds nothing.
+const COUNTED = ['049-abject-testament', '2401-penitent-tangent'];
 
 const USAGE =
-  'Usage: select-reviewers.mjs --base <ref> [--head <sha>] [--depth auto|quick|standard|deep] [--risk low|medium|high] [--surfaces a,b] [--full] [--repo <path>]';
+  'Usage: select-reviewers.mjs --base <ref> [--head <sha>] [--depth auto|quick|standard|deep] [--risk low|medium|high] [--surfaces a,b] [--full] [--repo <path>] [--ceiling quick|standard|deep] [--models cheap|balanced|thorough] [--agents <n>] [--extra <json>]';
 
 const globToRegExp = (glob) =>
   new RegExp(
@@ -112,7 +130,14 @@ const language = (path) => {
   if (/^Dockerfile/.test(base)) return 'Docker';
   return LANGUAGES[extname(base).slice(1).toLowerCase()] ?? 'Other';
 };
-const areaName = (path) => `${language(path)} — ${path.includes('/') ? `${path.split('/')[0]}/` : './'}`;
+const folderOf = (path) => (path.includes('/') ? `${path.split('/')[0]}/` : './');
+const areaName = (path) => `${language(path)} — ${folderOf(path)}`;
+// Areas that may merge under the agent budget: the same language, or the JS
+// family, which shares its reviewers.
+const JS_FAMILY = new Set(['React', 'TypeScript', 'JavaScript']);
+const family = (label) => (JS_FAMILY.has(label) ? 'JS' : label);
+// A merged area's name: its labels, then its folders, each sorted.
+const mergedName = (labels, folders) => `${[...labels].sort().join(' + ')} — ${[...folders].sort().join(' + ')}`;
 
 // Trust boundaries: a path pattern, or a pattern on an added or a removed
 // line (removing an auth check reaches the boundary too). Each kind errs
@@ -188,7 +213,7 @@ const BOUNDARIES = [
 const PUBLISH = /pypa\/gh-action-pypi-publish|twine\s+upload|uv\s+publish|poetry\s+publish|flit\s+publish/;
 
 const parseArgs = (argv) => {
-  const options = { depth: 'auto', surfaces: [], full: false };
+  const options = { depth: 'auto', surfaces: [], full: false, extra: {} };
   for (let at = 0; at < argv.length; at++) {
     const flag = argv[at];
     const value = () => {
@@ -203,11 +228,28 @@ const parseArgs = (argv) => {
     else if (flag === '--surfaces') options.surfaces = value().split(',').map((s) => s.trim()).filter(Boolean);
     else if (flag === '--repo') options.repo = value();
     else if (flag === '--full') options.full = true;
+    else if (flag === '--ceiling') options.ceiling = value();
+    else if (flag === '--models') options.models = value();
+    else if (flag === '--agents') options.agents = value();
+    else if (flag === '--extra') {
+      const text = argv[++at];
+      if (text === undefined) throw new Error('--extra needs a value');
+      let parsed;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        throw new Error('--extra must be a JSON object: {"<area name>": ["<agent>", ...]}');
+      }
+      const valid = parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.values(parsed).every((list) => Array.isArray(list) && list.every((name) => typeof name === 'string'));
+      if (!valid) throw new Error('--extra must be a JSON object: {"<area name>": ["<agent>", ...]}');
+      options.extra = parsed;
+    }
     else throw new Error(`unknown argument ${flag}`);
   }
   if (!options.base) throw new Error('--base is required');
   if (!['auto', ...DEPTHS].includes(options.depth)) throw new Error(`--depth must be auto, quick, standard or deep`);
   if (options.risk && !['low', 'medium', 'high'].includes(options.risk)) throw new Error('--risk must be low, medium or high');
+  options.settings = { ceiling: readSetting('ceiling', options.ceiling), models: readSetting('models', options.models), agents: readSetting('agents', options.agents) };
   return options;
 };
 
@@ -395,11 +437,22 @@ const selectReviewers = async (options) => {
     for (const area of reached) why.push(`the area ${area.name} reaches a trust boundary (${[...new Set(area.boundary.map((b) => b.split(':')[0]))].join(', ')})`);
     reason = why.join('; ');
   }
+  // The user's ceiling caps the auto depth. A depth or a full review that
+  // the request asks for is not capped.
+  const ceiling = options.settings.ceiling.value;
+  const cap = options.full && deeper('standard', ceiling) ? 'standard' : ceiling;
+  let capped = null;
+  if (options.depth === 'auto' && deeper(depth, cap)) {
+    capped = depth;
+    reason = `capped at ${cap} by review_depth: ${depth} for ${reason}`;
+    depth = cap;
+  }
   if (DEPTHS.indexOf(depth) < DEPTHS.indexOf(floor)) {
-    reason = `${reason}; raised to ${floor}, the lowest depth of cardinal.json`;
+    reason = `${reason}; raised to ${floor}, the lowest depth of cardinal.json${deeper(floor, ceiling) ? `, over review_depth ${ceiling}` : ''}`;
     depth = floor;
   }
   const preset = presets[depth];
+  const tier = options.settings.models.value;
 
   // Checklist items.
   const sources = [];
@@ -478,37 +531,120 @@ const selectReviewers = async (options) => {
   const expanded = [];
   for (const area of areas) {
     const parts = await split(area);
-    parts.forEach((part, index) => expanded.push(parts.length > 1 ? { ...part, name: `${area.name} (part ${index + 1} of ${parts.length})` } : part));
+    const [label, folder] = area.name.split(' — ');
+    parts.forEach((part, index) =>
+      expanded.push({
+        ...part,
+        name: parts.length > 1 ? `${area.name} (part ${index + 1} of ${parts.length})` : area.name,
+        labels: new Set([label]),
+        folders: new Set([folder]),
+        part: parts.length > 1,
+        picks: new Set(),
+      }),
+    );
   }
 
-  const modelOf = (spec) => {
-    const [model, effort] = spec.split('/');
-    return { model, effort };
-  };
-  areas = expanded.map(({ found, ...area }) => {
-    const security = preset.security === 'always' ? `${depth} review` : area.boundary.length ? 'trust boundary' : options.surfaces.includes('security') ? 'surfaces: security' : null;
-    const roles = preset.finders.map((spec) => ({ role: 'finder', ...modelOf(spec) }));
-    if (security) roles.push({ role: 'security-reviewer', model: securityRole.model, effort: securityRole.effort });
+  // The reviewers that the skill picked for an area (--extra), by the area's
+  // name. A merged area's name gives each area that it merges.
+  for (const [key, picks] of Object.entries(options.extra)) {
+    let targets = expanded.filter((area) => area.name === key);
+    if (!targets.length && key.includes(' — ')) {
+      const [labels, folders] = key.split(' — ').map((side) => side.split(' + '));
+      targets = expanded.filter((area) => !area.part && labels.includes([...area.labels][0]) && folders.includes([...area.folders][0]));
+    }
+    if (!targets.length) process.stderr.write(`select-reviewers: --extra names no area of this change: ${key}\n`);
+    // The test and hygiene reviewers are counted for every area already.
+    const own = picks.filter((pick) => !COUNTED.some((name) => pick === name || pick.endsWith(`:${name}`)));
+    for (const area of targets) for (const pick of own) area.picks.add(pick);
+  }
+
+  const securityOf = (area) =>
+    preset.security === 'always' ? `${depth} review` : area.boundary.length ? 'trust boundary' : options.surfaces.includes('security') ? 'surfaces: security' : null;
+  // The agents that an area starts: its finders, the test and hygiene
+  // reviewers above quick (at quick, the one finder applies their
+  // checklists), its security reviewer and the skill's picks.
+  const agentsOf = (area) => preset.finders.length + (depth === 'quick' ? 0 : 2) + (securityOf(area) ? 1 : 0) + area.picks.size;
+  const planned = () => expanded.reduce((sum, area) => sum + agentsOf(area), 0);
+  const budget = options.settings.agents.value;
+  // Room for the vote on one Important finding, so that a round that fits
+  // does not stop at its first vote.
+  const room = preset.voters.length;
+  const merged = [];
+  const familyOf = (area) => new Set([...area.labels].map(family));
+  while (planned() > budget - room) {
+    const pairs = [];
+    for (let a = 0; a < expanded.length; a++)
+      for (let b = a + 1; b < expanded.length; b++) {
+        const [one, two] = [expanded[a], expanded[b]];
+        if (one.part || two.part) continue;
+        const [first, second] = [familyOf(one), familyOf(two)];
+        if (first.size !== 1 || second.size !== 1 || [...first][0] !== [...second][0]) continue;
+        pairs.push([a, b, one.lines + two.lines]);
+      }
+    pairs.sort((x, y) => x[2] - y[2] || x[0] - y[0] || x[1] - y[1]);
+    let done = false;
+    for (const [a, b] of pairs) {
+      const [one, two] = [expanded[a], expanded[b]];
+      const files = [...one.files, ...two.files].sort();
+      const found = await matching(files);
+      if (finderItems(found).length > ITEM_CAP) continue;
+      const labels = new Set([...one.labels, ...two.labels]);
+      const folders = new Set([...one.folders, ...two.folders]);
+      const area = {
+        name: mergedName(labels, folders),
+        files,
+        lines: one.lines + two.lines,
+        boundary: [...one.boundary, ...two.boundary],
+        found,
+        labels,
+        folders,
+        part: false,
+        picks: new Set([...one.picks, ...two.picks]),
+      };
+      const from = [...(one.from ?? [one.name]), ...(two.from ?? [two.name])].sort();
+      area.from = from;
+      for (const name of [one.name, two.name]) {
+        const at = merged.findIndex((entry) => entry.name === name);
+        if (at !== -1) merged.splice(at, 1);
+      }
+      merged.push({ name: area.name, from });
+      expanded.splice(b, 1);
+      expanded.splice(a, 1, area);
+      done = true;
+      break;
+    }
+    if (!done) break;
+  }
+
+  const security = mapSpec(`${securityRole.model}/${securityRole.effort}`, 'security-reviewer', tier);
+  areas = expanded.map(({ found, labels, folders, part, picks, from, ...area }) => {
+    const reason = securityOf(area);
+    const roles = preset.finders.map((spec) => ({ role: 'finder', ...modelOf(mapSpec(spec, 'finder', tier)) }));
+    if (reason) roles.push({ role: 'security-reviewer', ...modelOf(security) });
     const listed = found
-      .filter((item) => (item.for ?? []).some((reader) => reader === 'finder' || (reader === 'security' && security)))
+      .filter((item) => (item.for ?? []).some((reader) => reader === 'finder' || (reader === 'security' && reason)))
       .map((item) => ({ id: item.id, body: item.body, for: item.for }));
-    return { ...area, items: listed, security, roles };
+    return { ...area, items: listed, security: reason, roles, extra: [...picks] };
   });
+  const count = planned();
 
   return {
     depth,
     reason,
+    capped,
     lines: total,
     areas,
     voters: {
       'per-important': preset.voters.length,
       threshold: preset.threshold,
-      models: preset.voters.map(modelOf),
+      models: preset.voters.map((spec) => modelOf(mapSpec(spec, 'verifier', tier))),
       shortcut: preset.voters.length > 1 ? 'found by 2 finders, or proposed pre-existing → 1 voter' : null,
     },
     skipped,
     'rules-from': options.base,
     'review-md': reviewMdText !== null,
+    settings: options.settings,
+    agents: { planned: count, budget, room, merged, over: count > budget },
   };
 };
 
