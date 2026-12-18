@@ -808,3 +808,132 @@ test("a resume saves this session's tier, also when the depth stays", () => {
   ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
   assert.deepEqual(ok(dir, 'candidates', '--id', '42', '--round', '1').candidates[0].models, ['opus/medium', 'opus/medium', 'opus/high']);
 });
+
+// ---------- refactor's audit (--kind audit)
+
+const AUDIT_AREA = 'TypeScript — src/checkout/';
+// A repository with one commit, as an audit reads the area at HEAD.
+const audited = () => {
+  const dir = repo();
+  sh(dir, 'git config user.email shop@example.com && git config user.name Shop && git add .gitignore && git commit -q -m base');
+  ok(dir, 'init', '--kind', 'audit', '--id', 'src-checkout', '--title', 'src/checkout', '--goal', 'one home for the discount');
+  return dir;
+};
+const auditData = (dir) => {
+  const name = readdirSync(join(dir, '.mochi/reviews')).find((file) => file.startsWith('REF-') && file.endsWith('-src-checkout.json'));
+  return JSON.parse(readFileSync(join(dir, '.mochi/reviews', name), 'utf8'));
+};
+const auditFinder = (dir, findings, role = 'finder') =>
+  step(dir, role, { mode: 'audit', area: { name: AUDIT_AREA, files: ['src/checkout/cart.ts'] } }, { verdict: findings.length ? 'FINDINGS' : 'NO-FINDINGS', outputs: { findings } });
+const audit = (dir, ...args) => ok(dir, ...args.slice(0, 1), '--kind', 'audit', '--id', 'src-checkout', ...args.slice(1));
+const DUPLICATION = finding({ class: 'code.duplication', path: 'src/checkout/cart.ts', line: 3, claim: 'The member discount rule is repeated in cart, invoice and refund.' });
+const ROUNDING = finding({ class: 'bug.logic', path: 'src/checkout/refund.ts', line: 7, claim: 'Partial refunds round against the customer.' });
+
+test('init --kind audit writes REF-<date>-<area>.json at HEAD, and a second init resumes it', () => {
+  const dir = audited();
+  const fresh = auditData(dir);
+  assert.equal(fresh.kind, 'audit');
+  assert.equal(fresh.base, sh(dir, 'git rev-parse HEAD').trim());
+  assert.deepEqual(fresh.candidates, []);
+  const again = audit(dir, 'init', '--title', 'src/checkout');
+  assert.equal(again.created, false);
+  assert.match(again.file, /REF-\d{8}-src-checkout\.json$/);
+  assert.equal(run(dir, 'open', '--id', 'src-checkout').status, 1, 'a review of the same ID finds no REV file');
+});
+
+test('an audit finding is never pre-existing: the merge tags it by its hint, and a verifier pre-existing counts as important', () => {
+  const dir = audited();
+  const merged = audit(dir, 'merge', '--round', '1', auditFinder(dir, [ROUNDING]), auditFinder(dir, [finding({ ...DUPLICATION, hint: 'nit', line: 20, class: 'code.naming', claim: 'cart() names a total.' })]));
+  assert.equal(merged.added.length, 2);
+  const [bug, nit] = auditData(dir).findings;
+  assert.equal(bug.tag, 'important');
+  assert.equal(nit.tag, 'nit');
+  const { candidates } = audit(dir, 'candidates', '--round', '1');
+  assert.deepEqual(candidates.map(({ id }) => id), [bug.id]);
+  audit(dir, 'vote', '--round', '1', verifier(dir, bug.id, 'CONFIRMED', 'pre-existing'), verifier(dir, bug.id, 'CONFIRMED', 'pre-existing'));
+  const voted = auditData(dir).findings[0];
+  assert.equal(voted.votes.decided, 'confirmed');
+  assert.equal(voted.tag, 'important');
+});
+
+test('candidate groups confirmed findings that are no bug; a bug, an unvoted or a taken finding is refused', () => {
+  const dir = audited();
+  audit(dir, 'merge', '--round', '1', auditFinder(dir, [DUPLICATION, ROUNDING]));
+  const [dup, bug] = auditData(dir).findings;
+  const group = ['candidate', '--title', 'One home for the member discount', '--cost', 'each pricing change edits three handlers.', '--files', 'src/checkout/cart.ts,src/checkout/refund.ts', '--pinning', 'partly', '--size', 'M', '--grade', 'high'];
+  const unvoted = run(dir, ...group, '--kind', 'audit', '--id', 'src-checkout', '--findings', dup.id);
+  assert.equal(unvoted.status, 1);
+  assert.match(unvoted.stderr, /awaits its vote/);
+  audit(dir, 'candidates', '--round', '1');
+  const votes = [dup, bug].flatMap(({ id }) => [verifier(dir, id, 'CONFIRMED'), verifier(dir, id, 'CONFIRMED')]);
+  audit(dir, 'vote', '--round', '1', ...votes);
+  const asBug = run(dir, ...group, '--kind', 'audit', '--id', 'src-checkout', '--findings', bug.id);
+  assert.equal(asBug.status, 1);
+  assert.match(asBug.stderr, /is a bug \(bug\.logic\).*fix-bug/);
+  assert.deepEqual(audit(dir, ...group, '--findings', dup.id), { id: 'R-1' });
+  const twice = run(dir, ...group, '--kind', 'audit', '--id', 'src-checkout', '--findings', dup.id);
+  assert.match(twice.stderr, /already in R-1/);
+  assert.equal(auditData(dir).candidates.length, 1);
+});
+
+test('render writes the Bugs, Candidates and Later sections, the Open counts, and the candidate states', () => {
+  const dir = audited();
+  const naming = finding({ class: 'code.naming', path: 'src/checkout/utils.ts', line: 12, hint: 'nit', claim: 'The name mixes layers.' });
+  audit(dir, 'merge', '--round', '1', auditFinder(dir, [DUPLICATION, ROUNDING, naming]));
+  const [dup, bug, later] = auditData(dir).findings;
+  audit(dir, 'candidates', '--round', '1');
+  audit(dir, 'vote', '--round', '1', ...[dup, bug].flatMap(({ id }) => [verifier(dir, id, 'CONFIRMED'), verifier(dir, id, 'CONFIRMED')]));
+  audit(dir, 'candidate', '--title', 'One home for the member discount', '--findings', dup.id, '--cost', 'each pricing change edits three handlers.', '--files', 'src/checkout/cart.ts', '--pinning', 'partly', '--size', 'M', '--grade', 'high');
+  const file = audit(dir, 'render');
+  const text = readFileSync(file, 'utf8');
+  assert.match(file, /REF-\d{8}-src-checkout\.md$/);
+  assert.match(text, /^# Refactor audit: src\/checkout\nBase: [0-9a-f]{7} · Goal: one home for the discount\nOpen: 🔴 0 · 🟠 2 · 🟡 0 · 🔵 1\n/);
+  assert.match(text, new RegExp(`## Bugs, for /mochi:fix-bug\\n- \\[ \\] ${bug.id} 🟠 High  src/checkout/refund\\.ts:7 — Partial refunds`));
+  assert.match(text, /## Candidates\n- \[ \] R-1 🟠 High · M  One home for the member discount — each pricing change edits three handlers\. Files: src\/checkout\/cart\.ts\. Pinning: partly\. Findings: /);
+  assert.match(text, new RegExp(`## Later\\n- \\[ \\] ${later.id} 🔵 Minor  src/checkout/utils\\.ts:12 — The name mixes layers\\.`));
+  audit(dir, 'mark', 'R-1', '--state', 'planned');
+  assert.match(readFileSync(audit(dir, 'render'), 'utf8'), /- \[p\] R-1 /);
+  audit(dir, 'mark', 'R-1', '--state', 'skipped', '--reason', 'no pinning test yet');
+  const skipped = readFileSync(audit(dir, 'render'), 'utf8');
+  assert.match(skipped, /- \[~\] R-1 .*\(skipped: no pinning test yet\)/);
+  assert.match(skipped, /Open: 🔴 0 · 🟠 1 · /, 'a skipped candidate no longer counts as open');
+  const resumed = audit(dir, 'init', '--title', 'src/checkout');
+  assert.deepEqual(resumed.candidates, []);
+});
+
+test('a refuted audit finding is listed as dropped; since, comments and posted are refused for an audit', () => {
+  const dir = audited();
+  audit(dir, 'merge', '--round', '1', auditFinder(dir, [DUPLICATION]));
+  const [dup] = auditData(dir).findings;
+  audit(dir, 'candidates', '--round', '1');
+  audit(dir, 'vote', '--round', '1', verifier(dir, dup.id, 'REFUTED'), verifier(dir, dup.id, 'REFUTED'));
+  const text = readFileSync(audit(dir, 'render'), 'utf8');
+  assert.match(text, new RegExp(`## Dropped\\n- ${dup.id} src/checkout/cart\\.ts:3 — .*refuted by the vote`));
+  assert.doesNotMatch(text, /## Later/);
+  for (const argv of [['since', '--round', '1'], ['comments', '--pr', '1'], ['posted', dup.id, '--comment', 'x']]) {
+    const refused = run(dir, ...argv, '--kind', 'audit', '--id', 'src-checkout');
+    assert.equal(refused.status, 1, argv[0]);
+    assert.match(refused.stderr, /for a review, not an audit/);
+  }
+});
+
+test('an old Markdown-only audit file is named and kept; one of today moves aside so render does not overwrite it', () => {
+  const dir = repo();
+  sh(dir, 'git config user.email shop@example.com && git config user.name Shop && git add .gitignore && git commit -q -m base');
+  mkdirSync(join(dir, '.mochi/reviews'), { recursive: true });
+  const older = join(dir, '.mochi/reviews/REF-20261102-src-checkout.md');
+  writeFileSync(older, '# Refactor audit: src/checkout\n- [p] R-1 🟠 High · M  The discount rule lives in three handlers.\n');
+  const first = audit(dir, 'init', '--title', 'src/checkout');
+  assert.equal(first.created, true);
+  assert.equal(realpathSync(first.old), realpathSync(older));
+  assert.ok(existsSync(older), 'the old file stays');
+  const today = readdirSync(join(dir, '.mochi/reviews')).find((name) => /^REF-\d{8}-src-checkout\.json$/.test(name)).slice(4, 12);
+  const other = repo();
+  sh(other, 'git config user.email shop@example.com && git config user.name Shop && git add .gitignore && git commit -q -m base');
+  mkdirSync(join(other, '.mochi/reviews'), { recursive: true });
+  const same = join(other, `.mochi/reviews/REF-${today}-src-checkout.md`);
+  writeFileSync(same, '# Refactor audit: src/checkout\n');
+  const moved = ok(other, 'init', '--kind', 'audit', '--id', 'src-checkout', '--title', 'src/checkout');
+  assert.match(moved.old, /REF-\d{8}-src-checkout\.old\.md$/);
+  assert.equal(readFileSync(moved.old, 'utf8'), '# Refactor audit: src/checkout\n');
+});

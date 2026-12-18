@@ -1,12 +1,23 @@
-// Owns the findings file of a review. The JSON is the source of truth, and
-// the Markdown that a person reads is rendered from it, so no model keeps
-// the IDs, the counts or the skip matching by hand.
+// Owns the findings file of a review, and the audit file of a refactor. The
+// JSON is the source of truth, and the Markdown that a person reads is
+// rendered from it, so no model keeps the IDs, the counts or the skip
+// matching by hand.
 //
 //   .mochi/reviews/REV-<YYYYMMDD>-<id>.json   written only by this script
 //   .mochi/reviews/REV-<YYYYMMDD>-<id>.md     rendered by `render`
+//   .mochi/reviews/REF-<YYYYMMDD>-<id>.json   the same, for --kind audit
 //
-//   node findings-file.mjs <command> --id <pr or slug> [--repo <path>] ...
+//   node findings-file.mjs <command> --id <pr or slug> [--kind review|audit] [--repo <path>] ...
 //
+// --kind audit (every command of the audit gives it) is refactor's audit of
+// an area as it stands: <id> is the area's slug. It has no diff, so a
+// finding is never pre-existing: its tag is important or nit. Its file has
+// candidates (`candidate`, `mark`) and renders as Bugs, Candidates and
+// Later. since, comments and posted are for a review only.
+//
+//   init --kind audit --title <area> [--goal <text>]
+//        an audit of the area at HEAD. An old Markdown-only REF file of
+//        the area is named in "old" and kept: the new audit starts next to it.
 //   init --base <ref> [--head <sha>] [--depth quick|standard|deep] [--models cheap|balanced|thorough] [--title <text>] [--from <old id>]
 //        finds the file by its ID at any date (a resumed review), or creates
 //        it with today's date. --head, as given to select-reviewers, when the
@@ -37,6 +48,12 @@
 //        after one that recorded nothing: the whole change, from the merge
 //        base. Otherwise what changed since round n-1 reviewed. Staged,
 //        uncommitted and untracked files all count.
+//   candidate --title <text> --findings <id,id> --cost <text> --files <p,p>
+//        --pinning covered|partly|none --size S|M|L --grade high|medium
+//        (audit) groups open findings that are no bug into one refactor
+//        candidate, R-<n>
+//   mark <R-n> --state open|planned|done|skipped [--reason <text>]
+//        (audit) a candidate's state: [ ], [p], [x] or [~]
 //   answer <finding id> --verdict fixed|wrong|intentional|not-worth-it
 //        --reason <text> [--evidence <text>] [--by builder|user]
 //   open [--tag important|pre-existing|nit] [--area <name>]
@@ -78,6 +95,13 @@ const VERDICTS = ['fixed', 'wrong', 'intentional', 'not-worth-it'];
 const DEPTH_ORDER = ['quick', 'standard', 'deep'];
 const AREA_STATES = { pending: '', current: ' ▶', done: ' ✅', out: ' ⏸ (out of scope)' };
 const NEAR = 3;
+const KINDS = { review: 'REV-', audit: 'REF-' };
+const CANDIDATE_STATES = { open: '[ ]', planned: '[p]', done: '[x]', skipped: '[~]' };
+const GRADES = { critical: '🔴 Critical', high: '🟠 High', medium: '🟡 Medium', minor: '🔵 Minor' };
+// In an audit, a finding of these classes is a bug, for /mochi:fix-bug, and
+// never a refactor candidate: wrong behaviour, not structure.
+const isBug = (finding) =>
+  finding.security || (finding.tag !== 'nit' && (/^bug\./.test(finding.class) || /^(data|perf|a11y)\./.test(finding.class) || /^tests\.unprotected-/.test(finding.class)));
 
 class RuleError extends Error {}
 class UsageError extends Error {}
@@ -107,6 +131,8 @@ const parse = (argv) => {
   const safe = (value) => /^[A-Za-z0-9._-]+$/.test(value);
   if (!flags.id || !safe(flags.id)) throw new UsageError('--id <pr number or slug> is required (letters, digits, . _ -)');
   if (flags.from !== undefined && !safe(flags.from)) throw new UsageError('--from takes an ID: letters, digits, . _ -');
+  flags.kind ??= 'review';
+  if (!(flags.kind in KINDS)) throw new UsageError('--kind must be review or audit');
   return { command, flags, positional };
 };
 
@@ -170,13 +196,14 @@ const startTree = (root, data, head) => {
 };
 
 const repoRoot = (repo) => execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-// REV-<YYYYMMDD>-<id>.json, compared as a string: the ID is never part of
-// a regular expression.
+// REV-<YYYYMMDD>-<id>.json (REF- for an audit), compared as a string: the
+// ID is never part of a regular expression.
 const PREFIX = 'REV-YYYYMMDD-'.length;
-const isFileOf = (name, id) => name.length === PREFIX + id.length + '.json'.length && name.startsWith('REV-') && /^\d{8}-$/.test(name.slice(4, PREFIX)) && name.endsWith(`-${id}.json`);
-const findFile = (dir, id) => {
+const isFileOf = (name, id, kind = 'review', extension = '.json') =>
+  name.length === PREFIX + id.length + extension.length && name.startsWith(KINDS[kind]) && /^\d{8}-$/.test(name.slice(4, PREFIX)) && name.endsWith(`-${id}${extension}`);
+const findFile = (dir, id, kind = 'review', extension = '.json') => {
   if (!existsSync(dir)) return null;
-  const found = readdirSync(dir).filter((name) => isFileOf(name, id)).sort();
+  const found = readdirSync(dir).filter((name) => isFileOf(name, id, kind, extension)).sort();
   return found.length ? join(dir, found[found.length - 1]) : null;
 };
 
@@ -264,6 +291,16 @@ const capNits = (data, n, fresh) => {
 const commands = {
   init(data, { flags }, context) {
     if (flags.depth && !['quick', 'standard', 'deep'].includes(flags.depth)) throw new UsageError('--depth must be quick, standard or deep');
+    if (flags.kind === 'audit') {
+      if (data) {
+        const open = (data.candidates ?? []).filter((candidate) => ['open', 'planned'].includes(candidate.state)).map(({ id, state }) => ({ id, state }));
+        return { output: { file: context.file, created: false, old: null, ignored: context.ignored, candidates: open, 'next-round': Math.max(0, ...data.rounds.map((round) => round.n)) + 1 } };
+      }
+      if (!flags.title) throw new UsageError('init --kind audit needs --title <area>');
+      const base = gitIn(context.root, 'rev-parse', '--verify', 'HEAD');
+      const fresh = { format: 1, kind: 'audit', id: flags.id, title: flags.title, goal: flags.goal ?? null, base, head: null, depth: 'standard', models: readSetting('models', flags.models).value, date: today(), areas: [], rounds: [], findings: [], candidates: [] };
+      return { data: fresh, output: { file: context.file, created: true, old: context.old, ignored: context.ignored } };
+    }
     if (data) {
       // A resumed review: the depth only goes up (a quick review resumed as
       // deep votes as deep), and the rounds say where it stopped.
@@ -310,7 +347,8 @@ const commands = {
     const round = roundOf(data, n);
     const incoming = [];
     const notDone = [];
-    const change = context.changeLines(data.base, data.head ?? null);
+    const audit = data.kind === 'audit';
+    const change = audit ? null : context.changeLines(data.base, data.head ?? null);
     const diffs = new Map();
     positional.forEach((given, source) => {
       const { folder, request, result } = stepFiles(given);
@@ -322,10 +360,10 @@ const commands = {
       const area = typeof request.params?.area === 'string' ? request.params.area : request.params?.area?.name;
       if (!area) throw new RuleError(`${folder}: the request names no area`);
       const diffPath = request.params?.diff ? (isAbsolute(request.params.diff) ? request.params.diff : resolve(request.repo ?? '.', request.params.diff)) : null;
-      if (diffPath && !diffs.has(diffPath)) diffs.set(diffPath, existsSync(diffPath) ? addedLines(readFileSync(diffPath, 'utf8')) : null);
+      if (!audit && diffPath && !diffs.has(diffPath)) diffs.set(diffPath, existsSync(diffPath) ? addedLines(readFileSync(diffPath, 'utf8')) : null);
       for (const finding of result.outputs?.findings ?? []) {
         if (!finding.path || !finding.class || !finding.claim) throw new RuleError(`${folder}: a finding needs path, class and claim`);
-        incoming.push({ ...finding, area, source, security: request.role === 'security-reviewer', added: change ?? (diffPath ? diffs.get(diffPath) : null) });
+        incoming.push({ ...finding, area, source, security: request.role === 'security-reviewer', added: audit ? null : (change ?? (diffPath ? diffs.get(diffPath) : null)) });
       }
     });
 
@@ -496,7 +534,9 @@ const commands = {
       }
       const clear = result.status === 'DONE' && ['CONFIRMED', 'REFUTED'].includes(result.verdict);
       const verdict = clear ? result.verdict : 'REFUTED';
-      const tag = TAGS.includes(result.outputs?.tag) ? result.outputs.tag : finding.tag;
+      let tag = TAGS.includes(result.outputs?.tag) ? result.outputs.tag : finding.tag;
+      // An audit reads the code as it stands: every finding was there before.
+      if (data.kind === 'audit' && tag === 'pre-existing') tag = 'important';
       finding.votes.list.push({ step: folder, verdict, tag, reason: clear ? (result.outputs?.reason ?? result.summary ?? null) : `unclear (${result.status}), counted as refuted` });
       finding.votes[verdict === 'CONFIRMED' ? 'confirmed' : 'refuted']++;
       touched.add(finding);
@@ -534,6 +574,7 @@ const commands = {
   },
 
   since(data, { flags }, context) {
+    if (data.kind === 'audit') throw new RuleError('since is for a review, not an audit');
     const n = Number(flags.round);
     if (!Number.isInteger(n) || n < 1) throw new UsageError('since --round <n> [--head <sha>] [--whole]');
     const to = treeOf(context.root, flags.head);
@@ -547,6 +588,39 @@ const commands = {
       .split('\0')
       .filter(Boolean);
     return { output: { round: n, from, to, files, whole: !earlier } };
+  },
+
+  candidate(data, { flags }) {
+    if (data.kind !== 'audit') throw new RuleError('candidate is for an audit (--kind audit)');
+    const ids = String(flags.findings ?? '').split(',').map((id) => id.trim()).filter(Boolean);
+    const files = String(flags.files ?? '').split(',').map((file) => file.trim()).filter(Boolean);
+    if (!flags.title || !ids.length || !flags.cost || !files.length || !['covered', 'partly', 'none'].includes(flags.pinning) || !['S', 'M', 'L'].includes(flags.size) || !['high', 'medium'].includes(flags.grade))
+      throw new UsageError('candidate --title <text> --findings <id,id> --cost <text> --files <p,p> --pinning covered|partly|none --size S|M|L --grade high|medium');
+    const taken = new Map((data.candidates ?? []).flatMap((candidate) => candidate.findings.map((id) => [id, candidate.id])));
+    for (const id of ids) {
+      const finding = data.findings.find((entry) => entry.id === id);
+      if (!finding) throw new RuleError(`no finding ${id}`);
+      if (finding.state !== 'open') throw new RuleError(`${id} is ${finding.state}${finding.dropped ? ` (${finding.dropped})` : ''}`);
+      if (awaitingVote(finding)) throw new RuleError(`${id} awaits its vote`);
+      if (isBug(finding)) throw new RuleError(`${id} is a bug (${finding.class}): it goes to /mochi:fix-bug, not to a candidate`);
+      if (taken.has(id)) throw new RuleError(`${id} is already in ${taken.get(id)}`);
+    }
+    data.candidates ??= [];
+    const id = `R-${Math.max(0, ...data.candidates.map((candidate) => Number(candidate.id.slice(2)))) + 1}`;
+    data.candidates.push({ id, title: flags.title, findings: ids, cost: flags.cost, files, pinning: flags.pinning, size: flags.size, grade: flags.grade, state: 'open', reason: null });
+    return { data, output: { id } };
+  },
+
+  mark(data, { flags, positional }) {
+    if (data.kind !== 'audit') throw new RuleError('mark is for an audit (--kind audit)');
+    const [id] = positional;
+    const candidate = (data.candidates ?? []).find((entry) => entry.id === id);
+    if (!candidate) throw new RuleError(`no candidate ${id}`);
+    if (!(flags.state in CANDIDATE_STATES)) throw new UsageError('mark <R-n> --state open|planned|done|skipped [--reason <text>]');
+    if (flags.state === 'skipped' && !flags.reason) throw new UsageError('a skipped candidate needs --reason');
+    candidate.state = flags.state;
+    candidate.reason = flags.reason ?? null;
+    return { data, output: { id, state: candidate.state } };
   },
 
   answer(data, { flags, positional }) {
@@ -576,6 +650,7 @@ const commands = {
   },
 
   render(data, _parsed, context) {
+    if (data.kind === 'audit') return renderAudit(data, context);
     const open = data.findings.filter((finding) => finding.state === 'open');
     const count = (tag) => open.filter((finding) => finding.tag === tag).length;
     const areaNames = [...new Set([...data.areas.map((area) => area.name), ...data.findings.map((finding) => finding.area)])];
@@ -612,6 +687,7 @@ const commands = {
   },
 
   comments(data, { flags }) {
+    if (data.kind === 'audit') throw new RuleError('comments is for a review, not an audit');
     if (!flags.pr) throw new UsageError('comments --pr <n> [--ids <id,id>]');
     const ids = flags.ids ? flags.ids.split(',').map((id) => id.trim()) : null;
     const unknown = (ids ?? []).filter((id) => !data.findings.some((finding) => finding.id === id));
@@ -637,6 +713,7 @@ const commands = {
   },
 
   posted(data, { flags, positional }) {
+    if (data.kind === 'audit') throw new RuleError('posted is for a review, not an audit');
     if (!positional.length || !flags.comment) throw new UsageError('posted <finding id>... --comment <url>');
     for (const id of positional) {
       const finding = data.findings.find((entry) => entry.id === id);
@@ -645,6 +722,50 @@ const commands = {
     }
     return { data, output: { posted: positional } };
   },
+};
+
+// An audit: its bugs, its candidates in rank order, and the rest for later.
+// Only a finding that its vote confirmed, or a nit that needs none, is
+// listed; one that awaits its vote says so, and a dropped one is named.
+const renderAudit = (data, context) => {
+  const box = (finding) => (finding.state === 'fixed' ? '[x]' : finding.state === 'open' ? '[ ]' : '[~]');
+  const where = (finding) => `${finding.path}${finding.line ? `:${finding.line}` : ''}`;
+  const shown = data.findings.filter((finding) => finding.state !== 'dropped');
+  const grouped = new Set((data.candidates ?? []).flatMap((candidate) => candidate.findings));
+  const bugs = shown.filter(isBug);
+  const later = shown.filter((finding) => !isBug(finding) && !grouped.has(finding.id));
+  const bugGrade = (finding) => (finding.security ? GRADES.critical : GRADES.high);
+  const note = (finding) => (awaitingVote(finding) ? ' (awaiting the vote)' : finding.state === 'skipped' ? ` (skipped: ${finding.answer.reason})` : '');
+  const size = { S: 0, M: 1, L: 2 };
+  const candidates = [...(data.candidates ?? [])].sort((a, b) => Number(a.grade !== 'high') - Number(b.grade !== 'high') || size[a.size] - size[b.size] || Number(a.id.slice(2)) - Number(b.id.slice(2)));
+  const isOpen = (state) => state === 'open' || state === 'planned';
+  const counts = {
+    critical: bugs.filter((finding) => finding.state === 'open' && finding.security).length,
+    high: bugs.filter((finding) => finding.state === 'open' && !finding.security).length + candidates.filter((candidate) => isOpen(candidate.state) && candidate.grade === 'high').length,
+    medium: candidates.filter((candidate) => isOpen(candidate.state) && candidate.grade === 'medium').length,
+    minor: later.filter((finding) => finding.state === 'open').length,
+  };
+  const parts = [
+    `# Refactor audit: ${data.title ?? data.id}`,
+    `Base: ${String(data.base).slice(0, 7)} · Goal: ${data.goal ?? 'general health'}`,
+    `Open: 🔴 ${counts.critical} · 🟠 ${counts.high} · 🟡 ${counts.medium} · 🔵 ${counts.minor}`,
+  ];
+  if (bugs.length) parts.push('', '## Bugs, for /mochi:fix-bug', ...bugs.map((finding) => `- ${box(finding)} ${finding.id} ${bugGrade(finding)}  ${where(finding)} — ${finding.claim}${note(finding)}`));
+  if (candidates.length)
+    parts.push(
+      '',
+      '## Candidates',
+      ...candidates.map(
+        (candidate) =>
+          `- ${CANDIDATE_STATES[candidate.state]} ${candidate.id} ${GRADES[candidate.grade]} · ${candidate.size}  ${candidate.title} — ${candidate.cost} Files: ${candidate.files.join(', ')}. Pinning: ${candidate.pinning}. Findings: ${candidate.findings.join(', ')}.${candidate.reason ? ` (${candidate.state}: ${candidate.reason})` : ''}`,
+      ),
+    );
+  if (later.length) parts.push('', '## Later', ...later.map((finding) => `- ${box(finding)} ${finding.id} ${GRADES.minor}  ${where(finding)} — ${finding.claim}${note(finding)}`));
+  const dropped = data.findings.filter((finding) => finding.state === 'dropped');
+  if (dropped.length) parts.push('', '## Dropped', ...dropped.map((finding) => `- ${finding.id} ${where(finding)} — ${finding.claim} (${finding.dropped})`));
+  const target = context.file.replace(/\.json$/, '.md');
+  writeFileSync(target, `${parts.join('\n')}\n`);
+  return { output: target, plain: true };
 };
 
 // One command at a time on a file: the verifiers and the finders run in
@@ -698,9 +819,10 @@ const run = (argv, cwd = process.cwd()) => {
   const hostile = hostileState(root, '.mochi', '.mochi/reviews');
   if (hostile) throw new RuleError(`.mochi/ is not the kit's own (${hostile}): no findings file or step folder is read from it`);
   const dir = join(root, '.mochi/reviews');
-  let file = findFile(dir, parsed.flags.id);
+  const { kind } = parsed.flags;
+  let file = findFile(dir, parsed.flags.id, kind);
   let moved = null;
-  if (!file && parsed.command === 'init' && parsed.flags.from) {
+  if (!file && parsed.command === 'init' && parsed.flags.from && kind === 'review') {
     const earlier = findFile(dir, parsed.flags.from);
     if (earlier) {
       file = join(dir, `${basename(earlier).slice(0, PREFIX)}${parsed.flags.id}.json`);
@@ -722,13 +844,24 @@ const run = (argv, cwd = process.cwd()) => {
       return false;
     }
   };
-  const target = file ?? join(dir, `REV-${today()}-${parsed.flags.id}.json`);
+  const target = file ?? join(dir, `${KINDS[kind]}${today()}-${parsed.flags.id}.json`);
+  // An audit file from before the JSON format: kept, and named. When it has
+  // today's date, it moves aside so that render does not overwrite it.
+  let old = null;
+  if (!file && kind === 'audit' && parsed.command === 'init') {
+    old = findFile(dir, parsed.flags.id, 'audit', '.md');
+    if (old && old === target.replace(/\.json$/, '.md')) {
+      const aside = old.replace(/\.md$/, '.old.md');
+      renameSync(old, aside);
+      old = aside;
+    }
+  }
   // .mochi/.gitignore too, so that git never shows the findings file.
   const unsafe = ensureState(root, 'reviews');
   if (unsafe) throw new RuleError(`.mochi/ is not the kit's own (${unsafe}): no findings file is written`);
   return locked(target, () => {
     const data = file ? readJson(file) : null;
-    const context = { root, file: target, ignored: parsed.command === 'init' ? ignored() : undefined, changeLines: changeLines(root) };
+    const context = { root, file: target, old, ignored: parsed.command === 'init' ? ignored() : undefined, changeLines: changeLines(root) };
     const { data: changed, output, plain } = handler(data, parsed, context);
     if (changed) save(target, changed);
     if (moved && output && typeof output === 'object') output.moved = moved;
