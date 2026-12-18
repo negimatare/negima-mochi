@@ -119,11 +119,13 @@ Then, when `resume` is given, `git apply --binary <resume>`; a failure is
    kind of bug, find every place of that kind in the files of the change
    (`git diff --name-only <base>...HEAD` and the working tree), fix each,
    and list them in the finding's `instances`, as `path:line` strings.
-4. A `gate-log`: fix its cause in the same way.
 
-   Fix only the findings of `findings.ids` and their class: no new check,
-   test or behaviour for another finding of the file, or for something no
-   finding names. List what else you saw in `follow-ups`.
+   Change only the code and the tests that a picked finding names. A guard,
+   a case or a test that no picked finding names stays as it is, also when
+   you see it untested: list it in `follow-ups`. A finding about a test
+   that cannot fail is fixed in that test, with no new test for anything
+   else.
+4. A `gate-log`: fix its cause in the same way.
 5. Verify, as slice mode step 3 does.
 
 ## 4. Stops, at any step
