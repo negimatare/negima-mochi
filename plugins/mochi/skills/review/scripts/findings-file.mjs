@@ -58,6 +58,12 @@
 //        (audit) a candidate's state: [ ], [p], [x] or [~]
 //   answer <finding id> --verdict fixed|wrong|intentional|not-worth-it
 //        --reason <text> [--evidence <text>] [--by builder|user]
+//   picked --ids <id,id>
+//        (review) the picked findings for the builder's fix-mode request:
+//        each one's text, path:line, evidence and its votes' reasons
+//   judged <builder step folder>
+//        (review) records the builder's verdicts as its answers. A fixed
+//        verdict needs a changed path, and every changed path committed
 //   open [--tag important|pre-existing|nit] [--area <name>]
 //   render
 //   comments --pr <n> [--ids <id,id>]
@@ -81,7 +87,7 @@
 //   "not-worth-it": that answer needs the user.
 // - A builder's "wrong" on a finding the vote confirmed is a disagreement.
 import { execFileSync } from 'node:child_process';
-import { closeSync, copyFileSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -652,13 +658,79 @@ const commands = {
     if (!VERDICTS.includes(flags.verdict) || !flags.reason) throw new UsageError('answer <id> --verdict fixed|wrong|intentional|not-worth-it --reason <text>');
     const by = flags.by ?? 'builder';
     if (!['builder', 'user'].includes(by)) throw new UsageError('--by must be builder or user');
-    if (finding.state === 'dropped') throw new RuleError(`${id} is dropped (${finding.dropped})`);
-    if (finding.security && by === 'builder' && ['intentional', 'not-worth-it'].includes(flags.verdict))
-      throw new RuleError(`${id} is a security finding: only the user can close it as ${flags.verdict} (--by user)`);
-    finding.answer = { verdict: flags.verdict, reason: flags.reason, evidence: flags.evidence ?? null, by };
-    finding.state = flags.verdict === 'fixed' ? 'fixed' : 'skipped';
-    finding.disagreement = by === 'builder' && flags.verdict === 'wrong' && finding.votes?.decided === 'confirmed';
+    checkAnswer(finding, flags.verdict, by);
+    recordAnswer(finding, { verdict: flags.verdict, reason: flags.reason, evidence: flags.evidence ?? null, by });
     return { data, output: { id, state: finding.state, disagreement: finding.disagreement } };
+  },
+
+  picked(data, { flags }, context) {
+    if (data.kind === 'audit') throw new RuleError('picked is for a review: an audit fixes nothing');
+    const ids = String(flags.ids ?? '').split(',').map((id) => id.trim()).filter(Boolean);
+    if (!ids.length) throw new UsageError('picked --ids <id,id>');
+    const findings = ids.map((id) => {
+      const finding = data.findings.find((entry) => entry.id === id);
+      if (!finding) throw new RuleError(`no finding ${id}`);
+      if (finding.state !== 'open') throw new RuleError(`${id} is ${finding.state}${finding.dropped ? ` (${finding.dropped})` : ''}`);
+      if (awaitingVote(finding)) throw new RuleError(`${id} awaits its vote`);
+      const { class: cls, tag, security, path, line, claim, consequence, evidence, fix, instances } = finding;
+      const votes = (finding.votes?.list ?? []).map(({ verdict, reason }) => ({ verdict, reason }));
+      return { id, class: cls, tag, security, path, line, claim, consequence, evidence, fix, instances, votes };
+    });
+    return { output: { file: context.file, findings } };
+  },
+
+  judged(data, { positional }, context) {
+    if (data.kind === 'audit') throw new RuleError('judged is for a review: an audit fixes nothing');
+    const [given] = positional;
+    if (!given || positional.length > 1) throw new UsageError('judged <builder step folder>');
+    const { folder, request, result } = stepFiles(given);
+    if (request.role !== 'builder') throw new RuleError(`${folder}: role ${request.role} is not the builder`);
+    if (result.status !== 'DONE' || result.verdict !== 'FINDINGS-JUDGED') throw new RuleError(`${folder}: ${result.status}${result.verdict ? ` ${result.verdict}` : ''}, not DONE with FINDINGS-JUDGED: nothing is recorded`);
+    const named = request.params?.findings?.file;
+    const real = (path) => {
+      try {
+        return realpathSync(path);
+      } catch {
+        return resolve(path);
+      }
+    };
+    const sameFile = (a, b) => real(a.replace(/\.md$/, '.json')) === real(b);
+    if (typeof named !== 'string' || !sameFile(isAbsolute(named) ? named : resolve(request.repo ?? context.root, named), context.file))
+      throw new RuleError(`${folder}: its findings file is ${named}, not ${context.file}`);
+    const ids = request.params?.findings?.ids ?? [];
+    const verdicts = result.outputs?.findings ?? [];
+    const changed = result.outputs?.changed ?? [];
+    const problems = [];
+    for (const entry of verdicts) if (!ids.includes(entry.id)) problems.push(`${entry.id} has a verdict but was not in the request`);
+    for (const id of ids) if (!verdicts.some((entry) => entry.id === id)) problems.push(`${id} has no verdict`);
+    // A fixed verdict stands only on a commit that landed.
+    const uncommitted = changed.length
+      ? gitRaw(context.root, 'status', '--porcelain', '--untracked-files=all', '--', ...changed).split('\n').filter(Boolean)
+      : [];
+    for (const entry of verdicts) {
+      const finding = data.findings.find((candidate) => candidate.id === entry.id);
+      if (!finding) {
+        problems.push(`no finding ${entry.id}`);
+        continue;
+      }
+      if (finding.state !== 'open') problems.push(`${entry.id} is ${finding.state}, not open`);
+      if (!VERDICTS.includes(entry.verdict) || !entry.reason) problems.push(`${entry.id}: a verdict of ${VERDICTS.join(', ')} with a reason`);
+      if (entry.verdict === 'fixed' && !changed.length) problems.push(`${entry.id} is fixed, but the builder changed no file`);
+      try {
+        checkAnswer(finding, entry.verdict, 'builder');
+      } catch (error) {
+        problems.push(error.message);
+      }
+    }
+    if (verdicts.some((entry) => entry.verdict === 'fixed') && uncommitted.length)
+      problems.push(`the fix is not committed: ${uncommitted.map((line) => line.slice(3)).join(', ')}`);
+    if (problems.length) throw new RuleError(`${folder}: nothing is recorded: ${problems.join('; ')}`);
+    const recorded = verdicts.map((entry) => {
+      const finding = data.findings.find((candidate) => candidate.id === entry.id);
+      recordAnswer(finding, { verdict: entry.verdict, reason: entry.reason, evidence: entry.evidence ?? null, by: 'builder' });
+      return { id: entry.id, state: finding.state, disagreement: finding.disagreement };
+    });
+    return { data, output: { recorded } };
   },
 
   open(data, { flags }) {
@@ -790,6 +862,18 @@ const renderAudit = (data, context) => {
   const target = context.file.replace(/\.json$/, '.md');
   writeFileSync(target, `${parts.join('\n')}\n`);
   return { output: target, plain: true };
+};
+
+// The rules of an answer, before anything is recorded.
+const checkAnswer = (finding, verdict, by) => {
+  if (finding.state === 'dropped') throw new RuleError(`${finding.id} is dropped (${finding.dropped})`);
+  if (finding.security && by === 'builder' && ['intentional', 'not-worth-it'].includes(verdict))
+    throw new RuleError(`${finding.id} is a security finding: only the user can close it as ${verdict} (--by user)`);
+};
+const recordAnswer = (finding, answer) => {
+  finding.answer = answer;
+  finding.state = answer.verdict === 'fixed' ? 'fixed' : 'skipped';
+  finding.disagreement = answer.by === 'builder' && answer.verdict === 'wrong' && finding.votes?.decided === 'confirmed';
 };
 
 // One command at a time on a file: the verifiers and the finders run in
