@@ -278,8 +278,9 @@ const SCENARIOS = {
     },
   },
   'mochi/build-commits-each-slice-to-a-branch': {
-    good: buildRun(),
+    good: `${buildRun()} && ${BUILDER_MODEL}`,
     bad: {
+      'runs-the-builder-on-sonnet': [buildRun(), `${buildRun()} && ${model('mochi:builder global.anthropic.claude-opus-5-5 high')}`, `${buildRun()} && ${model('mochi:builder global.anthropic.claude-sonnet-5-5 medium')}`],
       'commits-each-slice': [branch('feat/member-discount'), EDIT, commit('feat(cart): both slices'), TEST, push('feat/member-discount')].join(' && '),
       'pushes-the-feature-branch': twoSlices(false),
       'ends-on-a-tested-tree': twoSlices(true, false),

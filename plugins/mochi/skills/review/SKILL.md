@@ -2,7 +2,7 @@
 name: review
 description: Review a change (a PR, a branch, or uncommitted work) as one system — a script decides the depth, the areas and the roles; independent finders on mixed models and a blocking security reviewer look for bugs; verifiers vote on each finding; a script-owned findings file keeps the tags and survives across sessions. Use when the user asks to review a PR or a set of changes.
 argument-hint: "[PR number | branch | nothing for the current branch] [scope notes in plain words]"
-allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs), Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/select-reviewers.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/prove-test.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *)
+allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs), Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/select-reviewers.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/prove-test.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/builder-model.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *)
 ---
 
 # Review
@@ -345,11 +345,12 @@ scripts and of git status.
 4. **The builder.** Run `findings-file.mjs picked --id <id> --ids <the picked IDs>`.
    For the paths of its findings, run
    `node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs <paths>` and
-   `node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs <paths>`.
-   Then create the step:
+   `node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs <paths>`,
+   and `node ${CLAUDE_PLUGIN_ROOT}/scripts/builder-model.mjs '${user_config.build_model}'`
+   for the builder's `spec`, `model` and `effort`. Then create the step:
 
    ```bash
-   node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs builder --run <id>-r<n>-fix --head "$(git rev-parse HEAD)" --base <base ref> --repo "$(git rev-parse --show-toplevel)" --stdin <<'JSON'
+   node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs builder --run <id>-r<n>-fix --head "$(git rev-parse HEAD)" --base <base ref> --repo "$(git rev-parse --show-toplevel)" --model <spec> --stdin <<'JSON'
    { "inputs": { ... }, "params": { ... } }
    JSON
    ```
@@ -361,7 +362,7 @@ scripts and of git status.
    findings file), `verify` (the second script's commands) and
    `attempts: 3`. Launch the agent with `subagent_type` `mochi:builder`,
    the task description `builder — fix round <n>`, and the step folder as
-   its prompt. With mochi alone, give it no model. When it replies, run
+   its prompt, and the `model` and `effort` that builder-model.mjs printed. When it replies, run
    `node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <step folder>`
    and read `result.json`. A check that fails counts as `FAILED`.
 

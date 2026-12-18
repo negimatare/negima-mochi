@@ -49,6 +49,12 @@ only coordinates, and a role does each heavy step.
   review asks first, also in autonomous mode: commit them, or stop with the
   findings open. Before, it fixed on top of them, and on a stacked branch it
   kept the fix on this part for that reason.
+- **The builder runs on Sonnet by default.** A new `build_model` option sets
+  the model that writes the code, in a build and in a review's fix round:
+  `cheap` (Sonnet at high, the default), `balanced` (Opus at medium) or
+  `thorough` (Opus at high). Before, the builder ran on the session's model,
+  so an Opus session built on Opus; set `balanced` to keep that. The cost
+  line names the builder's model.
 - **A forked role runs only through its coordinator.** A new hook blocks a
   call to the committer, the tidier or the PR writer skill that has no open
   request in `.mochi/runs/`, and names the skill to use instead: `commit`,

@@ -206,6 +206,10 @@ The page also shows all links in a table.
   - `review_agents` (default `12`): the agents that one review round may
     start, from finders to verifiers. Above it, small areas of one language
     merge. When they still do not fit, the review asks before it starts more.
+  - `build_model` (default `cheap`): the model of the builder, which writes
+    the code in a build and in a review's fix round. `cheap` runs it on
+    Sonnet at high effort, `balanced` on Opus at medium, `thorough` on Opus
+    at high. After an escalation, a retry can go one step up.
 - Each flow (build, review, refactor, fix-bug, pr) ends with one line: the
   agents it ran, by role and model, and the review depth.
 - Mochi keeps its plans, findings files and role steps in `.mochi/`, which

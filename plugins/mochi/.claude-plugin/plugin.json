@@ -39,6 +39,17 @@
       ],
       "default": "cheap"
     },
+    "build_model": {
+      "type": "string",
+      "title": "Builder model",
+      "description": "The model that writes the code in a build and in a review's fix round. cheap: Sonnet at high effort. balanced: Opus at medium effort. thorough: Opus at high effort. A retry after an escalation goes one step up.",
+      "options": [
+        "cheap",
+        "balanced",
+        "thorough"
+      ],
+      "default": "cheap"
+    },
     "review_agents": {
       "type": "number",
       "title": "Agents per review round",
