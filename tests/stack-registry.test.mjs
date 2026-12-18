@@ -147,3 +147,12 @@ test('inject: a convention with required packages loads only where the package h
   assert.ok(injected(read('mochi-react', 'forms', dir, join(dir, 'forms/src/a.tsx'), { session_id: id() })));
   assert.ok(injected(read('mochi-python', 'persistence', dir, join(dir, 'py/app/adapters/orders.py'), { session_id: id() })));
 });
+
+test('register runs on resume too, and the conventions are injected only on a new context', () => {
+  for (const plugin of ['mochi-react', 'mochi-python', 'mochi/eval-stubs/react-stack']) {
+    const groups = JSON.parse(readFileSync(join(PLUGINS, plugin, 'hooks/hooks.json'), 'utf8')).hooks.SessionStart;
+    const matcherOf = (script) => groups.find((group) => group.hooks.some((hook) => hook.command.includes(script)))?.matcher;
+    assert.equal(matcherOf('register.mjs'), 'startup|resume|clear|compact', plugin);
+    if (plugin !== 'mochi/eval-stubs/react-stack') assert.equal(matcherOf('inject-matching-skills.mjs'), 'startup|clear|compact', plugin);
+  }
+});
