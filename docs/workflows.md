@@ -152,7 +152,8 @@ when Claude reads the files of the package.
    A small change in one location does not need a plan. Claude tells you why,
    and it builds the change as one slice.
 2. **Build the slices.** A slice is one behaviour with its tests. Claude
-   gives each slice to the builder, an agent with its own context that gets
+   gives each slice to the builder (on Sonnet by default: the `build_model`
+   option in the README sets it), an agent with its own context that gets
    only the slice, the plan, the project's standards and the verification
    commands. The builder does these steps:
    1. It writes the tests.

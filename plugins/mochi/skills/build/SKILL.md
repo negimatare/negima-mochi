@@ -3,7 +3,7 @@ name: build
 description: Take a change from request (or from an approved plan file in .mochi/plans/) to a pushed feature branch in one flow — plan (when the change needs one and has none), implement slice by slice (test first, tidy, commit, push), then review in one round over all areas and fix — stopping for the user only to approve the plan and to pick which findings to fix. Never pushes the default branch or opens the pull request. Use when the user asks to build, implement, or ship a feature or change end to end.
 argument-hint: "[what to build, or a .mochi/plans/ file path, plus anything already decided]"
 disable-model-invocation: true
-allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/findings-file.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *)
+allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/builder-model.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/findings-file.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *)
 ---
 
 # Build
@@ -100,10 +100,13 @@ For each one:
    An empty `verify` (the `CLAUDE.md` has no `bash` block under
    `## Verification`): take the commands that its Verification section names
    in words or a list; when it names none, say so once, and the builder runs
-   only the slice's tests. Then run:
+   only the slice's tests. Run
+   `node ${CLAUDE_PLUGIN_ROOT}/scripts/builder-model.mjs '${user_config.build_model}'`:
+   it prints the builder's `spec`, `model` and `effort` from the user's
+   `build_model` setting, and `next`, the step above. Then run:
 
    ```bash
-   node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs builder --run <plan id> --head "$(git rev-parse HEAD)" --base <base> --repo "$(git rev-parse --show-toplevel)" --stdin <<'JSON'
+   node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs builder --run <plan id> --head "$(git rev-parse HEAD)" --base <base> --repo "$(git rev-parse --show-toplevel)" --model <spec> --stdin <<'JSON'
    { "inputs": { ... }, "params": { ... } }
    JSON
    ```
@@ -126,8 +129,8 @@ For each one:
      config or wiring); `attempts: 3`.
 3. **Build.** Launch the agent with `subagent_type` set to `mochi:builder`,
    the task description `builder — slice <n>`, and the step folder as its
-   prompt. With mochi alone, give it no model: it runs on the session's.
-   When it replies, run
+   prompt, and the `model` and `effort` that builder-model.mjs printed,
+   also on a session of another model. When it replies, run
    `node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <step folder>`
    and read `result.json`, not the reply. A check that fails counts as
    `FAILED`.
@@ -139,10 +142,15 @@ For each one:
    - `ESCALATE` or `NEEDS-INFO`: stop, and give the user the reason or the
      questions, and the step folder's `changes.patch` when it has one: it
      keeps the builder's work. `plan-broken`: what broke and what you
-     propose; never build something else quietly. Then, by the user's
-     answer: a new request for the same slice, with `answers`, `resume`
-     (only when there is a patch) and the escalated `result.json` in
-     `prior`; or the user takes the slice over: apply the patch with
+     propose; never build something else quietly. On `needs-judgment`,
+     when `next` is not null, also offer to retry the slice one step up.
+     Then, by the user's answer: a new request for the same slice, with
+     `answers`, `resume` (only when there is a patch) and the escalated
+     `result.json` in `prior`, on the same model, or one step up for a
+     retry, with
+     `node ${CLAUDE_PLUGIN_ROOT}/scripts/builder-model.mjs '${user_config.build_model}' --from <the escalated step's spec>`
+     for its `--model`, `model` and `effort`; the next slice goes back to
+     the setting's model; or the user takes the slice over: apply the patch with
      `git apply --binary` when there is one, and when the user says that
      the slice is done, go on to its tidy and commit, without `verified`;
      or the build stops.

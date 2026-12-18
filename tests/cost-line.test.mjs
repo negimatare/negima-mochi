@@ -120,3 +120,10 @@ test("a review's fix round counts its builder, tidier and committer with the fin
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout.trim(), 'Agents: 6 — tidier 1 (sonnet/medium), committer 1 (haiku/low), finder 2 (sonnet/high 2), verifier 1 (sonnet/medium), builder 1 (session) · depth standard');
 });
+
+test("a builder started with the build_model's --model is counted on that model, not the session's", () => {
+  const repo = tempDir('cost-line-');
+  make(repo, 'builder', '20261218-shop', '10:00:00', 'sonnet/high');
+  make(repo, 'builder', '20261218-shop', '10:30:00', 'opus/medium');
+  assert.equal(line(repo, ['--since', '2026-12-18T10:00:00Z']).stdout.trim(), 'Agents: 2 — builder 2 (sonnet/high, opus/medium)');
+});
