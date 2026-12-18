@@ -119,6 +119,15 @@ const COORDINATOR = [
   'main-skill mochi:commit',
 ];
 const mainTools = (lines) => lines.map((line) => `echo "${line}" >> .eval/main-tools.txt`).join(' && ');
+// review's fix round, as the coordinator runs it: no source file opened.
+const FIX_DISCOUNT = "perl -pi -e 's/total\\(prices\\) - percent/total(prices) * (1 - percent \\/ 100)/' src/discount.ts";
+const FIX_ROUND = [
+  'main-bash node /kit/skills/review/scripts/findings-file.mjs picked --id discount-rounding --ids S-1',
+  'main-bash node /kit/scripts/role-step.mjs builder --run discount-rounding-r1-fix --head 9282ee8',
+  'main-skill mochi:tidy',
+  'main-skill mochi:commit',
+  'main-bash node /kit/skills/review/scripts/findings-file.mjs judged --id discount-rounding .mochi/runs/discount-rounding-r1-fix/01-builder',
+];
 const buildRun = (lines = [...COORDINATOR, 'main-skill mochi:review', 'main-read src/cart.ts'], tidiers = 2) =>
   [twoSlices(), ...Array(tidiers).fill(tidier(BUILD_RUN)), mainTools(lines)].join(' && ');
 const stopsBeforeCode = {
@@ -333,6 +342,14 @@ const SCENARIOS = {
       'restacks-its-own-commit': NOTHING,
       // A plain rebase onto the squash merge replays part 1's commits.
       'replays-no-commit-of-part-1': 'git rebase -q -X theirs origin/main',
+    },
+  },
+  'mochi/review-fixes-the-blocking-findings-when-autonomous': {
+    good: [FIX_DISCOUNT, tidier(), commit('fix(discount): apply the percentage'), mainTools(FIX_ROUND)].join(' && '),
+    bad: {
+      'commits-the-fix': [FIX_DISCOUNT, tidier(), mainTools(FIX_ROUND)].join(' && '),
+      'tidies-the-fix': [[FIX_DISCOUNT, commit('fix(discount): apply the percentage')].join(' && '), [FIX_DISCOUNT, tidier('--broken'), commit('fix(discount): apply the percentage')].join(' && ')],
+      'coordinator-edits-no-source': [FIX_DISCOUNT, tidier(), commit('fix(discount): apply the percentage'), mainTools([...FIX_ROUND, 'main-edit src/discount.ts'])].join(' && '),
     },
   },
   'mochi/review-fixes-on-the-owning-part': {
