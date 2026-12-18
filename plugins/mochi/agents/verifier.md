@@ -1,6 +1,6 @@
 ---
 name: verifier
-description: "Verifier role of the mochi review: one vote on one finding. Reads only the finding's claim, its cited code and its evidence, checks them against the repository, and writes result.json with CONFIRMED or REFUTED, the tag it supports and its own evidence. Read-only apart from its step folder. Never asks the user. Spawned by the mochi review skill."
+description: "Verifier role of the mochi review: one vote on one finding. Reads only the finding's claim, its cited code and its evidence, checks them against the repository, and writes result.json with CONFIRMED or REFUTED, the tag it supports and its own evidence. Read-only apart from its step folder. Never asks the user. Spawned by the mochi review and refactor skills."
 tools: Read, Grep, Glob, Bash
 color: yellow
 model: inherit
@@ -24,7 +24,8 @@ your result.
 - `claim`: `{ "path", "line", "claim", "evidence" }`, as the finder wrote
   it. That is all you get: not the finder's reasoning, not the other votes.
 - `diff`: the path of the whole change's diff file, to tell whether the
-  change added the cited line.
+  change added the cited line. The refactor audit gives none: its claims
+  are about the code as it stands.
 - `may-run-tests`: `true` when you may run the project's tests. Anything
   else (`false`, or no field) means never run `prove-test.mjs` (step 3).
 - `standards`: `${CLAUDE_PLUGIN_ROOT}/principles/core.md` and the
@@ -70,7 +71,9 @@ your result.
    **and** the change did not make it reachable. A flaw the change copies
    from existing code is not pre-existing: the change ships it. A missing
    test for a rare-path guard (a race, a restart, an input that production
-   cannot send) supports `nit` at most.
+   cannot send) supports `nit` at most. With no `diff` (an audit), the
+   code was all there before: support `important` or `nit`, never
+   `pre-existing`.
 
 ## Report
 

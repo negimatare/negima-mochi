@@ -25,6 +25,12 @@
 // the first group gets the nit items and the security reviewer. Nit items
 // never cause a split.
 //
+// --audit <path>... is refactor's audit of an area as it stands: the
+// tracked files under the paths take the place of the change, and every line
+// of them counts as added. Only the items for "audit" match. The depth is
+// standard, the rules come from HEAD, and the area stays whole: its
+// important items go to ceil(n/12) groups, never split by files.
+//
 // The change is <base>...<head>. Without --head, it is the working tree
 // against the merge base of <base> and HEAD, plus the untracked files that
 // git does not ignore: what a review of the current branch reviews.
@@ -65,7 +71,7 @@ const SMALL = 80;
 const ITEM_CAP = 12;
 
 const USAGE =
-  'Usage: select-reviewers.mjs --base <ref> [--head <sha>] [--depth auto|quick|standard|deep] [--risk low|medium|high] [--surfaces a,b] [--full] [--repo <path>] [--ceiling quick|standard|deep] [--models cheap|balanced|thorough] [--agents <n>]';
+  'Usage: select-reviewers.mjs (--base <ref> [--head <sha>] | --audit <path>...) [--depth auto|quick|standard|deep] [--risk low|medium|high] [--surfaces a,b] [--full] [--repo <path>] [--ceiling quick|standard|deep] [--models cheap|balanced|thorough] [--agents <n>]';
 
 const globToRegExp = (glob) =>
   new RegExp(
@@ -233,7 +239,15 @@ const parseArgs = (argv) => {
     else if (flag === '--ceiling') options.ceiling = value();
     else if (flag === '--models') options.models = value();
     else if (flag === '--agents') options.agents = value();
-    else throw new Error(`unknown argument ${flag}`);
+    else if (flag === '--audit') {
+      options.audit = [];
+      while (argv[at + 1] !== undefined && !argv[at + 1].startsWith('--')) options.audit.push(argv[++at]);
+      if (!options.audit.length) throw new Error('--audit needs a path');
+    } else throw new Error(`unknown argument ${flag}`);
+  }
+  if (options.audit) {
+    if (options.base || options.head || options.depth !== 'auto') throw new Error('--audit takes no --base, --head or --depth: it reads the files at HEAD, at standard depth');
+    options.base = 'HEAD';
   }
   if (!options.base) throw new Error('--base is required');
   if (!['auto', ...DEPTHS].includes(options.depth)) throw new Error(`--depth must be auto, quick, standard or deep`);
@@ -287,7 +301,13 @@ const selectReviewers = async (options) => {
   let numstat;
   let untracked = [];
   const readNew = options.head ? (path) => attempt(() => gitRoot('show', `${options.head}:${path}`)) : (path) => attempt(() => readFileSync(join(root, path), 'utf8'));
-  if (options.head) {
+  if (options.audit) {
+    // Every tracked file under the paths, read as it stands: each of its
+    // lines counts as added. A binary file has no lines.
+    diff = '';
+    numstat = '';
+    untracked = gitRoot('ls-files', '-z', '--', ...options.audit).split('\0').filter(Boolean);
+  } else if (options.head) {
     const range = `${options.base}...${options.head}`;
     diff = gitRoot('diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=0', range);
     numstat = gitRoot('diff', '--no-renames', '--numstat', range);
@@ -306,7 +326,7 @@ const selectReviewers = async (options) => {
   }
   for (const path of untracked) {
     const text = readNew(path) ?? '';
-    const lines = text === '' ? [] : text.replace(/\n$/, '').split('\n');
+    const lines = text === '' || text.includes('\0') ? [] : text.replace(/\n$/, '').split('\n');
     changed.set(path, lines.length);
     added.set(path, new Map(lines.map((line, index) => [index + 1, line])));
   }
@@ -391,8 +411,15 @@ const selectReviewers = async (options) => {
 
   // Areas.
   const byArea = new Map();
+  // An audit is one area, named by its most common language and its paths.
+  const auditName = () => {
+    const count = new Map();
+    for (const path of kept) count.set(language(path), (count.get(language(path)) ?? 0) + 1);
+    const [top] = [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0] ?? ['Files'];
+    return `${top} — ${options.audit.join(' + ')}`;
+  };
   for (const path of kept) {
-    const name = areaName(path);
+    const name = options.audit ? auditName() : areaName(path);
     if (!byArea.has(name)) byArea.set(name, []);
     byArea.get(name).push(path);
   }
@@ -407,7 +434,10 @@ const selectReviewers = async (options) => {
   const reached = areas.filter((area) => area.boundary.length);
   let depth;
   let reason;
-  if (options.depth !== 'auto') {
+  if (options.audit) {
+    depth = 'standard';
+    reason = `an audit of ${options.audit.join(', ')}, ${kept.length} files`;
+  } else if (options.depth !== 'auto') {
     depth = options.depth;
     reason = `forced by --depth ${options.depth}`;
   } else if (hits.length) {
@@ -431,12 +461,12 @@ const selectReviewers = async (options) => {
   const ceiling = options.settings.ceiling.value;
   const cap = options.full && deeper('standard', ceiling) ? 'standard' : ceiling;
   let capped = null;
-  if (options.depth === 'auto' && deeper(depth, cap)) {
+  if (!options.audit && options.depth === 'auto' && deeper(depth, cap)) {
     capped = depth;
     reason = `capped at ${cap} by review_depth: ${depth} for ${reason}`;
     depth = cap;
   }
-  if (DEPTHS.indexOf(depth) < DEPTHS.indexOf(floor)) {
+  if (!options.audit && DEPTHS.indexOf(depth) < DEPTHS.indexOf(floor)) {
     reason = `${reason}; raised to ${floor}, the lowest depth of cardinal.json${deeper(floor, ceiling) ? `, over review_depth ${ceiling}` : ''}`;
     depth = floor;
   }
@@ -501,7 +531,9 @@ const selectReviewers = async (options) => {
     const replaced = new Set(found.flatMap((item) => [].concat(item.replaces ?? [])));
     return found.filter((item) => !replaced.has(item.id));
   };
-  const finderItems = (list) => list.filter((item) => (item.for ?? []).includes('finder'));
+  // A finder in an audit reads the items for "audit"; in a review, for "finder".
+  const reader = options.audit ? 'audit' : 'finder';
+  const finderItems = (list) => list.filter((item) => (item.for ?? []).includes(reader));
   // Only important items count toward ITEM_CAP: the nits ride along.
   const importantItems = (list) => finderItems(list).filter((item) => item.hint !== 'nit');
 
@@ -510,10 +542,11 @@ const selectReviewers = async (options) => {
     const found = await matching(area.files);
     const important = importantItems(found);
     if (important.length <= ITEM_CAP) return [{ ...area, found }];
-    // One file cannot be split: its important items go to ceil(n/12)
-    // groups, each with its own finders on the same file. Only the first
-    // group gets the nits, the security reviewer and the items for it.
-    if (area.files.length < 2) {
+    // One file cannot be split, and an audit keeps its area whole: the
+    // important items go to ceil(n/12) groups, each with its own finders on
+    // the same files. Only the first group gets the nits, the security
+    // reviewer and the items for it.
+    if (options.audit || area.files.length < 2) {
       const rest = found.filter((item) => !important.includes(item));
       const count = Math.ceil(important.length / ITEM_CAP);
       const size = Math.ceil(important.length / count);
@@ -604,7 +637,7 @@ const selectReviewers = async (options) => {
     const roles = preset.finders.map((spec) => ({ role: 'finder', ...modelOf(mapSpec(spec, 'finder', tier)) }));
     if (reason) roles.push({ role: 'security-reviewer', ...modelOf(security) });
     const listed = found
-      .filter((item) => (item.for ?? []).some((reader) => reader === 'finder' || (reader === 'security' && reason)))
+      .filter((item) => (item.for ?? []).some((who) => who === reader || (who === 'security' && reason)))
       .map((item) => ({ id: item.id, body: item.body, for: item.for }));
     return { ...area, items: listed, security: reason, roles };
   });
@@ -624,6 +657,7 @@ const selectReviewers = async (options) => {
     },
     skipped,
     'rules-from': options.base,
+    audit: options.audit ?? null,
     'review-md': reviewMdText !== null,
     settings: options.settings,
     agents: { planned: count, budget, room, merged, over: count > budget },
