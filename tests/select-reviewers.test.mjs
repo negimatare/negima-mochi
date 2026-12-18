@@ -595,20 +595,31 @@ test('the parts of a split area never merge, and no merge goes past 12 items', (
   assert.equal(json.agents.over, true);
 });
 
-test('one file over 12 items splits its items into ceil(n/12) groups, important first, and only the first gets the security reviewer', () => {
+test('one file over 12 important items splits them into ceil(n/12) groups; the nits and the security reviewer go to the first', () => {
   const items = [];
-  for (let n = 1; n <= 26; n++) items.push(item(`code.x${String(n).padStart(2, '0')}`, { paths: ['server/orders.ts'] }, { hint: n % 2 ? 'nit' : 'important' }));
+  for (let n = 1; n <= 30; n++) items.push(item(`code.x${String(n).padStart(2, '0')}`, { paths: ['server/orders.ts'] }, { hint: n <= 4 ? 'nit' : 'important' }));
   const dir = repo({}, { 'server/orders.ts': "router.get('/orders/:id', load);\n" });
   plugin(dir, items);
   const { json } = withHead(dir);
   const parts = json.areas.filter(({ name }) => name.startsWith('TypeScript — server/'));
   assert.deepEqual(parts.map(({ name, files }) => [name, files]), [1, 2, 3].map((n) => [`TypeScript — server/ (part ${n} of 3)`, ['server/orders.ts']]));
-  for (const part of parts) assert.ok(own(part.items).length <= 12, part.name);
-  assert.equal(own(parts.flatMap((part) => part.items)).length, 26);
-  const hints = parts.flatMap((part) => own(part.items).map((id) => items.find((entry) => entry.id === id).hint));
-  assert.deepEqual(hints, [...hints].sort((a, b) => Number(a === 'nit') - Number(b === 'nit')), 'important before nit');
+  const hintsOf = (part) => own(part.items).map((id) => items.find((entry) => entry.id === id).hint);
+  for (const part of parts) assert.ok(hintsOf(part).filter((hint) => hint === 'important').length <= 12, part.name);
+  assert.equal(own(parts.flatMap((part) => part.items)).length, 30);
+  assert.deepEqual(parts.map((part) => hintsOf(part).filter((hint) => hint === 'nit').length), [4, 0, 0]);
   assert.deepEqual(parts.map(({ security }) => security), ['trust boundary', null, null]);
   assert.equal(json.agents.planned, 3 * 2 + 1);
+});
+
+test('nit items never split an area: 12 important and 10 nits on one file stay one area', () => {
+  const items = [];
+  for (let n = 1; n <= 22; n++) items.push(item(`code.y${String(n).padStart(2, '0')}`, { paths: ['server/orders.ts'] }, { hint: n <= 10 ? 'nit' : 'important' }));
+  const dir = repo({}, { 'server/orders.ts': "router.get('/orders/:id', load);\n" });
+  plugin(dir, items);
+  const { json } = withHead(dir);
+  const areas = json.areas.filter(({ name }) => name.startsWith('TypeScript — server/'));
+  assert.deepEqual(areas.map(({ name }) => name), ['TypeScript — server/']);
+  assert.equal(own(areas[0].items).length, 22);
 });
 
 test('a stack entry whose items.json cannot be read or parsed is skipped, and the others still load', () => {

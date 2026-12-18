@@ -78,11 +78,33 @@ const register = async (dir, plugin) => {
   const { register: write } = await import(join(PLUGINS, plugin, 'scripts/register.mjs'));
   write(dir, join(PLUGINS, plugin));
 };
-const itemsOf = (dir) => {
-  const result = spawnSync(process.execPath, [SCRIPT, '--base', 'main', '--head', 'HEAD', '--ceiling', 'deep', '--agents', '40'], { cwd: dir, encoding: 'utf8', env: ENV });
+const plan = (dir, flags = []) => {
+  const result = spawnSync(process.execPath, [SCRIPT, '--base', 'main', '--head', 'HEAD', ...flags], { cwd: dir, encoding: 'utf8', env: ENV });
   assert.equal(result.status, 0, result.stderr);
-  return JSON.parse(result.stdout).areas.flatMap((area) => area.items.map(({ id }) => id));
+  return JSON.parse(result.stdout);
 };
+const itemsOf = (dir) => plan(dir, ['--ceiling', 'deep', '--agents', '40']).areas.flatMap((area) => area.items.map(({ id }) => id));
+const finders = (area) => area.roles.filter(({ role }) => role === 'finder').length;
+const FLUENT_PACKAGE = { 'web/package.json': JSON.stringify({ dependencies: { react: '19', '@fluentui/react-components': '9' } }) };
+const FASTAPI_PROJECT = { 'pyproject.toml': '[project]\nname = "shop"\ndependencies = ["fastapi"]\n' };
+// A Fluent component with state, an effect, a dialog, an error bar, a loop
+// and an icon button: it triggers most of the React items.
+const panel = (n) => `import { helper } from '../shared/helper';
+export function Panel${n}() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => { if (!id) return; load(id); }, [id]);
+  const total = useMemo(() => sum(rows), [rows]);
+  for (const row of rows) ids.push(row.id);
+  if (error) return <MessageBar intent="error">{error.message}</MessageBar>;
+  return (
+    <Dialog open={open}><DialogSurface>
+      <Input value={name} onChange={(_, d) => setName(d.value)} />
+      <Button appearance="primary" onClick={save}>Save</Button>
+      <Tooltip content="Delete"><Button icon={<Delete24Regular />} /></Tooltip>
+    </DialogSurface></Dialog>
+  );
+}
+`;
 
 test('a query in server/db/ gets the data items, and the fan-out item replaces n+1', () => {
   const dir = repo({ 'server/db/orders.ts': 'export const one = 1;\n' }, { 'server/db/orders.ts': 'export const recent = (db) => db.query("SELECT id FROM orders WHERE customer_id = $1 ORDER BY created_at");\nfor (const o of orders) await db.find(o.id);\n' });
@@ -94,10 +116,54 @@ test('a query in server/db/ gets the data items, and the fan-out item replaces n
 test('a test whose assertion was removed gets tests.bent-test; a docs change gets none of the test items', () => {
   const bent = repo({ 'src/cart.test.ts': 'test("x", () => {\n  expect(total([1])).toBe(1);\n  expect(total([])).toBe(0);\n});\n' }, { 'src/cart.test.ts': 'test("x", () => {\n  expect(total([1])).toBe(1);\n});\n' });
   assert.ok(itemsOf(bent).includes('tests.bent-test'));
-  const docs = repo({}, { 'docs/shipping.md': 'Shipping is free from 50 euros.\n' });
+  const docs = repo({}, { 'docs/shipping.md': 'Shipping is free if the order is over 50 euros.\nWe send an error email when a batch fails, to the primary contact.\n' });
   const ids = itemsOf(docs);
   assert.ok(ids.includes('docs.claim-false'), 'the twin: a docs change gets the docs item');
-  assert.ok(!ids.some((id) => id.startsWith('tests.')), ids.join(', '));
+  assert.ok(!ids.some((id) => /^(tests|a11y|data)\./.test(id)), ids.join(', '));
+});
+
+test('a React component with an array filter and a primary button gets no data item', async () => {
+  const dir = repo(FLUENT_PACKAGE, { 'web/src/OrderFilter.tsx': 'export const OrderFilter = ({ orders, params }) => {\n  const open = orders.filter((order) => order.open);\n  const first = open.find((order) => order.id === params.get("id"));\n  return <Button appearance="primary" onClick={() => pick(first)}>Pick</Button>;\n};\n' }, (top) => register(top, 'mochi-react'));
+  await register(dir, 'mochi-react');
+  const ids = itemsOf(dir);
+  assert.ok(ids.includes('a11y.fluent-focus'), `the React items still come: ${ids.join(', ')}`);
+  assert.ok(!ids.some((id) => id.startsWith('data.')), ids.join(', '));
+});
+
+test('a Python service with no markup gets no a11y item', () => {
+  const dir = repo({}, { 'app/services/orders.py': 'class OrderError(Exception):\n    pass\n\n\ndef place(order: Order, required: bool) -> Order:\n    if not order.lines:\n        raise OrderError("an error: no lines")\n    return order\n' });
+  const ids = itemsOf(dir);
+  assert.ok(ids.includes('tests.unprotected-guard'), `the new branch still gets its item: ${ids.join(', ')}`);
+  assert.ok(!ids.some((id) => id.startsWith('a11y.')), ids.join(', '));
+});
+
+test('twelve Fluent components fit one area within the default agent budget', async () => {
+  const files = Object.fromEntries(Array.from({ length: 12 }, (_, n) => [`web/src/Panel${n}.tsx`, panel(n)]));
+  const dir = repo(FLUENT_PACKAGE, files, (top) => register(top, 'mochi-react'));
+  await register(dir, 'mochi-react');
+  const { agents, areas } = plan(dir);
+  assert.equal(areas.length, 1, areas.map(({ name }) => name).join(', '));
+  assert.equal(areas[0].files.length, 12);
+  assert.ok(areas[0].items.some(({ id }) => id === 'a11y.fluent-name'), 'the area has the React items');
+  assert.ok(agents.planned <= 12 && !agents.over, JSON.stringify(agents));
+});
+
+test('a small React change at quick depth gets one finder', async () => {
+  const dir = repo(FLUENT_PACKAGE, { 'web/src/Panel0.tsx': panel(0) }, (top) => register(top, 'mochi-react'));
+  await register(dir, 'mochi-react');
+  const { depth, areas } = plan(dir);
+  assert.equal(depth, 'quick');
+  assert.deepEqual(areas.map(finders), [1]);
+});
+
+test('one FastAPI router file is one area with the api items, not split', async () => {
+  const router = 'from fastapi import APIRouter, Depends, HTTPException\n\nrouter = APIRouter()\n\n\n@router.post("/orders/{order_id}/refunds", response_model=RefundOut, status_code=201)\nasync def create_refund(order_id: int, body: RefundIn, service: RefundService = Depends()):\n    try:\n        return await service.refund(order_id, body.amount)\n    except RefundError as error:\n        raise HTTPException(status_code=422, detail=str(error))\n\n\n@router.get("/orders/{order_id}/refunds", response_model=list[RefundOut])\nasync def list_refunds(order_id: int, limit: int = 50, cursor: str | None = None, service: RefundService = Depends()):\n    return await service.list(order_id, limit=limit, cursor=cursor)\n';
+  const dir = repo(FASTAPI_PROJECT, { 'app/routers/refunds.py': router }, (top) => register(top, 'mochi-python'));
+  await register(dir, 'mochi-python');
+  const { areas } = plan(dir);
+  assert.equal(areas.length, 1, areas.map(({ name }) => name).join(', '));
+  const ids = areas[0].items.map(({ id }) => id);
+  for (const id of ['api.idempotency', 'api.pagination', 'api.status-and-errors']) assert.ok(ids.includes(id), `${id} in ${ids.join(', ')}`);
 });
 
 test('with mochi-react registered, an icon-only Fluent Button gets a11y.fluent-name and not a11y.name', async () => {

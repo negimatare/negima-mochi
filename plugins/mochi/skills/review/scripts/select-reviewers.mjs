@@ -20,9 +20,10 @@
 // Important finding's voters.
 //
 // An item also matches by trigger.removed, regexes on the removed lines.
-// An area over 12 finder items is split by its files; one file is split by
-// its items instead, into ceil(n/12) groups, and only the first group gets
-// the security reviewer.
+// An area over 12 important finder items is split by its files; one file
+// is split by its important items instead, into ceil(n/12) groups, and only
+// the first group gets the nit items and the security reviewer. Nit items
+// never cause a split.
 //
 // The change is <base>...<head>. Without --head, it is the working tree
 // against the merge base of <base> and HEAD, plus the untracked files that
@@ -501,20 +502,22 @@ const selectReviewers = async (options) => {
     return found.filter((item) => !replaced.has(item.id));
   };
   const finderItems = (list) => list.filter((item) => (item.for ?? []).includes('finder'));
+  // Only important items count toward ITEM_CAP: the nits ride along.
+  const importantItems = (list) => finderItems(list).filter((item) => item.hint !== 'nit');
 
-  // Split an area whose finders would get more than ITEM_CAP items.
+  // Split an area whose finders would get more than ITEM_CAP important items.
   const split = async (area) => {
     const found = await matching(area.files);
-    if (finderItems(found).length <= ITEM_CAP) return [{ ...area, found }];
-    // One file cannot be split: its finder items go to ceil(n/12) groups,
-    // important first, each with its own finders on the same file. Only
-    // the first group gets the security reviewer and the items for it.
+    const important = importantItems(found);
+    if (important.length <= ITEM_CAP) return [{ ...area, found }];
+    // One file cannot be split: its important items go to ceil(n/12)
+    // groups, each with its own finders on the same file. Only the first
+    // group gets the nits, the security reviewer and the items for it.
     if (area.files.length < 2) {
-      const forFinder = finderItems(found).sort((a, b) => Number(a.hint === 'nit') - Number(b.hint === 'nit'));
-      const others = found.filter((item) => !(item.for ?? []).includes('finder'));
-      const count = Math.ceil(forFinder.length / ITEM_CAP);
-      const size = Math.ceil(forFinder.length / count);
-      return Array.from({ length: count }, (_, at) => ({ ...area, found: [...forFinder.slice(at * size, (at + 1) * size), ...(at === 0 ? others : [])], noSecurity: at > 0 }));
+      const rest = found.filter((item) => !important.includes(item));
+      const count = Math.ceil(important.length / ITEM_CAP);
+      const size = Math.ceil(important.length / count);
+      return Array.from({ length: count }, (_, at) => ({ ...area, found: [...important.slice(at * size, (at + 1) * size), ...(at === 0 ? rest : [])], noSecurity: at > 0 }));
     }
     const half = Math.ceil(area.files.length / 2);
     const parts = [area.files.slice(0, half), area.files.slice(half)].map((files) => ({
@@ -567,7 +570,7 @@ const selectReviewers = async (options) => {
       const [one, two] = [expanded[a], expanded[b]];
       const files = [...one.files, ...two.files].sort();
       const found = await matching(files);
-      if (finderItems(found).length > ITEM_CAP) continue;
+      if (importantItems(found).length > ITEM_CAP) continue;
       const labels = new Set([...one.labels, ...two.labels]);
       const folders = new Set([...one.folders, ...two.folders]);
       const area = {

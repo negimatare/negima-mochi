@@ -145,9 +145,7 @@
           "response_model=",
           "status_code=",
           "responses=",
-          "\\blimit\\b",
-          "\\boffset\\b",
-          "\\bcursor\\b"
+          "\\b(limit|offset|cursor)\\s*:\\s*\\w"
         ]
       },
       "body": "api/pagination.md"

@@ -377,8 +377,8 @@ All areas are reviewed in one round, by these roles:
   tests, data, performance, false claims, accessibility, and the items of
   the applicable stack plugin, at every depth. A stack item replaces the
   generic item it names, for example Fluent's control names over the
-  generic accessible name. An area of more than 12 items is split, by its
-  files or, for one file, by its items.
+  generic accessible name. An area of more than 12 important items is split,
+  by its files or, for one file, by its items; nit items never split an area.
 - **A security reviewer**, on a strong model, for an area that reaches a
   trust boundary (database access, auth or a permission check, a route,
   request input, a file read or write, an outbound request, a published

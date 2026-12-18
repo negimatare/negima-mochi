@@ -13,11 +13,12 @@
       "trigger": {
         "added": [
           "aria-live",
+          "aria-busy",
           "role=\"(status|alert)\"",
           "v-if",
           "\\{#if",
           "\\*ngIf",
-          "\\bloading\\b"
+          "\\{\\s*!?\\w*[lL]oading\\s*(&&|\\?)"
         ]
       },
       "body": "a11y/announcement.md"
@@ -33,8 +34,9 @@
       "hint": "important",
       "trigger": {
         "added": [
-          "\\bcolou?r\\b",
-          "\\b(red|green)\\b"
+          "\\bcolou?r\\s*[:=]",
+          "\\b(text|bg|border)-(red|green)\\b",
+          ":\\s*(red|green)\\s*;"
         ]
       },
       "body": "a11y/colour-only.md"
@@ -52,7 +54,8 @@
         "added": [
           "aria-invalid",
           "aria-describedby",
-          "\\berror\\b"
+          "aria-errormessage",
+          "\\{\\s*errors?\\b[.\\[\\s&?]"
         ]
       },
       "body": "a11y/error-link.md"
@@ -71,8 +74,11 @@
           "onClick",
           "@click",
           "\\(click\\)",
-          "\\bdialog\\b",
-          "\\bpopover\\b",
+          "<dialog\\b",
+          "role=\"dialog\"",
+          "aria-modal",
+          "showModal\\(",
+          "\\bpopover=",
           "\\.focus\\("
         ]
       },
@@ -90,7 +96,8 @@
       "trigger": {
         "added": [
           "type=\"(radio|checkbox)\"",
-          "\\brequired\\b",
+          "<(input|select|textarea)\\b[^>]*\\brequired\\b",
+          "aria-required",
           "<fieldset"
         ]
       },
@@ -108,7 +115,8 @@
       "trigger": {
         "added": [
           "<(input|button|img|a|select|textarea|svg)\\b",
-          "\\bicon\\b",
+          "<\\w*Icon\\b",
+          "\\bicon=",
           "aria-label"
         ]
       },
@@ -126,7 +134,7 @@
       "trigger": {
         "added": [
           "tab[iI]ndex",
-          "\\border:",
+          "\\border:\\s*-?\\d",
           "flex-direction"
         ]
       },
@@ -189,7 +197,15 @@
           "**/schema.prisma"
         ],
         "added": [
-          "\\.(filter|where|get|find\\w*|query|execute)\\("
+          "\\.objects\\.\\w+\\(",
+          "\\bsession\\.(query|execute|get|scalars?)\\(",
+          "\\.query\\(",
+          "\\.execute\\(",
+          "\\.(findMany|findUnique|findFirst|findOne|findById|findAll|findByPk)\\(",
+          "\\.where\\(",
+          "\\.filter\\(\\w+\\.\\w+\\s*(==|!=|<|>|\\.in_)",
+          "\\.filter\\(\\w+(__\\w+)?=[^=>]",
+          "\\.filter_by\\("
         ]
       },
       "replaces": "perf.n-plus-one",
@@ -220,11 +236,13 @@
           "\\bJOIN\\b",
           "\\bWHERE\\b",
           "ORDER BY",
-          "\\.filter\\(",
           "\\.where\\(",
           "\\.order_by\\(",
           "findMany\\(",
-          "findFirst\\("
+          "findFirst\\(",
+          "\\.filter\\(\\w+\\.\\w+\\s*(==|!=|<|>|\\.in_)",
+          "\\.filter\\(\\w+(__\\w+)?=[^=>]",
+          "\\.filter_by\\("
         ]
       },
       "body": "data/index-use.md"
@@ -251,9 +269,10 @@
           "**/database*.*"
         ],
         "added": [
-          "replica",
+          "\\breplica",
           "read_only",
-          "primary",
+          "(primary|PRIMARY)_?(db|DB|database|DATABASE|engine|ENGINE|pool|url|URL)\\b",
+          "primary(Db|Pool|Engine)\\b",
           "\\.using\\("
         ]
       },
@@ -280,13 +299,16 @@
           "**/schema.prisma"
         ],
         "added": [
-          "LIMIT",
-          "batch",
-          "chunk",
+          "\\bLIMIT\\b",
+          "batch_size",
+          "\\bbulk_(create|update|insert)",
+          "executemany",
+          "(create|update|delete|insert)Many\\(",
+          "chunk_size",
           "yield_per",
           "statement_timeout",
-          "\\bUPDATE\\b",
-          "\\bDELETE\\b"
+          "\\bUPDATE\\s+\\w+\\s+SET\\b",
+          "\\bDELETE\\s+FROM\\b"
         ]
       },
       "body": "data/statement-limits.md"
@@ -343,9 +365,12 @@
         "added": [
           "ALTER TABLE",
           "CREATE INDEX",
-          "\\bUPDATE\\b",
-          "\\bDELETE\\b",
-          "transaction",
+          "\\bUPDATE\\s+\\w+\\s+SET\\b",
+          "\\bDELETE\\s+FROM\\b",
+          "\\.transaction\\(",
+          "\\$transaction\\(",
+          "transaction\\.atomic",
+          "\\bsession\\.begin\\(",
           "op\\.(add|alter|drop)_"
         ]
       },
@@ -420,8 +445,10 @@
       "hint": "nit",
       "trigger": {
         "added": [
-          "\\bfor\\b.*\\(",
-          "\\bwhile\\b"
+          "\\bfor\\s*\\(",
+          "^\\s*for\\b.*[:{]\\s*$",
+          "\\bwhile\\s*\\(",
+          "^\\s*while\\b.*[:{]\\s*$"
         ]
       },
       "body": "perf/repeated-work.md"
@@ -439,7 +466,9 @@
         "added": [
           "\\.push\\(",
           "\\.append\\(",
-          "\\bcache\\b",
+          "\\b\\w*[cC]ache\\w*\\s*(=|\\.set\\(|\\[)",
+          "lru_cache",
+          "@(functools\\.)?cache\\b",
           "new Map\\(",
           "\\bQueue\\b"
         ]
@@ -566,15 +595,6 @@
           "**/*_test.py",
           "**/tests/**",
           "**/__tests__/**"
-        ],
-        "added": [
-          "\\bif\\b",
-          "\\belif\\b",
-          "\\bcatch\\b",
-          "\\bexcept\\b",
-          "\\bthrow\\b",
-          "\\braise\\b",
-          "\\?\\?"
         ]
       },
       "body": "tests/unprotected-behaviour.md"
@@ -590,12 +610,13 @@
       "hint": "important",
       "trigger": {
         "added": [
-          "\\bif\\b",
-          "\\belif\\b",
-          "\\bcatch\\b",
-          "\\bexcept\\b",
-          "\\bthrow\\b",
-          "\\braise\\b",
+          "\\bif\\s*\\(",
+          "^\\s*(\\}\\s*else\\s+)?(if|elif|else if)\\b.*[:{]\\s*$",
+          "\\bcatch\\s*[({]",
+          "^\\s*except\\b",
+          "\\bthrow\\s+new\\b",
+          "^\\s*throw\\b",
+          "^\\s*raise\\b",
           "\\?\\?"
         ]
       },
