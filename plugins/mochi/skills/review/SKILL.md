@@ -390,12 +390,13 @@ scripts and of git status.
    in one line, and each disagreement (the builder says `wrong` on a finding
    that the vote confirmed) next to its finding, with both sides' evidence.
    Name the builder's `follow-ups` as things it saw and did not fix.
-
-When the user asks for another round, or in autonomous mode while
-Important findings were fixed, run step 5 again as round `<n + 1>`, on what
-changed since round `<n>` (step 5's `since`), with `prior`. The findings
-file refuses a round over the cap of 3: then say which Important findings
-are still open, and stop.
+7. **The next round.** In autonomous mode, when this round fixed an
+   Important finding, run step 5 again now, as round `<n + 1>`, before you
+   report: the fix is reviewed like any change. Otherwise offer the next
+   round, and run it when the user asks. It reviews what changed since round
+   `<n>` (step 5's `since`), with `prior`. The findings file refuses a
+   round over the cap of 3: then say which Important findings are still
+   open, and stop.
 
 ## 8. Comment on the pull request
 
