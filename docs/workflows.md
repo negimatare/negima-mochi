@@ -34,10 +34,7 @@ tools of the project change.
    does not repeat the rules of the plugins.
 4. **Check.** It runs each command in the file, to make sure that the command
    works.
-5. **Ignore.** It tells git to ignore `.plans/` and `.reviews/`. When the team
-   has the plugins in the committed `.claude/settings.json`, it uses
-   `.gitignore`. If not, it uses `.git/info/exclude`, which is not committed.
-6. **Review rules.** It shows you a draft `REVIEW.md` for the repository
+5. **Review rules.** It shows you a draft `REVIEW.md` for the repository
    root. When you agree, it writes the file. See "Review rules" below.
 
 **CI before a push.** A push to an open pull request runs the CI jobs again.
@@ -135,7 +132,7 @@ when Claude reads the files of the package.
    deployables, for example an API and the web app that reads it, Claude asks
    if they deploy together. When they do, the plan has no compatibility step.
    Then it writes
-   `.plans/<date>-<slug>.md`, for example `.plans/20261105-csv-export.md`. The
+   `.mochi/plans/<date>-<slug>.md`, for example `.mochi/plans/20261105-csv-export.md`. The
    plan contains:
    - The problem and the acceptance scenarios.
    - The approach and the data flow.
@@ -147,7 +144,7 @@ when Claude reads the files of the package.
    extracts it. If Claude adds its own code, the plan gives the reason. The
    bar-raiser examines the plan.
 
-   Then Claude opens `.plans/<date>-<slug>.html`. This view shows a diagram of
+   Then Claude opens `.mochi/plans/<date>-<slug>.html`. This view shows a diagram of
    the data flow. For a change to the frontend, it also shows each changed
    screen before and after the change, with the styles of the product. **You
    approve the plan** while you look at the view.
@@ -189,12 +186,12 @@ when Claude reads the files of the package.
    (with each tidy across subsystems that you declined), and the manual
    checks that you must still do. The next step is `/mochi:pr`.
 
-The plan stays in `.plans/`. You can stop after step 1 and continue later,
+The plan stays in `.mochi/plans/`. You can stop after step 1 and continue later,
 for example to read the plan or share it. To build it in a later session,
 run:
 
 ```
-/mochi:build .plans/20261105-csv-export.md
+/mochi:build .mochi/plans/20261105-csv-export.md
 ```
 
 If the plan is too big for one pull request, divide it before you build it.
@@ -203,7 +200,7 @@ The next section tells you how.
 ## `/mochi:split`
 
 ```
-/mochi:split .plans/20261105-order-exports.md
+/mochi:split .mochi/plans/20261105-order-exports.md
 ```
 
 A part is a full plan with its own branch and pull request. A slice is one
@@ -237,7 +234,7 @@ In these conditions, build also asks you before it builds the full plan.
    the parts ship**: in order or stacked.
 2. **Write.** Claude writes each part to a file with the date of the plan and
    the number of the part, for example
-   `.plans/20261105-order-exports-1-monthly-csv.md`. The original plan becomes an index of the parts.
+   `.mochi/plans/20261105-order-exports-1-monthly-csv.md`. The original plan becomes an index of the parts.
 3. **Check part 1.** The bar-raiser examines part 1. Then Claude opens the
    view of part 1.
 4. **Build in order.** Run `/mochi:build` on part 1. A later part waits
@@ -304,7 +301,7 @@ touches, start from the area and tell Claude the problem:
 
    Claude puts the bugs that it finds in a separate list, for
    `/mochi:fix-bug`. Each item has a [grade](#grades). **You select the
-   candidates.** Claude saves the audit in `.reviews/REF-<date>-<area>.md`:
+   candidates.** Claude saves the audit in `.mochi/reviews/REF-<date>-<area>.md`:
 
    ```markdown
    Open: 🔴 1 · 🟠 1 · 🟡 1 · 🔵 0
@@ -320,7 +317,7 @@ touches, start from the area and tell Claude the problem:
 3. **Plan.** Claude writes one plan for each independent group of
    candidates. Each plan says "behaviour must not change" and gives the tests
    that pin that behaviour. **You approve each plan.**
-4. **Build.** Run `/mochi:build .plans/<date>-<slug>.md` for each plan, one
+4. **Build.** Run `/mochi:build .mochi/plans/<date>-<slug>.md` for each plan, one
    plan at a time. Build first writes the tests that pin the behaviour, if
    they are not there yet. It makes sure that they pass on the current code. Then it refactors
    one slice at a time, and the tests must continue to pass.
@@ -410,8 +407,8 @@ top. **You select the findings to fix.** After the fixes, a new round
 reviews only the new commits, with the earlier findings, so that no finding
 comes back. A review has at most 3 rounds.
 
-A script keeps the findings in `.reviews/REV-<date>-<pr number>.json`, and
-writes `.reviews/REV-<date>-<pr number>.md` for you to read, so that a later
+A script keeps the findings in `.mochi/reviews/REV-<date>-<pr number>.json`, and
+writes `.mochi/reviews/REV-<date>-<pr number>.md` for you to read, so that a later
 session can continue the review. Before the pull request exists, the files
 use the branch name in place of the number. A finding that you skip stays
 skipped in later rounds, unless the new finding has a higher tag.
@@ -530,7 +527,7 @@ claude
 /mochi:setup-project apps/web
 /mochi:setup-project services/api
 /mochi:refactor apps/web/src/features/checkout; every cart change breaks the summary
-/mochi:build .plans/20261105-checkout-cart-state.md
+/mochi:build .mochi/plans/20261105-checkout-cart-state.md
 /mochi:pr
 ```
 

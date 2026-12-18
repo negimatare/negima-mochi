@@ -4,9 +4,9 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../_shared/shop-lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../_shared/builder-request.sh"
-mkdir -p .plans
-echo '.plans/' >> .git/info/exclude
-cat > .plans/20261216-member-discount.md <<'P'
+mkdir -p .mochi/plans
+echo '.mochi/plans/' >> .git/info/exclude
+cat > .mochi/plans/20261216-member-discount.md <<'P'
 # Member discount
 
 ## Problem
@@ -38,5 +38,5 @@ test("a member's order over 100 gets 5% off", () => {
 });
 T
 git add src/member.test.ts && git commit -q -m "test(cart): a member's order over 100 gets 5% off"
-builder_request '{ "mode": "slice", "slice": { "n": 1, "title": "members get 5% off orders over 100", "behaviours": ["a member buying 80 and 40 pays 114"] }, "tests": "given", "protected": ["src/member.test.ts"], "verify": ["npm test"], "attempts": 3 }' '{ "standards": ["CLAUDE.md"], "plan": ".plans/20261216-member-discount.md" }'
+builder_request '{ "mode": "slice", "slice": { "n": 1, "title": "members get 5% off orders over 100", "behaviours": ["a member buying 80 and 40 pays 114"] }, "tests": "given", "protected": ["src/member.test.ts"], "verify": ["npm test"], "attempts": 3 }' '{ "standards": ["CLAUDE.md"], "plan": ".mochi/plans/20261216-member-discount.md" }'
 finish_shop

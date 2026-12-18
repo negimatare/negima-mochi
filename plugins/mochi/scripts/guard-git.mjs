@@ -129,7 +129,7 @@ const REASONS = {
     'This pushes the default branch. The mochi skills never push it: push a feature branch and open a pull request.',
   force:
     'This is a force push without --force-with-lease, which can delete commits that another person pushed. Use --force-with-lease, as the mochi pr skill does.',
-  all: 'This stages or commits every change, which can take in working state (.plans/, .reviews/, scratch files). The mochi committer skill stages by explicit path.',
+  all: 'This stages or commits every change, which can take in working state (.mochi/plans/, .mochi/reviews/, scratch files). The mochi committer skill stages by explicit path.',
   verify: 'This skips the git hooks. The mochi committer skill reports a failing hook instead.',
 };
 

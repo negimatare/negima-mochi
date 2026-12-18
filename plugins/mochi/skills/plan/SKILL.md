@@ -2,7 +2,7 @@
 name: plan
 description: Plan a non-trivial change before writing code — question the user on intent and scope, verify every fact the design rests on, write one short plan file with acceptance scenarios, have the bar-raiser challenge it once, and render an HTML view of its data flow and, for frontend changes, its screens before and after. Never writes code — an approved plan is implemented with /mochi:build. Use when the user asks to plan, design, or build a feature or a change that touches more than one place.
 argument-hint: "[what to build, plus anything already decided]"
-allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/plan-view.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs *)
+allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/plan-view.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/state-dirs.mjs *)
 user-invocable: false
 ---
 
@@ -65,12 +65,15 @@ and the one you recommend.
 
 ## 3. Write the plan
 
-Write `.plans/<date>-<short-slug>.md` at the repository root. Keep it short
+First run `node ${CLAUDE_PLUGIN_ROOT}/scripts/state-dirs.mjs ensure plans`: it
+creates `.mochi/plans/` and the `.mochi/.gitignore` that keeps it out of
+git. When it exits 1, show its reason and stop: the repository's `.mochi/`
+is not the kit's own. Then write `.mochi/plans/<date>-<short-slug>.md` at the repository root. Keep it short
 enough for the user to approve in one read: fill each section below, and
 leave out what would not change how the plan is built or approved.
 `<date>` is the day the plan is written as `YYYYMMDD` (`date +%Y%m%d`) and
 `<short-slug>` names the feature, for example
-`.plans/20261105-member-discount.md`. The view
+`.mochi/plans/20261105-member-discount.md`. The view
 files below share the name. Never another name: no `plan-` prefix, no round
 or version suffix. Revising the plan keeps its file and its date.
 
@@ -149,14 +152,14 @@ the plan`, the plan path, and the project `CLAUDE.md` path. Then:
 
 ## 5. Render the view
 
-Write `.plans/<date>-<short-slug>.view.json` from the final plan, following
+Write `.mochi/plans/<date>-<short-slug>.view.json` from the final plan, following
 [the plan view rules](references/plan-view.md), then run:
 
 ```bash
-node ${CLAUDE_SKILL_DIR}/scripts/plan-view.mjs .plans/<date>-<short-slug>.md
+node ${CLAUDE_SKILL_DIR}/scripts/plan-view.mjs .mochi/plans/<date>-<short-slug>.md
 ```
 
-It writes `.plans/<date>-<short-slug>.html`. When the layout breaks a rule, it
+It writes `.mochi/plans/<date>-<short-slug>.html`. When the layout breaks a rule, it
 names the problem and exits with an error: fix the JSON and run it again.
 
 The diagram is drawn when the flow crosses at least two components; the
@@ -169,7 +172,7 @@ The view is not a separate approval: it is shown with the plan.
 
 ## 6. Hand over
 
-Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs .plans/<date>-<short-slug>.md`.
+Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs .mochi/plans/<date>-<short-slug>.md`.
 Show the user: the bar-raiser's verdict, what changed in the plan because of
 it, and the open questions. Open the view for them (`open` on macOS,
 `xdg-open` on Linux; otherwise give its path). Then stop: this skill never
@@ -178,9 +181,9 @@ writes code.
 When the script's `split` is true, the plan is too big for one pull request
 to review well, or its Ships line names an order that one pull request
 cannot keep: say which of its `reasons` applies, and suggest
-`/mochi:split .plans/<date>-<short-slug>.md` before building, so each part
+`/mochi:split .mochi/plans/<date>-<short-slug>.md` before building, so each part
 gets its own branch and pull request. It is a suggestion, not another stop.
 
 When `/mochi:build` ran this skill, build continues once the user approves.
 Otherwise, end with the command that implements the approved plan:
-`/mochi:build .plans/<date>-<short-slug>.md`.
+`/mochi:build .mochi/plans/<date>-<short-slug>.md`.

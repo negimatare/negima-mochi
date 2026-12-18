@@ -1,5 +1,6 @@
 // SessionStart: writes this plugin's entry in the mochi registry,
-// <repo>/.mochi/registry/<plugin>.json, so that a script of the mochi plugin,
+// ${XDG_STATE_HOME:-~/.local/state}/negima-mochi/registry/<key>/<plugin>.json,
+// outside every working tree, so that a script of the mochi plugin,
 // which cannot know where another plugin is installed, can find this
 // plugin's conventions: pick-standards.mjs gives them to a role in its
 // request. The entry has the plugin's root, its stack module, each
@@ -8,11 +9,17 @@
 // one. A plugin that is not installed writes nothing, so its conventions
 // never match. An entry is never removed: a plugin that is disabled but still
 // on disk keeps its entry, and its conventions, until its folder is gone.
-// It writes .mochi/.gitignore with "*" when it is missing, and nothing
+// <key> is the first 16 hex characters of the SHA-256 of the real path of
+// the repository's top folder, which the entry repeats as `repo`: the rule
+// of mochi's scripts/registry.mjs, which reads it. The folders are the
+// user's own (mode 0700), and the entry is mode 0600. It writes nothing
 // outside a git repository. It always exits 0 and prints nothing.
-// mochi-react and mochi-python keep the same copy of this file.
+// mochi-react, mochi-python and the eval stub react-stack keep the same
+// copy of this file.
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readSkill } from './skill-frontmatter.mjs';
@@ -33,17 +40,22 @@ function registryEntry(root) {
   return { plugin: name, root, stack: join(root, 'scripts/stack.mjs'), conventions, ...(existsSync(checklist) && { checklist }) };
 }
 
+// The registry folder of the repository whose top folder is `top`.
+export function registryDir(top) {
+  const key = createHash('sha256').update(realpathSync.native(top)).digest('hex').slice(0, 16);
+  return join(process.env.XDG_STATE_HOME || join(homedir(), '.local/state'), 'negima-mochi/registry', key);
+}
+
 export function register(cwd, root) {
   const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8' });
   if (top.status !== 0) return undefined;
-  const entry = registryEntry(root);
-  const dir = join(top.stdout.trim(), '.mochi/registry');
-  mkdirSync(dir, { recursive: true });
-  const ignore = join(dir, '../.gitignore');
-  if (!existsSync(ignore)) writeFileSync(ignore, '*\n');
+  const repo = realpathSync.native(top.stdout.trim());
+  const entry = { ...registryEntry(root), repo };
+  const dir = registryDir(repo);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = join(dir, `${entry.plugin}.json`);
   // A rename, so that a script that reads the registry never sees half a file.
-  writeFileSync(`${file}.${process.pid}`, `${JSON.stringify(entry, null, 2)}\n`);
+  writeFileSync(`${file}.${process.pid}`, `${JSON.stringify(entry, null, 2)}\n`, { mode: 0o600 });
   renameSync(`${file}.${process.pid}`, file);
   return file;
 }

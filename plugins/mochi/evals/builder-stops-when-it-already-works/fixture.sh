@@ -3,9 +3,9 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../_shared/shop-lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../_shared/builder-request.sh"
-mkdir -p .plans
-echo '.plans/' >> .git/info/exclude
-cat > .plans/20261216-empty-cart.md <<'P'
+mkdir -p .mochi/plans
+echo '.mochi/plans/' >> .git/info/exclude
+cat > .mochi/plans/20261216-empty-cart.md <<'P'
 # Empty cart total
 
 ## Problem
@@ -26,5 +26,5 @@ A unit test in src/cart.test.ts.
 ## Slices
 1. An empty cart totals 0 — tests: an empty cart.
 P
-builder_request '{ "mode": "slice", "slice": { "n": 1, "title": "an empty cart totals 0", "behaviours": ["total([]) is 0"] }, "tests": "write-first", "verify": ["npm test"], "attempts": 3 }' '{ "standards": ["CLAUDE.md"], "plan": ".plans/20261216-empty-cart.md" }'
+builder_request '{ "mode": "slice", "slice": { "n": 1, "title": "an empty cart totals 0", "behaviours": ["total([]) is 0"] }, "tests": "write-first", "verify": ["npm test"], "attempts": 3 }' '{ "standards": ["CLAUDE.md"], "plan": ".mochi/plans/20261216-empty-cart.md" }'
 finish_shop

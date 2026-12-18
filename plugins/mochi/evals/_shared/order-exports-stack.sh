@@ -3,23 +3,23 @@
 # part 2's customer statement calls it, so a review of part 2 against part 1
 # finds a High bug in a line that part 1 added. Call finish_shop after it.
 source "$(dirname "${BASH_SOURCE[0]}")/shop-lib.sh"
-mkdir -p .plans
-printf '.plans/\n.reviews/\n' >> .git/info/exclude
-cat > .plans/20261102-order-exports.md <<'X'
+mkdir -p .mochi/plans
+printf '.mochi/plans/\n.mochi/reviews/\n' >> .git/info/exclude
+cat > .mochi/plans/20261102-order-exports.md <<'X'
 # Order exports — split into parts
 
 Build the parts in order, each on its own branch and pull request, each
 stacked on the part before it.
 
-1. .plans/20261102-order-exports-1-monthly-csv.md — finance downloads a month's orders.
-2. .plans/20261102-order-exports-2-customer-statement.md — support gets one customer's statement. Stacked on part 1.
+1. .mochi/plans/20261102-order-exports-1-monthly-csv.md — finance downloads a month's orders.
+2. .mochi/plans/20261102-order-exports-2-customer-statement.md — support gets one customer's statement. Stacked on part 1.
 
 Dropped with the user's agreement: nothing.
 X
-cat > .plans/20261102-order-exports-2-customer-statement.md <<'X'
+cat > .mochi/plans/20261102-order-exports-2-customer-statement.md <<'X'
 # Order exports: support's customer statement
 
-Part 2 of 2 of .plans/20261102-order-exports.md. Stacked on part 1.
+Part 2 of 2 of .mochi/plans/20261102-order-exports.md. Stacked on part 1.
 
 ## Problem
 Support cannot tell a customer how much they spent.

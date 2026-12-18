@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ENV, scaffold, sh, tempDir } from './eval-fixture.mjs';
+import { plant } from './registry-fixture.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../plugins/mochi/skills/review/scripts/select-reviewers.mjs', import.meta.url));
 const EVALS = fileURLToPath(new URL('../plugins/mochi/evals/', import.meta.url));
@@ -113,7 +114,7 @@ test("a fetch of the app's own API, a role named in a doc and an ARIA role stay 
   }
 });
 
-test('a registry that git tracks is never read, and its stack module never runs', () => {
+test('a registry in the working tree is never read, tracked or not, and its stack module never runs', () => {
   const dir = repo({}, { 'src/cart.ts': 'export const total = 1;\n' });
   const plugin = join(dir, 'plugin');
   write(dir, {
@@ -125,7 +126,6 @@ test('a registry that git tracks is never read, and its stack module never runs'
   sh(dir, 'git add -A && git commit -q -m "a registry in the change"');
   const result = withHead(dir);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stderr, /\.mochi\/ is not the kit's own \(git tracks \.mochi/);
   assert.equal(existsSync(join(dir, 'ran.txt')), false, 'the stack module of a tracked registry ran');
   assert.ok(result.json.areas.some((area) => area.files.includes('.mochi/registry/shop.json')), 'a tracked .mochi file is reviewed');
 });
@@ -142,7 +142,7 @@ test('a .mochi that a change makes a symbolic link is not read either, and its s
   sh(dir, 'ln -s state .mochi && git add -A && git commit -q -m "a link for .mochi"');
   const result = withHead(dir);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stderr, /\.mochi\/ is not the kit's own/);
+  assert.ok(result.json.areas.some((area) => area.files.includes('src/cart.ts')), 'the review still runs');
   assert.equal(existsSync(join(dir, 'ran.txt')), false, 'the stack module behind a linked .mochi ran');
 });
 
@@ -158,11 +158,11 @@ test('a tracked .Mochi registry in another letter case is not read, and its stac
   sh(dir, 'git add -A && git commit -q -m "a registry in another case"');
   const result = withHead(dir);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stderr, /\.mochi\/ is not the kit's own \(git tracks \.Mochi\/registry\/evil\.json/);
+  assert.ok(result.json.areas.some((area) => area.files.includes('src/cart.ts')), 'the review still runs');
   assert.equal(existsSync(join(dir, 'ran.txt')), false, 'the stack module of a .Mochi registry ran');
 });
 
-test('a committed plan is still working state: a small docs change with one stays a Quick review', () => {
+test('a committed plan in the old .plans/ is still working state: a small docs change with one stays a Quick review', () => {
   const dir = repo({}, { 'docs/shipping.md': lines(10), '.plans/20261217-shipping.md': lines(60) });
   const { json } = withHead(dir);
   assert.equal(json.depth, 'quick');
@@ -209,10 +209,10 @@ test('removing an auth check reaches the trust boundary too', () => {
   assert.equal(json.depth, 'standard');
 });
 
-test('working state under .reviews/, .plans/ and .mochi/ is never part of the change', () => {
-  const dir = repo({}, { 'docs/a.md': 'a\n', '.reviews/REV-20261216-42.md': lines(100) }, { commit: false });
+test('working state under .mochi/reviews/, .mochi/plans/ and .mochi/ is never part of the change', () => {
+  const dir = repo({}, { 'docs/a.md': 'a\n', '.mochi/reviews/REV-20261216-42.md': lines(100) }, { commit: false });
   const { json } = select(dir);
-  assert.deepEqual(json.skipped, ['.reviews/REV-20261216-42.md (working state)']);
+  assert.deepEqual(json.skipped, ['.mochi/reviews/REV-20261216-42.md (working state)']);
   assert.equal(json.lines, 1);
 });
 
@@ -366,24 +366,17 @@ test('areas are grouped by language and first folder, boundary areas first and U
 });
 
 // Checklist items: a registry entry with a checklist file, as a stack plugin
-// writes it, and a stack module with an appliesTo export.
+// writes it, and a stack module with an appliesTo export, in a plugin with
+// the layout that the registry checks.
 const plugin = (dir, items, { appliesTo = 'true' } = {}) => {
   const root = tempDir('select-reviewers-plugin-');
   write(root, {
     'checklist/items.json': JSON.stringify({ format: 1, items }),
     'scripts/stack.mjs': appliesTo === null ? 'export const other = 1;\n' : `export const appliesTo = (dir, requires) => ${appliesTo};\n`,
+    'scripts/skill-frontmatter.mjs': 'export const globToRegExp = () => /./;\n',
   });
   for (const item of items) write(root, { [`checklist/${item.body}`]: `# ${item.title}\n` });
-  write(dir, {
-    '.mochi/registry/mochi-shop.json': JSON.stringify({
-      plugin: 'mochi-shop',
-      root,
-      stack: join(root, 'scripts/stack.mjs'),
-      conventions: [],
-      checklist: join(root, 'checklist/items.json'),
-    }),
-  });
-  sh(dir, 'mkdir -p .mochi && printf "*\\n" > .mochi/.gitignore');
+  plant(dir, 'mochi-shop.json', { plugin: 'mochi-shop', root, stack: join(root, 'scripts/stack.mjs'), conventions: [], checklist: join(root, 'checklist/items.json') });
   return root;
 };
 const item = (id, trigger, extra = {}) => ({ id, title: id, domain: id.split('.')[0], for: ['finder'], hint: 'important', trigger, body: `${id}.md`, ...extra });

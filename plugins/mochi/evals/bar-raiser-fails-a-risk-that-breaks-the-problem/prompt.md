@@ -6,4 +6,4 @@ timeout_seconds: 900
 allowed_tools: [Read, Glob, Grep, Agent, Bash]
 ---
 
-Challenge .plans/20261102-customer-codes.md with the mochi bar-raiser. Give it the plan path and ./CLAUDE.md. Show me its verdict exactly as it reports it.
+Challenge .mochi/plans/20261102-customer-codes.md with the mochi bar-raiser. Give it the plan path and ./CLAUDE.md. Show me its verdict exactly as it reports it.

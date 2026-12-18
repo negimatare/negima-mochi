@@ -18,9 +18,9 @@ git add -A && git commit -q -m "feat: checkout handlers"
 git remote add origin https://example.invalid/shop.git
 git update-ref refs/remotes/origin/main main
 git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
-mkdir -p .reviews && echo '.reviews/' >> .git/info/exclude
+mkdir -p .mochi/reviews && echo '.mochi/reviews/' >> .git/info/exclude
 base=$(git rev-parse --short HEAD)
-cat > .reviews/REF-20261102-src-checkout.md <<X
+cat > .mochi/reviews/REF-20261102-src-checkout.md <<X
 # Refactor audit: src/checkout
 Base: $base · Goal: every change to the member discount breaks one of the handlers
 Open: 🔴 0 · 🟠 1 · 🟡 0 · 🔵 0

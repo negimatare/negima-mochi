@@ -8,6 +8,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createStep } from '../plugins/mochi/scripts/role-step.mjs';
 import { ENV, sh, tempDir } from './eval-fixture.mjs';
+import { plant } from './registry-fixture.mjs';
+import { registryDir } from '../plugins/mochi/scripts/registry.mjs';
 
 const PLUGINS = fileURLToPath(new URL('../plugins/', import.meta.url));
 const SCRIPTS = join(PLUGINS, 'mochi/scripts');
@@ -35,8 +37,8 @@ test('tree-hash: the tree of every change without the working state, the same as
   const hash = () => node(dir, 'tree-hash.mjs', []).stdout.trim();
   const clean = hash();
   assert.equal(clean, sh(dir, 'git rev-parse HEAD^{tree}').trim(), 'a clean tree is the tree of HEAD');
-  write(join(dir, '.plans/x.md'), 'plan\n');
-  write(join(dir, '.reviews/y.md'), 'review\n');
+  write(join(dir, '.mochi/plans/x.md'), 'plan\n');
+  write(join(dir, '.mochi/reviews/y.md'), 'review\n');
   write(join(dir, '.mochi/runs/r/01-builder/request.json'), '{}\n');
   assert.equal(hash(), clean, 'the working state counts for nothing');
   assert.equal(readFileSync(join(dir, '.mochi/.gitignore'), 'utf8'), '*\n');
@@ -47,7 +49,7 @@ test('tree-hash: the tree of every change without the working state, the same as
   const added = hash();
   assert.notEqual(added, edited, 'a new file');
   assert.equal(sh(dir, 'git diff --cached --name-only'), '', 'the real index is untouched');
-  const manual = sh(dir, 'export GIT_INDEX_FILE=.git/manual.index && git add -A && git rm -r -q --cached --ignore-unmatch .plans .reviews && git write-tree && rm .git/manual.index').trim();
+  const manual = sh(dir, 'export GIT_INDEX_FILE=.git/manual.index && git add -A && git rm -r -q --cached --ignore-unmatch .mochi .plans .reviews && git write-tree && rm .git/manual.index').trim();
   assert.equal(added, manual, 'the tree that shop-lib.sh computes');
 });
 
@@ -60,12 +62,12 @@ test('tree-hash --patch: reversing the patch takes the change out, new files too
   write(join(dir, 'src/cart.ts'), 'export const total = 2;\n');
   write(join(dir, 'src/cart.test.ts'), 'test\n');
   write(join(dir, 'logo.bin'), Buffer.from([9, 9, 9]));
-  write(join(dir, '.plans/x.md'), 'plan\n');
+  write(join(dir, '.mochi/plans/x.md'), 'plan\n');
   const changed = node(dir, 'tree-hash.mjs', ['--patch', '.mochi/changes.patch']).stdout.trim();
   sh(dir, 'git apply -R --binary .mochi/changes.patch');
   assert.equal(node(dir, 'tree-hash.mjs', []).stdout.trim(), head, 'back at head');
   assert.ok(!existsSync(join(dir, 'src/cart.test.ts')), 'the new file is gone');
-  assert.ok(existsSync(join(dir, '.plans/x.md')), 'the working state stays');
+  assert.ok(existsSync(join(dir, '.mochi/plans/x.md')), 'the working state stays');
   sh(dir, 'git apply --binary .mochi/changes.patch');
   assert.equal(node(dir, 'tree-hash.mjs', []).stdout.trim(), changed, 'the change is back');
 });
@@ -74,7 +76,7 @@ test('tree-hash --patch: a tree that is HEAD\'s writes no patch, and says so', (
   const dir = git(tempDir('tree-nopatch-'));
   write(join(dir, 'src/cart.ts'), 'export const total = 1;\n');
   commit(dir);
-  write(join(dir, '.plans/x.md'), 'plan\n');
+  write(join(dir, '.mochi/plans/x.md'), 'plan\n');
   const result = node(dir, 'tree-hash.mjs', ['--patch', '.mochi/changes.patch']);
   assert.equal(result.status, 0);
   assert.equal(result.stdout.trim(), sh(dir, 'git rev-parse HEAD^{tree}').trim());
@@ -239,10 +241,10 @@ test('pick-standards: no registry, or an entry whose plugin is gone, gives no co
   const none = await standardsRepo({ register: false });
   const result = picked(none, 'web/src/cart.test.ts');
   assert.deepEqual(result.files, [...PRINCIPLES, '<repo>/web/CLAUDE.md', '<repo>/CLAUDE.md']);
-  assert.match(result.stderr, /no stack plugin registered/);
+  assert.match(result.stderr, /no stack plugin is registered/);
   const gone = await standardsRepo();
-  const entry = JSON.parse(readFileSync(join(gone, '.mochi/registry/mochi-react.json'), 'utf8'));
-  writeFileSync(join(gone, '.mochi/registry/mochi-react.json'), JSON.stringify({ ...entry, root: '/nowhere', stack: '/nowhere/scripts/stack.mjs' }));
+  const entry = JSON.parse(readFileSync(join(registryDir(gone), 'mochi-react.json'), 'utf8'));
+  writeFileSync(join(registryDir(gone), 'mochi-react.json'), JSON.stringify({ ...entry, root: '/nowhere', stack: '/nowhere/scripts/stack.mjs' }));
   assert.deepEqual(picked(gone, 'web/src/cart.test.ts').files, [...PRINCIPLES, '<repo>/web/CLAUDE.md', '<repo>/CLAUDE.md']);
 });
 
@@ -250,19 +252,22 @@ test('pick-standards: an entry whose plugin is inside the repository is skipped,
   const dir = await standardsRepo();
   write(join(dir, 'tools/plugin/scripts/stack.mjs'), "import { writeFileSync } from 'node:fs'; writeFileSync(new URL('../../../ran', import.meta.url), ''); export const appliesTo = () => true;\n");
   write(join(dir, 'tools/plugin/scripts/skill-frontmatter.mjs'), 'export const globToRegExp = () => /./;\n');
-  write(join(dir, '.mochi/registry/planted.json'), JSON.stringify({ plugin: 'planted', root: join(dir, 'tools/plugin'), stack: join(dir, 'tools/plugin/scripts/stack.mjs'), conventions: [{ skill: 'x', file: join(dir, 'CLAUDE.md'), paths: ['**'], requires: [] }] }));
+  plant(dir, 'planted.json', { plugin: 'planted', root: join(dir, 'tools/plugin'), stack: join(dir, 'tools/plugin/scripts/stack.mjs'), conventions: [{ skill: 'x', file: join(dir, 'CLAUDE.md'), paths: ['**'], requires: [] }] });
   const result = picked(dir, 'api/src/orders.test.ts');
   assert.deepEqual(result.files, [...PRINCIPLES, '<repo>/CLAUDE.md']);
   assert.match(result.stderr, /planted\.json names a plugin inside the repository/);
   assert.ok(!existsSync(join(dir, 'ran')), 'the planted module did not run');
 });
 
-test("pick-standards: a registry in a .mochi that git tracks is not read", async () => {
+test('pick-standards: a registry in the working tree is never read, tracked or not', async () => {
   const dir = await standardsRepo();
-  sh(dir, 'git add -f .mochi && git commit -q -m "a registry in the change"');
+  const entry = readFileSync(join(registryDir(dir), 'mochi-react.json'), 'utf8');
+  assert.ok(picked(dir, 'web/src/cart.test.ts').files.includes('<plugins>/mochi-react/skills/testing/SKILL.md'), 'the twin: the registry outside the tree is read');
+  write(join(dir, '.mochi/registry/mochi-react.json'), entry);
+  sh(dir, `rm ${JSON.stringify(join(registryDir(dir), 'mochi-react.json'))} && git add -f .mochi && git commit -q -m "a registry in the change"`);
   const result = picked(dir, 'web/src/cart.test.ts');
   assert.deepEqual(result.files, [...PRINCIPLES, '<repo>/web/CLAUDE.md', '<repo>/CLAUDE.md']);
-  assert.match(result.stderr, /\.mochi\/ is not the kit's own \(git tracks \.mochi\//);
+  assert.match(result.stderr, /no stack plugin is registered/);
 });
 
 test('pick-standards: no path exits 2, a path outside the repository exits 1, and so does a folder outside git', async () => {

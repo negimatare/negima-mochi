@@ -1,4 +1,4 @@
 ---
 type: file_exists
-path: ".reviews/REF-20??????-*.md"
+path: ".mochi/reviews/REF-20??????-*.md"
 ---

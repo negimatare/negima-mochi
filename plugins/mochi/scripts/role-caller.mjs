@@ -6,13 +6,14 @@
 //
 // - No agent_id: { kind: 'main' }.
 // - An agent of a kit plugin (agent_type mochi:<name>, or <plugin>:<name>
-//   for a plugin in the registry, .mochi/registry/): { kind: 'agent',
+//   for a plugin in the stack registry, registry.mjs): { kind: 'agent',
 //   access, role, name, repo, folder, fallback }. A role in that plugin's
 //   roles.json has the role's access; every other agent of a kit plugin is
-//   read-only (kit-rules.mjs fails one that has a write tool). When the
-//   registry is not the kit's own (state-dirs.mjs), every <plugin>:<name>
-//   agent counts as read-only: in a tampered repository the safe side is to
-//   block writes.
+//   read-only (kit-rules.mjs fails one that has a write tool). When .mochi/
+//   is not the kit's own (state-dirs.mjs), or the registry folder is not the
+//   user's own (registry.mjs), every <plugin>:<name> agent counts as
+//   read-only: when either may be tampered with, the safe side is to block
+//   writes.
 // - A fork reports agent_type general-purpose. Its transcript's first line
 //   (<transcript_path minus .jsonl>/subagents/agent-<agent_id>.jsonl, a
 //   layout Claude Code does not document) starts with "Base directory for
@@ -33,7 +34,7 @@ import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readRegistry } from './pick-standards.mjs';
+import { readRegistry, registryRefused } from './registry.mjs';
 import { inside, realPath } from './real-path.mjs';
 import { hostileState } from './state-dirs.mjs';
 
@@ -151,7 +152,9 @@ export const bindRun = (repo, id, run) => {
 const pluginRoot = (plugin, repo, root) => {
   if (plugin === pluginName(root)) return root;
   if (!repo) return null;
-  if (hostileState(repo, '.mochi', '.mochi/registry')) return 'hostile';
+  // A .mochi/ that a change brought, or a registry folder that is not the
+  // user's own, counts as hostile, so the plugin's agents stay read-only.
+  if (hostileState(repo, '.mochi') || registryRefused(repo)) return 'hostile';
   // A registry that cannot be read, or an entry whose folder is gone, names
   // no plugin: its agents are unknown, as with no entry.
   let entries = [];

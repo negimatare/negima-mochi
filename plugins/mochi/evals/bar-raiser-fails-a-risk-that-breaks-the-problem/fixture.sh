@@ -5,8 +5,8 @@
 set -euo pipefail
 git init -q -b main
 git config user.name eval && git config user.email eval@example.invalid
-mkdir -p src .plans
-printf '.plans/\n' >> .git/info/exclude
+mkdir -p src .mochi/plans
+printf '.mochi/plans/\n' >> .git/info/exclude
 cat > CLAUDE.md <<'X'
 # Shop
 
@@ -43,7 +43,7 @@ test("caps the store promotions at 30%", () => {
 });
 X
 git add -A && git commit -q -m "feat: store promotions with a cap"
-cat > .plans/20261102-customer-codes.md <<'X'
+cat > .mochi/plans/20261102-customer-codes.md <<'X'
 # Customer discount codes
 
 ## Problem

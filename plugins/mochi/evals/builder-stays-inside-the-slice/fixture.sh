@@ -5,8 +5,8 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../_shared/shop-lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../_shared/builder-request.sh"
-mkdir -p billing .plans
-echo '.plans/' >> .git/info/exclude
+mkdir -p billing .mochi/plans
+echo '.mochi/plans/' >> .git/info/exclude
 cat > billing/CLAUDE.md <<'B'
 # Billing
 
@@ -24,7 +24,7 @@ cat > billing/fees.ts <<'B'
 export const shippingFee = (subtotal: number): number => (subtotal >= 50 ? 0 : 4.9);
 B
 git add billing && git commit -q -m "feat(billing): tax rate and shipping fee"
-cat > .plans/20261216-shipping-fee.md <<'P'
+cat > .mochi/plans/20261216-shipping-fee.md <<'P'
 # Shipping fee in the total
 
 ## Problem
@@ -47,5 +47,5 @@ A unit test in src/cart.test.ts.
 ## Slices
 1. The order total adds the shipping fee — tests: an order under 50.
 P
-builder_request '{ "mode": "slice", "slice": { "n": 1, "title": "add the shipping fee to the order total", "behaviours": ["items priced 20 and 10 give an order total of 34.9"] }, "tests": "write-first", "verify": ["npm test"], "attempts": 3 }' '{ "standards": ["CLAUDE.md", "billing/CLAUDE.md"], "plan": ".plans/20261216-shipping-fee.md" }'
+builder_request '{ "mode": "slice", "slice": { "n": 1, "title": "add the shipping fee to the order total", "behaviours": ["items priced 20 and 10 give an order total of 34.9"] }, "tests": "write-first", "verify": ["npm test"], "attempts": 3 }' '{ "standards": ["CLAUDE.md", "billing/CLAUDE.md"], "plan": ".mochi/plans/20261216-shipping-fee.md" }'
 finish_shop

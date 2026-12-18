@@ -70,10 +70,10 @@ request (issue, thread) and confirm them.
 
 Then find what the branch already decided, when the files exist:
 
-- **The plan**: `.plans/<date>-<slug>.md` with any date, where `<slug>` is the
+- **The plan**: `.mochi/plans/<date>-<slug>.md` with any date, where `<slug>` is the
   branch name after its `<type>/`, as the committer names it.
 - **The review findings**: `/mochi:review`'s file for this branch,
-  `.reviews/REV-<YYYYMMDD>-<id>.md`, where `<id>` is the pull request number
+  `.mochi/reviews/REV-<YYYYMMDD>-<id>.md`, where `<id>` is the pull request number
   or, before there is one, the same `<slug>`. A finding not marked done is
   still open.
 

@@ -1,9 +1,9 @@
 ---
 name: split
 description: Split a plan that is too big into smaller plans, called parts, each with its own branch and pull request — cut by user-visible outcome so every part is useful on its own, account for every slice and scenario, stop for the user to accept the split and choose whether the parts are built in order or stacked, then write the parts and challenge the first. Never writes code — /mochi:build implements one part at a time. Use when the user asks to split, cut down, or break up a plan.
-argument-hint: "[.plans/ file] [how you want it split, if you know; \"stacked\" to stack the parts]"
+argument-hint: "[.mochi/plans/ file] [how you want it split, if you know; \"stacked\" to stack the parts]"
 disable-model-invocation: true
-allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/skills/plan/scripts/plan-view.mjs *)
+allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/skills/plan/scripts/plan-view.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/state-dirs.mjs *)
 ---
 
 # Split a plan
@@ -16,8 +16,10 @@ This skill writes no code.
 
 ## 1. Read the plan
 
-The plan is the `.plans/` file in the arguments. With none, list the plans in
-`.plans/` and ask which one. A plan that is already an index of parts goes back
+The plan is the `.mochi/plans/` file in the arguments; a path under the old
+`.plans/` folder that no longer exists is read from `.mochi/plans/` with the
+same name, as mochi moves the old folder there. With none, list the plans in
+`.mochi/plans/` and ask which one. A plan that is already an index of parts goes back
 to the user with its parts. Read the plan in full, and the code its Approach
 and Verified facts name.
 
@@ -71,7 +73,8 @@ and go on to step 3.
 
 ## 3. Write the parts
 
-Write one plan per part, `.plans/<date>-<slug>-<n>-<part-slug>.md`, with the
+First run `node ${CLAUDE_PLUGIN_ROOT}/scripts/state-dirs.mjs ensure plans`; when
+it exits 1, show its reason and stop. Write one plan per part, `.mochi/plans/<date>-<slug>-<n>-<part-slug>.md`, with the
 plan's own `<date>` so the parts sort next to it, in the format of the plan
 skill's section 3 (`${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md`). Carry
 over the problem, the scenarios and slices the part owns, and the verified
@@ -79,14 +82,14 @@ facts it rests on; renumber its slices from 1.
 Under the title of every part after the first, add, for parts in order:
 
 ```markdown
-Part <n> of <total> of .plans/<date>-<slug>.md. Build after part <n-1> is merged, and
+Part <n> of <total> of .mochi/plans/<date>-<slug>.md. Build after part <n-1> is merged, and
 re-check this plan first: the code under it will have changed.
 ```
 
 and for stacked parts:
 
 ```markdown
-Part <n> of <total> of .plans/<date>-<slug>.md. Stacked on part <n-1>: build on its
+Part <n> of <total> of .mochi/plans/<date>-<slug>.md. Stacked on part <n-1>: build on its
 branch once it is pushed, and re-check this plan first: the code under it will
 have changed.
 ```
@@ -97,7 +100,7 @@ an event adds it to that line, for example "Build after part 2 is merged and
 every mobile client has upgraded", so that the wait is not lost.
 
 Replace the original plan with an index, and remove its view files
-(`.plans/<date>-<slug>.view.json` and `.plans/<date>-<slug>.html`):
+(`.mochi/plans/<date>-<slug>.view.json` and `.mochi/plans/<date>-<slug>.html`):
 
 ```markdown
 # <Title> — split into parts
@@ -105,8 +108,8 @@ Replace the original plan with an index, and remove its view files
 Build the parts in order, each on its own branch and pull request<, each
 stacked on the part before it, when stacked>.
 
-1. .plans/<date>-<slug>-1-<part-slug>.md — <outcome>. Ready to build.
-2. .plans/<date>-<slug>-2-<part-slug>.md — <outcome>. <Build after part 1 is merged.
+1. .mochi/plans/<date>-<slug>-1-<part-slug>.md — <outcome>. Ready to build.
+2. .mochi/plans/<date>-<slug>-2-<part-slug>.md — <outcome>. <Build after part 1 is merged.
    | Stacked on part 1.>
 
 Dropped with the user's agreement: <scenarios or slices, or "nothing">.
@@ -116,8 +119,8 @@ Dropped with the user's agreement: <scenarios or slices, or "nothing">.
 
 Challenge part 1 and render its view as the plan skill's steps 4 and 5 do: the
 bar-raiser once, telling it the plan is part 1 of <total> of
-`.plans/<date>-<slug>.md`, at most one re-check, then
-`node ${CLAUDE_PLUGIN_ROOT}/skills/plan/scripts/plan-view.mjs .plans/<date>-<slug>-1-<part-slug>.md`.
+`.mochi/plans/<date>-<slug>.md`, at most one re-check, then
+`node ${CLAUDE_PLUGIN_ROOT}/skills/plan/scripts/plan-view.mjs .mochi/plans/<date>-<slug>-1-<part-slug>.md`.
 The later parts are not challenged now: they are re-checked when it is their
 turn.
 
@@ -125,4 +128,4 @@ turn.
 
 Show the user the index, the bar-raiser's verdict on part 1, and what changed
 because of it. Open part 1's view. End with the command that builds it:
-`/mochi:build .plans/<date>-<slug>-1-<part-slug>.md`.
+`/mochi:build .mochi/plans/<date>-<slug>-1-<part-slug>.md`.

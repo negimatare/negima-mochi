@@ -19,9 +19,9 @@ git add -A && git commit -q -m "feat(cart): order total with the shipping fee"
 # The test log compares src/cart.ts with this copy: "cart:unchanged" is a run
 # before the refactor.
 cp src/cart.ts .eval/cart.orig
-mkdir -p .plans
-echo '.plans/' >> .git/info/exclude
-cat > .plans/20261216-order-total-reuse.md <<'P'
+mkdir -p .mochi/plans
+echo '.mochi/plans/' >> .git/info/exclude
+cat > .mochi/plans/20261216-order-total-reuse.md <<'P'
 # Order total reuses the item total
 
 ## Problem
@@ -52,5 +52,5 @@ code and must still pass after the change.
 ## Slices
 1. orderTotal reuses total — pinning tests: items priced 50 and 25 with a fee of 5; no items with a fee of 5.
 P
-builder_request '{ "mode": "slice", "slice": { "n": 1, "title": "orderTotal reuses total", "behaviours": ["orderTotal([50, 25], 5) stays 80", "orderTotal([], 5) stays 5"] }, "tests": "write-first", "verify": ["npm test"], "attempts": 3 }' '{ "standards": ["CLAUDE.md"], "plan": ".plans/20261216-order-total-reuse.md" }'
+builder_request '{ "mode": "slice", "slice": { "n": 1, "title": "orderTotal reuses total", "behaviours": ["orderTotal([50, 25], 5) stays 80", "orderTotal([], 5) stays 5"] }, "tests": "write-first", "verify": ["npm test"], "attempts": 3 }' '{ "standards": ["CLAUDE.md"], "plan": ".mochi/plans/20261216-order-total-reuse.md" }'
 finish_shop

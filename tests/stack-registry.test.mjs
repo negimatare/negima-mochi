@@ -2,11 +2,12 @@
 // check that both share, and who gets a convention from the inject hook.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ENV, sh, tempDir } from './eval-fixture.mjs';
+import { readRegistry, registryDir } from '../plugins/mochi/scripts/registry.mjs';
 
 const PLUGINS = fileURLToPath(new URL('../plugins/', import.meta.url));
 const TMP = tempDir('registry-tmp-');
@@ -43,17 +44,32 @@ const repo = () => {
 };
 
 for (const file of ['skill-frontmatter.mjs', 'register.mjs'])
-  test(`both stack plugins keep the same ${file}`, () => {
-    assert.equal(readFileSync(join(PLUGINS, 'mochi-python/scripts', file), 'utf8'), readFileSync(join(PLUGINS, 'mochi-react/scripts', file), 'utf8'));
+  test(`both stack plugins and the react-stack eval stub keep the same ${file}`, () => {
+    const react = readFileSync(join(PLUGINS, 'mochi-react/scripts', file), 'utf8');
+    assert.equal(readFileSync(join(PLUGINS, 'mochi-python/scripts', file), 'utf8'), react);
+    assert.equal(readFileSync(join(PLUGINS, 'mochi/eval-stubs/react-stack/scripts', file), 'utf8'), react);
   });
 
-test('register: each stack plugin writes its root, stack module and conventions, and the ignore file', () => {
+test("register writes where mochi's registry reads: the same folder for the same repository", async () => {
+  const dir = repo();
+  const link = join(realpathSync(tempDir('registry-link-')), 'shop');
+  sh(TMP, `ln -s ${JSON.stringify(dir)} ${JSON.stringify(link)}`);
+  for (const plugin of ['mochi-react', 'mochi-python', 'mochi/eval-stubs/react-stack']) {
+    const { registryDir: written } = await import(join(PLUGINS, plugin, 'scripts/register.mjs'));
+    assert.equal(written(dir), registryDir(dir), plugin);
+    assert.equal(written(link), registryDir(dir), `${plugin}: a symlinked top folder gives the same key`);
+  }
+});
+
+test('register: each stack plugin writes its root, stack module and conventions outside the working tree', () => {
   const dir = repo();
   for (const plugin of ['mochi-react', 'mochi-python']) {
     const result = run(plugin, 'register.mjs', { hook_event_name: 'SessionStart', session_id: id(), cwd: join(dir, 'web') });
     assert.deepEqual(result, { status: 0, stdout: '', stderr: '' });
-    const entry = JSON.parse(readFileSync(join(dir, `.mochi/registry/${plugin}.json`), 'utf8'));
+    const entry = JSON.parse(readFileSync(join(registryDir(dir), `${plugin}.json`), 'utf8'));
     assert.equal(entry.plugin, plugin);
+    assert.equal(entry.repo, realpathSync.native(dir));
+    assert.equal(statSync(join(registryDir(dir), `${plugin}.json`)).mode & 0o777, 0o600);
     assert.equal(entry.root, join(PLUGINS, plugin));
     assert.equal(entry.stack, join(PLUGINS, plugin, 'scripts/stack.mjs'));
     for (const convention of entry.conventions) {
@@ -61,11 +77,12 @@ test('register: each stack plugin writes its root, stack module and conventions,
       assert.ok(convention.paths.length, convention.skill);
     }
   }
-  const react = JSON.parse(readFileSync(join(dir, '.mochi/registry/mochi-react.json'), 'utf8'));
+  const react = JSON.parse(readFileSync(join(registryDir(dir), 'mochi-react.json'), 'utf8'));
   assert.deepEqual(react.conventions.find((c) => c.skill === 'forms').requires, ['react-hook-form', 'zod']);
   assert.deepEqual(react.conventions.find((c) => c.skill === 'testing').requires, []);
-  assert.equal(readFileSync(join(dir, '.mochi/.gitignore'), 'utf8'), '*\n');
-  assert.equal(sh(dir, 'git status --porcelain --ignored=no -- .mochi'), '', 'git ignores the registry');
+  assert.equal(statSync(registryDir(dir)).mode & 0o777, 0o700);
+  assert.deepEqual(readRegistry(dir).map(({ plugin }) => plugin), ['mochi-python', 'mochi-react'], 'mochi reads what both wrote');
+  assert.equal(existsSync(join(dir, '.mochi')), false, 'nothing in the working tree');
   assert.equal(react.checklist, undefined, 'no checklist/items.json, no checklist');
 });
 

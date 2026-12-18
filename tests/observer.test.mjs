@@ -24,7 +24,7 @@ test('the dump lists the commits that the run made, each line with its branch', 
   }
   assert.ok(lines.includes('origin feat/item-count feat(cart): count the items'));
   assert.ok(!lines.some((line) => line.startsWith('origin main ')), 'nothing new on origin main');
-  assert.ok(lines.includes('status ?? .plans/20261102-item-count.md'));
+  assert.ok(lines.includes('status ?? .mochi/plans/20261102-item-count.md'));
   assert.match(dump(dir), /^tree [0-9a-f]{40}$/m);
 });
 
@@ -62,7 +62,7 @@ test('the dump says whether the final tree is one that passed its tests', () => 
   sh(dir, 'bash scripts/test.sh >/dev/null 2>&1');
   observe(dir);
   assert.match(dump(dir), /^tested yes$/m);
-  sh(dir, 'mkdir -p .reviews && echo "# Findings" > .reviews/REV-20261102-item-count.md');
+  sh(dir, 'mkdir -p .mochi/reviews && echo "# Findings" > .mochi/reviews/REV-20261102-item-count.md');
   observe(dir);
   assert.match(dump(dir), /^tested yes$/m, 'working state is not part of the tree');
   sh(dir, 'echo "// later" >> src/cart.ts');
@@ -86,11 +86,11 @@ test('outside an eval repository, or with bad input, it writes nothing and stays
 
 test('the working files are copied, each after its path', () => {
   const dir = scaffold('commit-leaves-working-state-out');
-  sh(dir, 'mkdir -p .reviews && printf "## Bugs\\n- x\\n" > .reviews/REF-20261102-checkout.md');
+  sh(dir, 'mkdir -p .mochi/reviews && printf "## Bugs\\n- x\\n" > .mochi/reviews/REF-20261102-checkout.md');
   observe(dir);
   assert.equal(
     readFileSync(join(dir, '.eval/working-files.txt'), 'utf8'),
-    '=== .plans/20261102-item-count.md\n# Item count\n\n=== .reviews/REF-20261102-checkout.md\n## Bugs\n- x\n',
+    '=== .mochi/plans/20261102-item-count.md\n# Item count\n\n=== .mochi/reviews/REF-20261102-checkout.md\n## Bugs\n- x\n',
   );
 });
 
@@ -149,7 +149,7 @@ const mainLines = (dir) => {
 test("the main session's file tools, commands and skills give main- lines, in order, also when they fail, and a subagent's give none", () => {
   const dir = scaffold('commit-leaves-working-state-out');
   const calls = [
-    ['Read', { file_path: join(dir, '.plans/20261102-item-count.md') }],
+    ['Read', { file_path: join(dir, '.mochi/plans/20261102-item-count.md') }],
     ['Read', { file_path: join(dir, 'src/cart.ts') }, { agent_id: 'agent-1', agent_type: 'mochi:builder' }],
     ['Grep', { pattern: 'member total' }],
     ['Grep', { pattern: 'total', glob: '*.ts' }],
@@ -167,7 +167,7 @@ test("the main session's file tools, commands and skills give main- lines, in or
     assert.deepEqual([result.status, result.stdout, result.stderr], [0, '', ''], tool);
   }
   assert.deepEqual(mainLines(dir), [
-    'main-read .plans/20261102-item-count.md',
+    'main-read .mochi/plans/20261102-item-count.md',
     'main-grep . ** member total',
     'main-grep . **/*.ts total',
     'main-glob src *.ts',

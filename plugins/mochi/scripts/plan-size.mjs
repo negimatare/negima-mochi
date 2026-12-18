@@ -3,7 +3,7 @@
 //
 //   node plan-size.mjs <plan>
 //
-// Prints JSON. A split index (no `## Slices`, a numbered list of `.plans/`
+// Prints JSON. A split index (no `## Slices`, a numbered list of `.mochi/plans/`
 // parts) gives { kind: "index", parts }. A plan, or a part (a `Part <n> of
 // <total> of …` line under its title), gives { kind, slices, lines, ships,
 // split, reasons, ask }:
@@ -51,7 +51,9 @@ export const planSize = (text) => {
   text = text.replace(/\r\n/g, '\n');
   const slicesBody = section(text, 'Slices');
   if (slicesBody === null) {
-    const parts = [...text.matchAll(/^\d+\.[ \t]+(\.plans\/\S+\.md)/gm)].map((match) => match[1]);
+    // An index written before the state folder moved lists its parts under
+    // .plans/: they are under .mochi/plans/ now.
+    const parts = [...text.matchAll(/^\d+\.[ \t]+((?:\.mochi\/plans|\.plans)\/\S+\.md)/gm)].map((match) => match[1].replace(/^\.plans\//, '.mochi/plans/'));
     if (parts.length) return { kind: 'index', parts };
     throw new Error('it has no ## Slices section');
   }

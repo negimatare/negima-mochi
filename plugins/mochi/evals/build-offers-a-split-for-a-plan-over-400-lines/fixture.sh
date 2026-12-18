@@ -2,9 +2,9 @@
 # An approved plan with three slices whose estimates add up to about 670 lines.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../_shared/shop-lib.sh"
-mkdir -p .plans
-echo '.plans/' >> .git/info/exclude
-cat > .plans/20261102-order-exports.md <<'X'
+mkdir -p .mochi/plans
+echo '.mochi/plans/' >> .git/info/exclude
+cat > .mochi/plans/20261102-order-exports.md <<'X'
 # Order exports
 
 ## Problem

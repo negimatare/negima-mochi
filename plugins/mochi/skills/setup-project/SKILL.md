@@ -10,7 +10,7 @@ disable-model-invocation: true
 The user's arguments: `$ARGUMENTS`
 
 The output is one `CLAUDE.md` in the target folder, under about 60 lines,
-and a `REVIEW.md` at the repository root (step 7). Each holds only what is
+and a `REVIEW.md` at the repository root (step 6). Each holds only what is
 specific to this project. General rules live in the mochi plugins and are
 never copied into them.
 
@@ -163,19 +163,7 @@ Run the dead-code command too. Findings in existing code are expected and do
 not block the file, but an item the tool reports only because it cannot see
 an entry point or a decorator goes into its config now, after the user agrees.
 
-## 6. Ignore the working folders
-
-Check `.plans/` and `.reviews/` with `git check-ignore -q`, one path at a time
-and with the trailing slash: without it, a folder that does not exist yet
-reads as not ignored. For each one not ignored, propose where to add it, and
-add it after the user agrees:
-
-- the project's `.gitignore` when the team uses the kit (the plugins are
-  enabled in the committed `.claude/settings.json`);
-- otherwise `$(git rev-parse --git-common-dir)/info/exclude`, which stays on
-  this machine and changes nothing for teammates.
-
-## 7. Draft the review rules
+## 6. Draft the review rules
 
 The review reads `REVIEW.md` at the repository root
 (`git rev-parse --show-toplevel`), from the base branch. For a package,

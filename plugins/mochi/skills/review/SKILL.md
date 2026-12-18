@@ -100,9 +100,8 @@ the ID as it is (`file-downloads` gives `file-downloads`). Run, from the reposit
 
 with `--from <branch slug>` when a pull request now exists, so a file
 started on the branch moves to its number. Every later command takes the
-same `--id`. The script writes `.reviews/REV-<date>-<id>.json` and its
-rendered `.md`; never edit either one by hand. When `ignored` is false, tell
-the user once that `.reviews/` is not ignored by git.
+same `--id`. The script writes `.mochi/reviews/REV-<date>-<id>.json` and its
+rendered `.md`; never edit either one by hand.
 
 When `created` is false, this is a resumed review. Its output gives the
 `depth` (raised when you asked for more than it had; it never goes down),
@@ -346,7 +345,7 @@ review.
 ## 7. Fix round
 
 On a pull request that another person wrote, edit no file outside
-`.reviews/`. Offer the comments of step 8 instead, with the findings that
+`.mochi/reviews/`. Offer the comments of step 8 instead, with the findings that
 the user picks.
 
 Otherwise, fix what the user picks, offering the Important findings first.

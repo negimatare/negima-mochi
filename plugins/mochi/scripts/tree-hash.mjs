@@ -1,5 +1,5 @@
 // The hash of the working tree as a commit of every change would record it,
-// without the working state in .plans/ and .reviews/: the tree that `git add
+// without the working state in .mochi/plans/ and .mochi/reviews/: the tree that `git add
 // -A` writes, through a temporary index, so the real index and the files
 // stay as they are. A role that verified its change gives this hash with its
 // result, and the committer skips the checks that already passed on the same
@@ -18,7 +18,8 @@ import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync, statSync, ut
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const WORKING_STATE = ['.plans', '.reviews'];
+// The kit's state folder, and the old folders of a repository not moved yet.
+const WORKING_STATE = ['.mochi', '.plans', '.reviews'];
 
 const plainGit = (root) => (args, options = {}) =>
   execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 30, ...options }).replace(/\n$/, '');

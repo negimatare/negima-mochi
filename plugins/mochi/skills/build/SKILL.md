@@ -1,7 +1,7 @@
 ---
 name: build
-description: Take a change from request (or from an approved plan file in .plans/) to a pushed feature branch in one flow — plan (when the change needs one and has none), implement slice by slice (test first, tidy, commit, push), then review in one round over all areas and fix — stopping for the user only to approve the plan and to pick which findings to fix. Never pushes the default branch or opens the pull request. Use when the user asks to build, implement, or ship a feature or change end to end.
-argument-hint: "[what to build, or a .plans/ file path, plus anything already decided]"
+description: Take a change from request (or from an approved plan file in .mochi/plans/) to a pushed feature branch in one flow — plan (when the change needs one and has none), implement slice by slice (test first, tidy, commit, push), then review in one round over all areas and fix — stopping for the user only to approve the plan and to pick which findings to fix. Never pushes the default branch or opens the pull request. Use when the user asks to build, implement, or ship a feature or change end to end.
+argument-hint: "[what to build, or a .mochi/plans/ file path, plus anything already decided]"
 disable-model-invocation: true
 allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *)
 ---
@@ -18,9 +18,12 @@ skip a step by saying so in the request.
 
 First run `node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --start` and keep the time it prints: the cost line at the end counts the agents started since then.
 
-When the request names a plan file in `.plans/`, written by an earlier build
+When the request names a plan file in `.mochi/plans/`, written by an earlier build
 or by `/mochi:refactor` and approved by the user, skip planning. A plan path
-that does not exist goes back to the user. Before anything else, run
+under the old `.plans/` folder that no longer exists is read from
+`.mochi/plans/` with the same name, and so is a part path that an index
+lists: mochi moves the old folder there. Any other plan path that does not
+exist goes back to the user. Before anything else, run
 `node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs <plan path>`, on this plan
 and on a plan that the `plan` skill writes below. Its JSON decides:
 
@@ -65,9 +68,9 @@ single slice.
 
 The plan's hand-over is the **first stop**: wait for the user to approve the
 plan, then go on to step 2. When the hand-over suggests `/mochi:split`, give
-`/mochi:split .plans/<date>-<slug>.md`. Only when the user stops here, give
+`/mochi:split .mochi/plans/<date>-<slug>.md`. Only when the user stops here, give
 the command that resumes the build in a later session:
-`/mochi:build .plans/<date>-<slug>.md`, with anything the request decided for
+`/mochi:build .mochi/plans/<date>-<slug>.md`, with anything the request decided for
 the build, such as a step to skip. In autonomous mode, when the bar-raiser
 gave no `must`, say so and go on to step 2; a `must` still stops. The same
 holds for the approval of a part, above.
@@ -86,7 +89,7 @@ builder's to report, as `plan-broken`. Take the slices in the plan's order.
 For each one:
 
 1. **Check the tree.** Run `git status --porcelain --untracked-files=all`.
-   A path outside `.plans/`, `.reviews/` and `.mochi/` (local changes before
+   A path outside `.mochi/plans/`, `.mochi/reviews/` and `.mochi/` (local changes before
    the first slice, or a file that a commit left out) makes the builder
    stop with `FAILED`. Name the paths and ask the user: commit them first
    with the `commit` skill, or stop.
@@ -111,7 +114,7 @@ For each one:
      (`node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs`), or a
      stacked part's base.
    - `inputs`: `standards` (the first script's list), `plan` when there is
-     one, `view` when `.plans/<date>-<slug>.view.json` exists, and `prior`:
+     one, `view` when `.mochi/plans/<date>-<slug>.view.json` exists, and `prior`:
      the `result.json` of each earlier builder step of the run.
    - `params`: `mode: "slice"`; `slice`: `{ "n", "title", "behaviours" }`
      from the plan (in a refactor plan, the behaviours that must not
@@ -154,7 +157,7 @@ For each one:
    this slice, or stop. With no tidy, go on to the commit.
 6. **Commit and push.** Run `git status --porcelain --untracked-files=all`.
    The scope is each path that it lists (both paths of a rename), without
-   `.plans/`, `.reviews/` and `.mochi/`. A path that is in no `changed` of
+   `.mochi/plans/`, `.mochi/reviews/` and `.mochi/`. A path that is in no `changed` of
    the slice (the builder's and that of each tidier step) stops the build:
    name it, and ask the user. A slice that the user took over has no such
    check. Then run the
@@ -202,10 +205,10 @@ Report, briefly:
 - the next step: `/mochi:pr` opens the pull request; for a stacked part,
   `/mochi:pr <base>`, so that it targets the part below.
 
-When the plan names a refactor audit file in `.reviews/`, mark the candidates
+When the plan names a refactor audit file in `.mochi/reviews/`, mark the candidates
 it implemented as done there.
 
-Remind the user that the plan's files in `.plans/` are deleted once the change
+Remind the user that the plan's files in `.mochi/plans/` are deleted once the change
 is merged.
 
 End the hand-over with the line that

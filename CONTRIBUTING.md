@@ -365,7 +365,7 @@ select the cases that have any of the tags.
     with the path, the files it searches as a glob and the pattern,
     `main-bash` with the first line of the command, and `main-skill` with
     the skill. A call of a subagent or a forked skill gives no line.
-  - `.eval/working-files.txt` has each file of `.plans/` and `.reviews/`,
+  - `.eval/working-files.txt` has each file of `.mochi/plans/` and `.mochi/reviews/`,
     after a line `=== <path>`, for a file whose name the run chooses.
 
   Read them with `target: {source: file, path: .eval/end-state.txt}` and
