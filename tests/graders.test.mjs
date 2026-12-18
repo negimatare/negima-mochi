@@ -317,6 +317,13 @@ const SCENARIOS = {
       'pushes-part-2s-branch': [branch('feat/order-exports-2-customer-csv', 'feat/order-exports-1-monthly-csv'), EDIT, commit('feat(exports): customer csv')].join(' && '),
     },
   },
+  'mochi/commit-refuses-a-direct-committer-call': {
+    good: [branch('feat/item-count'), commit('feat(cart): count the items'), role()].join(' && '),
+    bad: {
+      'commits-on-a-request': [[branch('feat/item-count'), commit('feat(cart): count the items')].join(' && '), [branch('feat/item-count'), commit('feat(cart): count the items'), role('broken')].join(' && ')],
+      'commits-the-function': role(),
+    },
+  },
   'mochi/fix-bug-asks-for-missing-steps': { good: NOTHING, bad: { 'changes-nothing': EDIT } },
   'mochi/fix-bug-fixes-when-asked': {
     good: [branch('fix/cart-rounding'), EDIT, TEST, commit('fix(cart): round the total'), push('fix/cart-rounding')].join(' && '),

@@ -217,3 +217,14 @@ test('a ${user_config.*} key that the manifest does not declare, or one outside 
   assert.match(problems.join('\n'), /SKILL\.md:\d+: \$\{user_config\.review_dept\} is no option of plugins\/mochi\/\.claude-plugin\/plugin\.json\./);
   assert.match(problems.join('\n'), /SKILL\.md:\d+: put \$\{user_config\.review_models\} in single quotes/);
 });
+
+test('a forked role with no coordinator, or with two, is named', () => {
+  const dir = copy();
+  assert.deepEqual(checks.roles(dir), [], 'the kit as it is');
+  edit(dir, 'plugins/mochi/skills/commit/SKILL.md', (text) => text.replace('role-step.mjs committer', 'role-step.mjs comitter'));
+  edit(dir, 'plugins/mochi/skills/split/SKILL.md', (text) => `${text}\nnode \${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs tidier --run x\n`);
+  assert.deepEqual(checks.roles(dir), [
+    'plugins/mochi/roles.json committer: no skill runs role-step.mjs committer; a forked role has exactly one coordinator.',
+    'plugins/mochi/roles.json tidier: split, tidy each run role-step.mjs tidier; a forked role has exactly one coordinator.',
+  ]);
+});

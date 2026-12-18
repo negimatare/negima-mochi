@@ -8,6 +8,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { coordinatorsOf } from '../plugins/mochi/scripts/gate-forked-roles.mjs';
 import { validate } from '../plugins/mochi/scripts/json-schema.mjs';
 
 const PLUGINS = ['mochi', 'mochi-react', 'mochi-python'];
@@ -308,6 +309,12 @@ export const checks = {
         if (role.kind === 'fixed' && fields.effort !== role.effort) problems.push(`${file}: effort is ${fields.effort ?? 'not set'}; roles.json gives ${role.effort} for the ${id}.`);
         if (role.kind === 'routed' && fields.effort !== undefined) problems.push(`${file}: effort is ${fields.effort}; a routed role takes the effort of its caller, so it sets none.`);
         if (skill && fields.context !== 'fork') problems.push(`${file}: context is ${fields.context ?? 'not set'}; the ${id} runs forked.`);
+        // The forked-role gate names the one coordinator of a forked role.
+        if (skill) {
+          const coordinators = coordinatorsOf(id, join(root, 'plugins', plugin));
+          if (coordinators.length !== 1)
+            problems.push(`${at}: ${coordinators.length ? `${coordinators.join(', ')} each run` : 'no skill runs'} role-step.mjs ${id}; a forked role has exactly one coordinator.`);
+        }
         for (const pattern of role.evals) {
           const match = new RegExp(`^${pattern.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
           if (!cases.some((name) => match.test(name))) problems.push(`${at}: no eval case of ${plugin} matches ${pattern}.`);

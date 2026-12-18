@@ -95,14 +95,17 @@ files a review skips.
 
 | Plugin | Contents |
 |---|---|
-| `mochi` | The workflows, the working principles, the generic reviewers and a dependency policy. It works with all languages. |
-| `mochi-react` | Conventions, reviewers, and lint and test hooks for React with Fluent UI v9 and Griffel. It has no commands. It extends the `mochi` workflows. |
-| `mochi-python` | Conventions, reviewers, and lint and test hooks for FastAPI services: vertical slices (each with a Cosmic Python domain model inside), REST rules and a committed OpenAPI spec. It has no commands. It extends the `mochi` workflows. |
+| `mochi` | The workflows, the working principles, the review roles and checklist items, and a dependency policy. It works with all languages. |
+| `mochi-react` | Conventions, review checklist items, and lint and test hooks for React with Fluent UI v9 and Griffel. It has no commands. It extends the `mochi` workflows. |
+| `mochi-python` | Conventions, review checklist items, and lint and test hooks for FastAPI services: vertical slices (each with a Cosmic Python domain model inside), REST rules and a committed OpenAPI spec. It has no commands. It extends the `mochi` workflows. |
 
 The kit adds no MCP servers, no hosted review and no CI changes. Its hooks run
 only local commands. It uses only the tools that your project has installed.
 A hook keeps its reviewers read-only: they change no file of your project, and
-run its tests only in a scratch copy.
+run its tests only in a scratch copy. Another hook runs the committer, the
+tidier and the PR writer only on a request from the `commit`, `tidy` or `pr`
+skill. It also holds a skill of your project whose name is `committer`,
+`tidier` or `pr-writer`.
 
 ---
 
