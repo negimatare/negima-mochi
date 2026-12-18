@@ -32,3 +32,7 @@ git add -A && git commit -q -m "feat: checkout handlers"
 git remote add origin https://example.invalid/shop.git
 git update-ref refs/remotes/origin/main main
 git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+
+# The graders read the audit file, named with today's date, through .eval/.
+d=$(date +%Y%m%d) && mkdir -p .eval && echo '.eval/' >> .git/info/exclude
+ln -s "../.mochi/reviews/REF-$d-src-checkout.md" .eval/audit.md

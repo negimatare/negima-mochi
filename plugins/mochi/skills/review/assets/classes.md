@@ -60,6 +60,15 @@ The bug classes below are for findings that no item names.
 | `security.auth-bypass` | a route or an action reachable without the auth it needs |
 | `security.unsafe-deserialization` | input deserialized into objects or code |
 
+## Refactor audit only
+
+The audit's structural items, which a review never gives: `code.duplication`,
+`code.shotgun-surgery`, `code.naming`, `code.file-size`, `code.dead-code`.
+In an audit, a finding of a bug class (`bug.*`, `security.*`,
+`code.looks-wired-but-dead`, `data.*`, `perf.*`, `a11y.*`,
+`tests.unprotected-*`) that is not a nit is a bug for `/mochi:fix-bug`,
+never a refactor candidate.
+
 ## Anything else
 
 `other`: say what it is in `claim`. An `other` finding is never merged with

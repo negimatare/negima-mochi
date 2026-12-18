@@ -58,10 +58,10 @@ test('a roles.json that breaks its schema or names no runnable role is named', (
   };
   assert.deepEqual(roles((role) => delete role.effort), ['plugins/mochi/roles.json $.roles.committer: needs "effort"']);
   assert.deepEqual(roles((role) => (role['runs-as'] = { skill: 'committer' })), ['plugins/mochi/roles.json committer: a skill role runs with context fork, or its model does not apply.']);
-  assert.deepEqual(roles((role) => (role['runs-as'] = { skill: 'committer', agent: '117649-despondent-pyre', context: 'fork' })), ['plugins/mochi/roles.json committer: runs-as names exactly one of agent and skill.']);
+  assert.deepEqual(roles((role) => (role['runs-as'] = { skill: 'committer', agent: '05-032-mendicant-bias', context: 'fork' })), ['plugins/mochi/roles.json committer: runs-as names exactly one of agent and skill.']);
   assert.deepEqual(roles((role) => (role.ladder = ['sonnet/high'])), ['plugins/mochi/roles.json committer: a fixed role has a fallback, not a ladder.']);
   assert.deepEqual(roles((role) => (role['runs-as'].skill = 'comitter')), ['plugins/mochi/roles.json committer: no skill comitter in mochi.']);
-  const reviewer = { title: 'Correctness reviewer', 'runs-as': { agent: '117649-despondent-pyre' }, kind: 'routed', model: 'sonnet', effort: 'high', ladder: ['opus/high'], access: 'read-only', writes: [], inputs: [], verdicts: ['FINDINGS'], evals: ['correctness-*'] };
+  const reviewer = { title: 'Second finder', 'runs-as': { agent: 'finder' }, kind: 'routed', model: 'sonnet', effort: 'high', ladder: ['opus/high'], access: 'read-only', writes: [], inputs: [], verdicts: ['FINDINGS'], evals: ['review-*'] };
   assert.deepEqual(roles((_, manifest) => (manifest.roles.reviewer = reviewer)), []);
   writeFileSync(join(dir, 'plugins/mochi/roles.json'), '{');
   assert.match(checks.roles(dir)[0], /^plugins\/mochi\/roles\.json: not valid JSON/);
@@ -69,8 +69,8 @@ test('a roles.json that breaks its schema or names no runnable role is named', (
 
 test('a plugin path that does not exist is named', () => {
   const dir = copy();
-  edit(dir, 'plugins/mochi/agents/test-reviewer.md', (text) => text.replace('principles/code.md', 'principles/tests.md'));
-  assert.deepEqual(checks.pluginPaths(dir), ['plugins/mochi/agents/test-reviewer.md: names ${CLAUDE_PLUGIN_ROOT}/principles/tests.md, which does not exist.']);
+  edit(dir, 'plugins/mochi/agents/finder.md', (text) => text.replace('principles/code.md', 'principles/tests.md'));
+  assert.deepEqual(checks.pluginPaths(dir), ['plugins/mochi/agents/finder.md: names ${CLAUDE_PLUGIN_ROOT}/principles/tests.md, which does not exist.']);
 });
 
 test('a plugin with no manifest still gets its paths checked', () => {
@@ -116,10 +116,10 @@ test('an agent without a name is named', () => {
 test('an agent id that resolves to no agent is named, in skill text and in graders', () => {
   const dir = copy();
   edit(dir, 'plugins/mochi/skills/plan/SKILL.md', (text) => text.replace('mochi:05-032-mendicant-bias', 'mochi:05-032-mendicant-bais'));
-  const grader = 'plugins/mochi/evals/tests-flags-setup-that-supplies-the-result/graders/used-test-reviewer.md';
-  edit(dir, grader, (text) => text.replace('049-abject-testament', '049-abject-testamint'));
+  const grader = 'plugins/mochi/evals/plan-reuses-the-owner-of-a-rule/graders/ran-bar-raiser.md';
+  edit(dir, grader, (text) => text.replace('05-032-mendicant-bias', '05-032-mendicant-bais'));
   assert.deepEqual(checks.agentRefs(dir), [
-    `${grader}: 049-abject-testamint is no agent's name.`,
+    `${grader}: 05-032-mendicant-bais is no agent's name.`,
     'plugins/mochi/skills/plan/SKILL.md: mochi:05-032-mendicant-bais is no agent of mochi.',
   ]);
 });
@@ -198,12 +198,10 @@ test('a preset that no skill names, and a preset path that does not exist, are n
 test('an agent that is not a role has no write tool and lists its tools', () => {
   const dir = copy();
   assert.deepEqual(checks.readOnlyAgents(dir), [], 'the kit as it is');
-  edit(dir, 'plugins/mochi/agents/hygiene-reviewer.md', (text) => text.replace('tools: Read, Grep, Glob, Bash', 'tools: Read, Grep, Glob, Bash, Edit, Write'));
+  edit(dir, 'plugins/mochi/agents/bar-raiser.md', (text) => text.replace(/^tools: (.*)$/m, 'tools: $1, Edit, Write'));
+  assert.deepEqual(checks.readOnlyAgents(dir), ['plugins/mochi/agents/bar-raiser.md: has Edit, Write, but an agent that is not a role is read-only; make it a role in roles.json.']);
   edit(dir, 'plugins/mochi/agents/bar-raiser.md', (text) => text.replace(/^tools: .*\n/m, ''));
-  assert.deepEqual(checks.readOnlyAgents(dir), [
-    'plugins/mochi/agents/bar-raiser.md: no tools line, so it gets every tool; an agent that is not a role is read-only and lists its tools.',
-    'plugins/mochi/agents/hygiene-reviewer.md: has Edit, Write, but an agent that is not a role is read-only; make it a role in roles.json.',
-  ]);
+  assert.deepEqual(checks.readOnlyAgents(dir), ['plugins/mochi/agents/bar-raiser.md: no tools line, so it gets every tool; an agent that is not a role is read-only and lists its tools.']);
   assert.match(readFileSync(join(dir, 'plugins/mochi/agents/builder.md'), 'utf8'), /^tools: .*Edit, Write$/m, 'the builder, a write role, keeps its write tools');
   rmSync(dir, { recursive: true, force: true });
 });

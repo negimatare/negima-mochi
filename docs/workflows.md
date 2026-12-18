@@ -289,9 +289,12 @@ touches, start from the area and tell Claude the problem:
 /mochi:refactor api/billing; pricing changes keep breaking refunds
 ```
 
-1. **Audit.** The reviewers and the tidier's checks examine the full area.
-   They compare it with your `CLAUDE.md`, the stack conventions and the
-   principles.
+1. **Audit.** The review's finders examine the full area as it stands,
+   with the checklist items that its files trigger, plus the audit's own:
+   duplication, shotgun surgery, naming, file size and dead code. They
+   compare it with your `CLAUDE.md`, the stack conventions and the
+   principles. A security reviewer checks each trust boundary, and
+   verifiers vote on each finding before you see it.
 2. **Candidates.** The findings become refactor candidates. Each candidate
    gives these items:
    - Its cost to the team now.

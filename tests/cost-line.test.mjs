@@ -69,8 +69,8 @@ test('a review: models from spawn.json, grouped by role, with the depth and its 
 test('--also adds the agents with no step folder, and a flow with none says so', () => {
   const repo = tempDir('cost-line-');
   assert.equal(line(repo, ['--since', '2026-12-18T10:00:00Z']).stdout.trim(), 'Agents: none');
-  const audit = line(repo, ['--since', '2026-12-18T10:00:00Z', '--also', 'correctness-reviewer=session', '--also', 'hygiene-reviewer=sonnet', '--also', 'bar-raiser=opus']);
-  assert.equal(audit.stdout.trim(), 'Agents: 3 — correctness-reviewer 1 (session), hygiene-reviewer 1 (sonnet), bar-raiser 1 (opus)');
+  const also = line(repo, ['--since', '2026-12-18T10:00:00Z', '--also', 'tidier=session', '--also', 'committer=sonnet', '--also', 'bar-raiser=opus']);
+  assert.equal(also.stdout.trim(), 'Agents: 3 — tidier 1 (session), committer 1 (sonnet), bar-raiser 1 (opus)');
 });
 
 test('the run folders given narrow the count, and a step folder without spawn.json is not counted', () => {

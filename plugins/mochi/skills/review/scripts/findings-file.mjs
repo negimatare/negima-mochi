@@ -101,7 +101,8 @@ const GRADES = { critical: '🔴 Critical', high: '🟠 High', medium: '🟡 Med
 // In an audit, a finding of these classes is a bug, for /mochi:fix-bug, and
 // never a refactor candidate: wrong behaviour, not structure.
 const isBug = (finding) =>
-  finding.security || (finding.tag !== 'nit' && (/^bug\./.test(finding.class) || /^(data|perf|a11y)\./.test(finding.class) || /^tests\.unprotected-/.test(finding.class)));
+  finding.security ||
+  (finding.tag !== 'nit' && (/^(bug|security|data|perf|a11y)\./.test(finding.class) || /^tests\.unprotected-/.test(finding.class) || finding.class === 'code.looks-wired-but-dead'));
 
 class RuleError extends Error {}
 class UsageError extends Error {}

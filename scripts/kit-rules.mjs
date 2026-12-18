@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { validate } from '../plugins/mochi/scripts/json-schema.mjs';
 
 const PLUGINS = ['mochi', 'mochi-react', 'mochi-python'];
-// An agent's name, for example 05-032-mendicant-bias or 117649-despondent-pyre.
+// An agent's name, for example 05-032-mendicant-bias.
 const AGENT_ID = String.raw`\d+(?:-\d+)?-[a-z]+-[a-z]+`;
 // CONTRIBUTING's Tags section: the subject tags of each suite, then the
 // tags that any case can have.

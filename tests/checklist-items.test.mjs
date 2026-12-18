@@ -180,3 +180,29 @@ test('with mochi-python registered, a FastAPI route gets the api items', async (
   const ids = itemsOf(dir);
   for (const id of ['api.breaking-change', 'api.pagination', 'api.status-and-errors']) assert.ok(ids.includes(id), `${id} in ${ids.join(', ')}`);
 });
+
+test('an audit of a 20-file folder against the real items stays one area, in item groups within the default budget', () => {
+  const handler = (n) => `// Handler ${n} of the checkout.
+export const handle${n} = async (order, api) => {
+  if (!order.lines.length) throw new Error('empty order');
+  const totals = [];
+  for (const line of order.lines) totals.push(line.price * line.quantity);
+  const rates = await api.fetchRates(order.currency);
+  return totals.reduce((sum, value) => sum + value, 0) * (rates[order.currency] ?? 1);
+};
+`;
+  const files = Object.fromEntries(Array.from({ length: 20 }, (_, n) => [`src/checkout/handler${n}.ts`, handler(n)]));
+  const dir = repo({}, files);
+  const result = spawnSync(process.execPath, [SCRIPT, '--audit', 'src/checkout'], { cwd: dir, encoding: 'utf8', env: ENV });
+  assert.equal(result.status, 0, result.stderr);
+  const { areas, agents, depth } = JSON.parse(result.stdout);
+  assert.equal(depth, 'standard');
+  for (const part of areas) assert.equal(part.files.length, 20, part.name);
+  const hint = new Map(ALL.map(({ id, hint }) => [id, hint]));
+  const ids = areas.flatMap((part) => part.items.map(({ id }) => id));
+  for (const id of ['code.duplication', 'code.shotgun-surgery', 'code.dead-code', 'tests.unprotected-guard']) assert.ok(ids.includes(id), `${id} in ${ids.join(', ')}`);
+  assert.ok(!ids.some((id) => /^(a11y|data)\./.test(id)), `no markup or database here: ${ids.join(', ')}`);
+  assert.equal(areas.length, Math.ceil(ids.filter((id) => hint.get(id) === 'important').length / 12));
+  assert.ok(agents.planned <= agents.budget && !agents.over, JSON.stringify(agents));
+  assert.equal(agents.planned, areas.reduce((sum, part) => sum + part.roles.length, 0));
+});

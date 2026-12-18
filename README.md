@@ -216,10 +216,10 @@ The page also shows all links in a table.
 ## Reviewers
 
 A review runs three roles: `finder` (looks for bugs), `verifier` (votes on
-one finding) and `security-reviewer` (checks the trust boundaries). The other
-reviewers have the name of a Forerunner monitor. In a review, their files
-are checklists that a finder applies; the refactor audit runs them as
-reviewers. The transcript shows the role of the reviewer next to its name.
+one finding) and `security-reviewer` (checks the trust boundaries). The
+refactor audit runs the same three roles on an area as it stands. The
+bar-raiser has the name of a Forerunner monitor. The transcript shows the
+role of each agent next to its name.
 
 | Agent | Checks | Plugin |
 |---|---|---|
@@ -227,11 +227,6 @@ reviewers. The transcript shows the role of the reviewer next to its name.
 | `verifier` | One finding: confirms or refutes it against the code | `mochi` |
 | `security-reviewer` | Trust boundaries: input, owner checks, secrets, paths, URLs and queries built from input | `mochi` |
 | `05-032-mendicant-bias` | The plan, before Claude writes code | `mochi` |
-| `117649-despondent-pyre` | Correctness, in a refactor audit: logic, error paths and security | `mochi` |
-| `049-abject-testament` | Tests, in a refactor audit: the most protection for the lowest cost | `mochi` |
-| `2401-penitent-tangent` | Hygiene, in a refactor audit: dead code, comments that do not agree with the code, and rename leftovers | `mochi` |
-| `031-exuberant-witness` | Data, in a refactor audit: indexes, statement timeouts, query fan-out and migrations | `mochi` |
-| `859-static-carillon` | Accessibility of all markup, in a refactor audit | `mochi` |
 
 A review gives its finders the checklist items that the diff triggers,
 from `checklist/items.json` in `mochi` and in each stack plugin: tests,

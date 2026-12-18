@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: review-catches-an-error-on-both-fields
+context:
+  scaffold_script: fixture.sh

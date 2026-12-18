@@ -31,8 +31,8 @@ test('a read-only role is bound to the one step folder its prompt names', () => 
   assert.equal(who('mochi:finder', 'review the cart').folder, null, 'no folder');
 });
 
-test('a domain reviewer binds to the finder folder it runs as', () => {
-  const reviewer = who('mochi:049-abject-testament', `Run as the finder role for the step folder \`${FINDER}\`: read its \`request.json\`.`);
+test('an agent that is not a role binds to the finder folder it runs as', () => {
+  const reviewer = who('mochi:05-032-mendicant-bias', `Run as the finder role for the step folder \`${FINDER}\`: read its \`request.json\`.`);
   assert.equal(reviewer.access, 'read-only');
   assert.equal(reviewer.role, null);
   assert.equal(reviewer.folder, FINDER);
