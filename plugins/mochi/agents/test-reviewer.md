@@ -1,6 +1,6 @@
 ---
 name: 049-abject-testament
-description: "Test reviewer: reviews the tests in one area of a change — whether they protect the behaviour at the minimum testing cost. Language-agnostic. Read-only. Spawned by the mochi review and refactor skills."
+description: "Test reviewer: reviews the tests in one area of a change — whether they protect the behaviour at the minimum testing cost. Language-agnostic. Read-only. Spawned by the mochi refactor skill; the review skill uses the finder role."
 tools: Read, Grep, Glob, Bash
 color: green
 model: inherit

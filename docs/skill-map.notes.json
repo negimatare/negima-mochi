@@ -184,10 +184,10 @@
       "when": "the area holds database access"
     },
     "refactor -> markup-a11y-reviewer": {
-      "when": "the area holds markup and no stack plugin reviews its accessibility"
+      "when": "the area holds markup"
     },
     "review -> finder": {
-      "note": "one per preset model and per domain checklist"
+      "note": "one per preset model, with the items the diff triggers"
     },
     "review -> security-reviewer": {
       "when": "an area reaches a trust boundary, or a deep review"

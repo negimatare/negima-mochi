@@ -1,6 +1,6 @@
 ---
 name: 031-exuberant-witness
-description: "Data reviewer: reviews one area of a change that reads or writes a database — index use, statement timeouts, unbounded reads, query fan-out, migrations and writes, replica reads. Language-agnostic. Read-only. Spawned by the mochi review and refactor skills when an area touches SQL, an ORM, or a schema."
+description: "Data reviewer: reviews one area of a change that reads or writes a database — index use, statement timeouts, unbounded reads, query fan-out, migrations and writes, replica reads. Language-agnostic. Read-only. Spawned by the mochi refactor skill when an area touches SQL, an ORM, or a schema; the review skill uses the finder role."
 tools: Read, Grep, Glob, Bash
 color: orange
 model: inherit
