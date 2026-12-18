@@ -1,5 +1,6 @@
-// The user's review settings (the plugin options review_depth, review_models
-// and review_agents), read from script arguments that the skill text fills
+// The user's review and build settings (the plugin options review_depth,
+// review_models, review_agents and build_model), read from script arguments
+// that the skill text fills
 // from ${user_config.*}. A value that is missing, empty, unknown or a
 // placeholder that was not filled in takes the cheap default, never a more
 // expensive one. select-reviewers.mjs and findings-file.mjs both map the
@@ -13,9 +14,9 @@ const ROLES_FILE = resolve(dirname(fileURLToPath(import.meta.url)), '../../../ro
 export const DEPTHS = ['quick', 'standard', 'deep'];
 export const TIERS = ['cheap', 'balanced', 'thorough'];
 export const AGENTS = { min: 3, max: 40 };
-export const DEFAULTS = { ceiling: 'standard', models: 'cheap', agents: 12 };
+export const DEFAULTS = { ceiling: 'standard', models: 'cheap', agents: 12, build: 'cheap' };
 
-const OPTION = { ceiling: 'review_depth', models: 'review_models', agents: 'review_agents' };
+const OPTION = { ceiling: 'review_depth', models: 'review_models', agents: 'review_agents', build: 'build_model' };
 const notGiven = (raw) => raw === undefined || raw === null || String(raw).trim() === '' || /^\$\{user_config\.[A-Za-z0-9_]+\}$/.test(String(raw).trim());
 
 // One setting: { value, from }, with from "option" for a value that was
@@ -69,6 +70,25 @@ export const mapSpec = (spec, role, tier) => {
   const at = ladder.indexOf(spec);
   if (at !== -1) return ladder[Math.min(at + 1, ladder.length - 1)];
   return ladder.find((step) => above(step, spec)) ?? spec;
+};
+
+// The builder's "<model>/<effort>" for a build_model tier: cheap runs it on
+// Sonnet at high, balanced on its roles.json spec, thorough one step up its
+// ladder.
+export const builderSpec = (tier) => {
+  roles ??= JSON.parse(readFileSync(ROLES_FILE, 'utf8')).roles;
+  const { model, effort } = roles.builder;
+  if (tier === 'cheap') return 'sonnet/high';
+  return tier === 'thorough' ? mapSpec(`${model}/${effort}`, 'builder', 'thorough') : `${model}/${effort}`;
+};
+
+// The step of a role's ladder above a spec: the next one when the spec is on
+// it, else the lowest step above it; null at the top or above the ladder.
+export const nextStep = (spec, role) => {
+  const ladder = ladderOf(role);
+  const at = ladder.indexOf(spec);
+  if (at !== -1) return ladder[at + 1] ?? null;
+  return ladder.find((step) => above(step, spec)) ?? null;
 };
 
 export const modelOf = (spec) => {
