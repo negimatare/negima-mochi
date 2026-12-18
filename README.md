@@ -102,7 +102,10 @@ files a review skips.
 The kit adds no MCP servers, no hosted review and no CI changes. Its hooks run
 only local commands. It uses only the tools that your project has installed.
 A hook keeps its reviewers read-only: they change no file of your project, and
-run its tests only in a scratch copy.
+run its tests only in a scratch copy. Another hook runs the committer, the
+tidier and the PR writer only on a request from the `commit`, `tidy` or `pr`
+skill. It also holds a skill of your project whose name is `committer`,
+`tidier` or `pr-writer`.
 
 ---
 

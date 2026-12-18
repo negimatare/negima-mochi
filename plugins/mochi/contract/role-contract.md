@@ -156,6 +156,15 @@ coordinator's context small.
    what to do instead. No agent answers a finding `--by user`. The hook
    does not cover a role that runs as a general-purpose agent told to
    follow its file, or step folders outside `.mochi/runs/`.
+10. **A forked role runs on its coordinator's request.** The
+    `gate-forked-roles` hook blocks a Skill call to a role whose `runs-as`
+    has `context: fork`, by its bare name or with the `mochi:` prefix,
+    unless the role has an open step folder in `.mochi/runs/` (a
+    `request.json` of that role, no `result.json`, a `spawn.json` from the
+    last hour). Its reason names the coordinator: the one skill that runs
+    `role-step.mjs <role>`, which kit-rules checks. It stops a call with no
+    request, not a request that a session wrote itself, and it lets the call
+    through when it cannot check it.
 
 ## 7. What the coordinator does
 
