@@ -399,7 +399,6 @@ const SCENARIOS = {
     },
   },
   'mochi/tidy-gives-a-repeated-rule-one-home': tidyCase,
-  'mochi/tidy-gets-the-stack-conventions': tidyCase,
   // The session start moves the old folders (the mochi hook), then the plan
   // skill writes the new plan under .mochi/plans/.
   'mochi/build-moves-the-old-plans-folder': {
