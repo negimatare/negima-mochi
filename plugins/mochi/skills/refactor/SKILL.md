@@ -43,9 +43,13 @@ folder that does not exist yet reads as not ignored), tell the user once.
 
 ## 3. Audit
 
-Write the file list to `$TMPDIR/refactor-<area-slug>.files`, then launch
-these agents in parallel, in one message, each with `subagent_type` set to
-the name shown: a general-purpose agent does not have their instructions.
+Write the file list to `$TMPDIR/refactor-<area-slug>.files`. When the area's
+`CLAUDE.md` has a `## Dead-code check` block, run its command from that
+file's folder and write the command, its exit code and its output to
+`$TMPDIR/refactor-<area-slug>-dead-code.txt`: the reviewers are read-only
+and never run it. Then launch these agents in parallel, in one message, each
+with `subagent_type` set to the name shown: a general-purpose agent does not
+have their instructions.
 
 - `mochi:117649-despondent-pyre` (correctness reviewer),
   `mochi:049-abject-testament` (test reviewer), and
@@ -63,7 +67,8 @@ the name shown: a general-purpose agent does not have their instructions.
 
 Start each task description with the role and `audit`, for example
 `hygiene reviewer — audit api/billing`. Give each reviewer: the file list
-path, the area's `CLAUDE.md` path, and the user's goal. Nothing else.
+path, the area's `CLAUDE.md` path, and the user's goal, and the hygiene
+reviewer the dead-code file when there is one. Nothing else.
 
 While they run, apply the checks of the tidier
 (`${CLAUDE_PLUGIN_ROOT}/skills/tidier/SKILL.md`, section 3) to the whole

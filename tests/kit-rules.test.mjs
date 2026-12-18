@@ -194,3 +194,16 @@ test('a preset that no skill names, and a preset path that does not exist, are n
     'plugins/mochi-react/skills/state-and-di/SKILL.md: names presets/eslint-mochi.js, which does not exist.',
   ]);
 });
+
+test('an agent that is not a role has no write tool and lists its tools', () => {
+  const dir = copy();
+  assert.deepEqual(checks.readOnlyAgents(dir), [], 'the kit as it is');
+  edit(dir, 'plugins/mochi/agents/hygiene-reviewer.md', (text) => text.replace('tools: Read, Grep, Glob, Bash', 'tools: Read, Grep, Glob, Bash, Edit, Write'));
+  edit(dir, 'plugins/mochi-react/agents/a11y-reviewer.md', (text) => text.replace(/^tools: .*\n/m, ''));
+  assert.deepEqual(checks.readOnlyAgents(dir), [
+    'plugins/mochi-react/agents/a11y-reviewer.md: no tools line, so it gets every tool; an agent that is not a role is read-only and lists its tools.',
+    'plugins/mochi/agents/hygiene-reviewer.md: has Edit, Write, but an agent that is not a role is read-only; make it a role in roles.json.',
+  ]);
+  assert.match(readFileSync(join(dir, 'plugins/mochi/agents/builder.md'), 'utf8'), /^tools: .*Edit, Write$/m, 'the builder, a write role, keeps its write tools');
+  rmSync(dir, { recursive: true, force: true });
+});

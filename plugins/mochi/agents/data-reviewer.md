@@ -41,9 +41,9 @@ that only apply to a diff.
 ## Evidence
 
 Cite the schema line of the index you found, or say no index covers the
-filter. When the project's `CLAUDE.md` gives a way to run `EXPLAIN` against a
-database, run it; otherwise end with `EXPLAIN: not run`, and add `?` to a
-finding whose severity rests on a table size you could not see.
+filter. Never run `EXPLAIN` or any other command against a database: you
+are read-only. End with `EXPLAIN: not run`, and add `?` to a finding whose
+severity rests on a table size you could not see.
 
 ## Others own
 

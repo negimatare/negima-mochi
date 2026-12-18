@@ -43,7 +43,7 @@ them.
 | `model`, `effort` | the default, always both |
 | `fallback` | fixed roles only: the model to use only after the role replies `ESCALATE`, for an external coordinator. In mochi alone, the frontmatter fixes the model, and the user decides |
 | `ladder` | routed roles only: the steps an external coordinator can climb, in order, for example `["sonnet/high", "opus/high"]` |
-| `access` | `read-only`, `git` or `write`, for a hook that enforces it |
+| `access` | `read-only`, `git` or `write`. The `guard-roles` hook enforces `read-only` (rule 9) |
 | `writes` | what the role can change, in words |
 | `inputs` | the required fields of a request, in its `params` or its `inputs` |
 | `verdicts` | the role's outcomes when its status is `DONE` |
@@ -140,6 +140,18 @@ coordinator's context small.
 8. **Run again from the same request.** The same `request.json` on the same
    `head` gives the same kind of result. A role does not depend on an
    earlier run of itself, except through `inputs.prior`.
+9. **Read-only is enforced.** The `guard-roles` hook holds a `read-only`
+   role, and every agent of a kit plugin that `roles.json` does not name, to
+   reading. Its file tools and its redirections write only in its own step
+   folder, the one that its prompt (or a fork's `args`) names, and never in
+   its `request.json`. An agent with no step folder writes no file. Bash
+   runs only read commands with the options of a read (`git diff`, `log`,
+   `show`, `rg`, `cat` and the like, `role-result-check.mjs`,
+   `message-lint.mjs`), and `prove-test.mjs` only with `may-run-tests: true`
+   and a test line of the base's `CLAUDE.md`. A blocked call exits 2 with
+   what to do instead. No agent answers a finding `--by user`. The hook
+   does not cover a role that runs as a general-purpose agent told to
+   follow its file, or step folders outside `.mochi/runs/`.
 
 ## 7. What the coordinator does
 
