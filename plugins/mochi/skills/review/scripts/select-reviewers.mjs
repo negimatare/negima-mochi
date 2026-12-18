@@ -58,6 +58,9 @@ const CORE_ITEMS = resolve(HERE, '../../../checklist/items.json');
 const DEPTHS = ['quick', 'standard', 'deep'];
 const SMALL = 80;
 const ITEM_CAP = 12;
+// The test and hygiene reviewers, which the count gives each area above
+// quick, so a pick of either in --extra adds nothing.
+const COUNTED = ['049-abject-testament', '2401-penitent-tangent'];
 
 const USAGE =
   'Usage: select-reviewers.mjs --base <ref> [--head <sha>] [--depth auto|quick|standard|deep] [--risk low|medium|high] [--surfaces a,b] [--full] [--repo <path>] [--ceiling quick|standard|deep] [--models cheap|balanced|thorough] [--agents <n>] [--extra <json>]';
@@ -550,7 +553,9 @@ const selectReviewers = async (options) => {
       targets = expanded.filter((area) => !area.part && labels.includes([...area.labels][0]) && folders.includes([...area.folders][0]));
     }
     if (!targets.length) process.stderr.write(`select-reviewers: --extra names no area of this change: ${key}\n`);
-    for (const area of targets) for (const pick of picks) area.picks.add(pick);
+    // The test and hygiene reviewers are counted for every area already.
+    const own = picks.filter((pick) => !COUNTED.some((name) => pick === name || pick.endsWith(`:${name}`)));
+    for (const area of targets) for (const pick of own) area.picks.add(pick);
   }
 
   const securityOf = (area) =>

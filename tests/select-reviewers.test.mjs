@@ -623,3 +623,18 @@ test('--extra must be a JSON object of agent lists', () => {
   assert.match(unknown.stderr, /--extra names no area of this change: Go — cmd\//);
   assert.deepEqual(unknown.json.areas[0].extra, []);
 });
+
+test('the test and hygiene reviewers in --extra are not counted twice', () => {
+  const dir = repo({}, { 'shop/cart.py': lines(50), 'web/cart.ts': lines(50) });
+  assert.equal(withHead(dir).json.agents.planned, 8);
+  const extra = JSON.stringify({
+    'Python — shop/': ['mochi:049-abject-testament', 'mochi:2401-penitent-tangent', 'mochi-python:conventions-reviewer'],
+    'TypeScript — web/': ['mochi:049-abject-testament', '2401-penitent-tangent'],
+  });
+  const { json } = withHead(dir, ['--extra', extra]);
+  assert.deepEqual(json.agents, { planned: 9, budget: 12, room: 3, merged: [], over: false });
+  assert.deepEqual(json.areas.map(({ name, extra: picks }) => [name, picks]), [
+    ['Python — shop/', ['mochi-python:conventions-reviewer']],
+    ['TypeScript — web/', []],
+  ]);
+});

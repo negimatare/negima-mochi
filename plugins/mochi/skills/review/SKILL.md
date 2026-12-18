@@ -208,13 +208,15 @@ the test and hygiene reviewers, and the security reviewers) plus the data,
 stack and accessibility reviewers you picked. When that total is above
 `agents.budget` minus `agents.room`, run `select-reviewers.mjs` again with
 the same flags plus `--extra '<json>'`: a JSON object from each area's
-`name` to the agent names you picked for it, for example
-`{"React — web/": ["mochi-react:<agent>"]}`. It merges small areas on that
-count. Use its areas, and for each one the reviewers in its `extra`, not a
-new pick. When `agents.over` is true, or your total is still above
-`agents.budget`, ask one time before you launch the round: give the count
-and the budget, and offer to run it all or to narrow the scope. Ask in
-autonomous mode too: spending more is the user's call.
+`name` to the data, stack and accessibility reviewers you picked for it,
+for example `{"React — web/": ["mochi-react:<agent>"]}`. Leave out the test
+and hygiene reviewers: `agents.planned` counts them already. It merges
+small areas on that count, and its `agents.planned` then includes your
+picks. Use its areas, and for each one the test and hygiene reviewers
+above quick plus the reviewers in its `extra`, not a new pick. When
+`agents.over` is true, ask one time before you launch the round: give the
+count and the budget, and offer to run it all or to narrow the scope. Ask
+in autonomous mode too: spending more is the user's call.
 
 **The requests.** Create the step folders one at a time (the script numbers
 them), with `<run>` the findings file's ID and `<n>` the round:
