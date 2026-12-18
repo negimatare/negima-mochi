@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { agentsSince, costLine } from '../plugins/mochi/scripts/cost-line.mjs';
+import { createStep } from '../plugins/mochi/scripts/role-step.mjs';
+import { tempDir } from './eval-fixture.mjs';
+
+const SCRIPT = fileURLToPath(new URL('../plugins/mochi/scripts/cost-line.mjs', import.meta.url));
+const HEAD = 'a1b2c3d';
+const PARAMS = {
+  committer: { scope: ['src/fee.ts'], why: 'the fee' },
+  'pr-writer': { template: 'pr-body.md' },
+  builder: { mode: 'slice', standards: [] },
+  finder: { area: { name: 'TypeScript — src/', files: ['src/fee.ts'] }, standards: [] },
+  verifier: { finding: 'S-1', claim: { id: 'S-1' } },
+};
+const at = (time) => new Date(`2026-12-18T${time}Z`);
+const make = (repo, role, run, time, model = null) => {
+  const { problems, folder } = createStep({ role, run, head: HEAD, base: 'main', repo, extra: { params: PARAMS[role] }, model, now: at(time) });
+  assert.deepEqual(problems, []);
+  return folder;
+};
+const line = (repo, args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: repo, encoding: 'utf8' });
+
+test('role-step writes spawn.json with the time and the model, and keeps the model out of the request', () => {
+  const repo = tempDir('cost-line-');
+  const folder = make(repo, 'finder', 'r1', '10:00:00', 'sonnet/high');
+  assert.deepEqual(JSON.parse(readFileSync(join(folder, 'spawn.json'), 'utf8')), { created: '2026-12-18T10:00:00.000Z', model: 'sonnet/high' });
+  assert.doesNotMatch(readFileSync(join(folder, 'request.json'), 'utf8'), /sonnet/);
+  const plain = make(repo, 'committer', 'r1', '10:00:01');
+  assert.equal(JSON.parse(readFileSync(join(plain, 'spawn.json'), 'utf8')).model, null);
+  const bad = createStep({ role: 'finder', run: 'r1', head: HEAD, base: 'main', repo, extra: { params: PARAMS.finder }, model: 'sonnet' });
+  assert.match(bad.problems[0], /give <model>\/<effort>/);
+});
+
+test('two flows in one run folder: each line counts only its own steps', () => {
+  const repo = tempDir('cost-line-');
+  // A build: a builder and a committer, then a pr in the same run folder.
+  make(repo, 'builder', '20261218-shipping-fee', '10:00:00');
+  make(repo, 'committer', '20261218-shipping-fee', '10:05:00');
+  make(repo, 'pr-writer', '20261218-shipping-fee', '11:00:00');
+  const runs = [join(repo, '.mochi/runs/20261218-shipping-fee')];
+  // Since the build's start, every step counts (the build ended before the
+  // pr ran, so its line held only its own two).
+  assert.equal(costLine(agentsSince({ since: '2026-12-18T09:59:00Z', runs })), 'Agents: 3 — builder 1 (session), committer 1 (haiku/low), pr-writer 1 (haiku/medium)');
+  // Since the pr's start, only the pr's step counts.
+  assert.equal(line(repo, ['--since', '2026-12-18T10:59:00Z']).stdout.trim(), 'Agents: 1 — pr-writer 1 (haiku/medium)');
+  // A resumed build, started after the first build's steps, counts only
+  // the steps of its own session.
+  make(repo, 'builder', '20261218-shipping-fee', '12:00:00');
+  assert.equal(line(repo, ['--since', '2026-12-18T11:59:00Z']).stdout.trim(), 'Agents: 1 — builder 1 (session)');
+});
+
+test('a review: models from spawn.json, grouped by role, with the depth and its cap', () => {
+  const repo = tempDir('cost-line-');
+  make(repo, 'finder', 'shipping-fee-r1', '10:00:00', 'sonnet/high');
+  make(repo, 'finder', 'shipping-fee-r1', '10:00:01', 'sonnet/medium');
+  make(repo, 'finder', 'shipping-fee-r1', '10:00:02', 'sonnet/high');
+  make(repo, 'verifier', 'shipping-fee-r1', '10:10:00', 'sonnet/medium');
+  make(repo, 'verifier', 'shipping-fee-r2', '10:20:00', 'sonnet/medium');
+  const result = line(repo, ['--since', '2026-12-18T10:00:00Z', '--depth', 'standard', '--capped', 'deep']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), 'Agents: 5 — finder 3 (sonnet/high 2, sonnet/medium), verifier 2 (sonnet/medium 2) · depth standard, capped from deep');
+});
+
+test('--also adds the agents with no step folder, and a flow with none says so', () => {
+  const repo = tempDir('cost-line-');
+  assert.equal(line(repo, ['--since', '2026-12-18T10:00:00Z']).stdout.trim(), 'Agents: none');
+  const audit = line(repo, ['--since', '2026-12-18T10:00:00Z', '--also', 'correctness-reviewer=session', '--also', 'hygiene-reviewer=sonnet', '--also', 'bar-raiser=opus']);
+  assert.equal(audit.stdout.trim(), 'Agents: 3 — correctness-reviewer 1 (session), hygiene-reviewer 1 (sonnet), bar-raiser 1 (opus)');
+});
+
+test('the run folders given narrow the count, and a step folder without spawn.json is not counted', () => {
+  const repo = tempDir('cost-line-');
+  make(repo, 'committer', 'fix-a', '10:00:00');
+  const other = make(repo, 'committer', 'fix-b', '10:00:00');
+  assert.equal(line(repo, ['--since', '2026-12-18T09:00:00Z', '.mochi/runs/fix-a']).stdout.trim(), 'Agents: 1 — committer 1 (haiku/low)');
+  spawnSync('rm', [join(other, 'spawn.json')]);
+  assert.equal(existsSync(join(other, 'spawn.json')), false);
+  assert.equal(line(repo, ['--since', '2026-12-18T09:00:00Z']).stdout.trim(), 'Agents: 1 — committer 1 (haiku/low)');
+});
+
+test('--start prints a time that --since takes, and wrong arguments exit 2', () => {
+  const repo = tempDir('cost-line-');
+  const start = line(repo, ['--start']).stdout.trim();
+  assert.ok(!Number.isNaN(Date.parse(start)), start);
+  assert.equal(line(repo, ['--since', start]).status, 0);
+  for (const args of [[], ['--since', 'yesterday'], ['--since', start, '--depth', 'full'], ['--since', start, '--also', 'finder']]) {
+    const wrong = line(repo, args);
+    assert.equal(wrong.status, 2, args.join(' '));
+    assert.match(wrong.stderr, /^cost-line: /);
+  }
+});

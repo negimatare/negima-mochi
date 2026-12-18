@@ -2,7 +2,7 @@
 name: pr
 description: Open a pull request for the current branch — a title and a body that the PR writer role writes on Haiku from the final diff for a busy reviewer, and checks with a script (a TL;DR and a Why that names each drift from the plan, and before and after screenshots for a UI change), plus one-line candidate self-review comments that the user picks from. Shows the draft before posting and creates the PR as a draft. Also restacks a pull request stacked on another one after its base moves or merges, through gh stack when it is set up.
 argument-hint: "[optional: base branch, tracker ID, links]"
-allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/stack-check.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/pushed.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *)
+allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/stack-check.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/pushed.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *)
 disable-model-invocation: true
 ---
 
@@ -11,6 +11,8 @@ disable-model-invocation: true
 The user's notes: `$ARGUMENTS`
 
 ## 1. Check
+
+First run `node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --start` and keep the time it prints: the cost line at the end counts the agents started since then.
 
 - Tracked files are clean (`git status --porcelain --untracked-files=no`).
   Otherwise run the `commit` skill first.
@@ -214,6 +216,9 @@ body. When an upload fails, `gh pr create` exits non-zero but still creates
 the pull request and prints its URL: take the URL from the output, and
 attach the missing image with `gh pr edit <number> --attach`.
 Report the URL, and run `gh pr ready <number>` when the user says it is ready.
+End that reply, or the reply where this skill stops, with the line that
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --since <start time>`
+prints.
 At squash merge, the final commit message is the PR title, and the extended
 description is the body's Why plus any commit footer (`BREAKING CHANGE:`,
 `Refs:`), per the committer's message rules. It never gets the `🍁` line.

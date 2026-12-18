@@ -3,6 +3,7 @@ name: refactor
 description: Restructure existing code in an area (a package, a folder, or a feature) against the project's rules — audit it with the reviewers and the tidier's checks, let the user pick what is worth fixing, and plan behaviour-preserving refactors that /mochi:build implements. Use when the user asks to refactor, restructure, clean up, or pay down debt in existing code, not only the current change.
 argument-hint: "[area: folder, package, or feature] [goal or constraints in plain words]"
 disable-model-invocation: true
+allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *)
 ---
 
 # Refactor an area
@@ -14,6 +15,8 @@ choice into a plan that keeps behaviour unchanged. This skill writes no
 production code: `/mochi:build` implements each plan.
 
 ## 1. Scope
+
+First run `node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --start` and keep the time it prints: the cost line at the end counts the agents started since then.
 
 - **Area**: the folder, package, or feature in the arguments. With none, or
   one too vague to resolve to folders, ask. List its files with
@@ -166,3 +169,9 @@ Report, briefly:
 
 Build one plan at a time. Each build commits and pushes its own slices, so
 each refactor can be reverted on its own.
+
+End the hand-over with the line that
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --since <start time>`
+prints, with one `--also <role>=<model>` for each audit reviewer that ran,
+its model from the `model` line of its agent file (`session` for
+`inherit`), and `--also bar-raiser=opus` for each plan.

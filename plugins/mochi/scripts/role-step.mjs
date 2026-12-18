@@ -3,7 +3,7 @@
 // facts come from the arguments, never from a guess: the coordinator gives
 // the head and the base, and the script counts the steps.
 //
-//   node role-step.mjs <role> --run <id> --head <sha> --base <ref> [--repo <path>] [--stdin]
+//   node role-step.mjs <role> --run <id> --head <sha> --base <ref> [--repo <path>] [--model <model>/<effort>] [--stdin]
 //
 // The folder is <repo>/.mochi/runs/<id>/<nn>-<role>/, with <nn> one more than
 // the last step of the run. <repo> is the current folder by default. With
@@ -11,6 +11,11 @@
 // standard input, for example from a quoted heredoc. It writes
 // .mochi/.gitignore with "*" when it is missing, so that no project needs a
 // change to keep the runs out of a commit.
+//
+// It also writes spawn.json, for the coordinator and never for the role:
+// when the step was created, and the model and effort that --model gives
+// (null without it: a fixed role's roles.json model, or the session's).
+// cost-line.mjs counts a flow's agents from it.
 //
 // Prints the step folder and exits 0. A request that breaks the contract,
 // or a .mochi/ that is not the kit's own (state-dirs.mjs), exits 1 with
@@ -28,7 +33,10 @@ const nextStep = (runDir, role) => {
   return `${String(last + 1).padStart(2, '0')}-${role}`;
 };
 
-export const createStep = ({ role, run, head, base, repo, extra = {} }, rolesPath = DEFAULT_ROLES) => {
+const MODEL = /^[a-z]+\/[a-z]+$/;
+
+export const createStep = ({ role, run, head, base, repo, extra = {}, model = null, now = new Date() }, rolesPath = DEFAULT_ROLES) => {
+  if (model !== null && !MODEL.test(model)) return { problems: [`--model ${model}: give <model>/<effort>, for example sonnet/high.`] };
   const unknown = Object.keys(extra).filter((key) => !['inputs', 'params', 'quoted'].includes(key));
   if (unknown.length) return { problems: [`standard input: unknown field ${unknown.map((key) => `"${key}"`).join(', ')}; give inputs, params and quoted.`] };
   const roles = JSON.parse(readFileSync(rolesPath, 'utf8'));
@@ -57,6 +65,7 @@ export const createStep = ({ role, run, head, base, repo, extra = {} }, rolesPat
   const ignore = join(root, '.mochi/.gitignore');
   if (!existsSync(ignore)) writeFileSync(ignore, '*\n');
   writeFileSync(join(folder, 'request.json'), `${JSON.stringify(request, null, 2)}\n`);
+  writeFileSync(join(folder, 'spawn.json'), `${JSON.stringify({ created: now.toISOString(), model }, null, 2)}\n`);
   return { problems: [], folder };
 };
 
@@ -69,7 +78,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   const role = args[0];
   const [run, head, base] = ['--run', '--head', '--base'].map(value);
   if (!role || role.startsWith('--') || !run || !head || !base) {
-    console.error('usage: node role-step.mjs <role> --run <id> --head <sha> --base <ref> [--repo <path>] [--stdin]');
+    console.error('usage: node role-step.mjs <role> --run <id> --head <sha> --base <ref> [--repo <path>] [--model <model>/<effort>] [--stdin]');
     process.exit(2);
   }
   let extra = {};
@@ -85,7 +94,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
       process.exit(2);
     }
   }
-  const { problems, folder } = createStep({ role, run, head, base, repo: value('--repo') ?? process.cwd(), extra });
+  const { problems, folder } = createStep({ role, run, head, base, repo: value('--repo') ?? process.cwd(), extra, model: value('--model') ?? null });
   if (problems.length) {
     for (const problem of problems) console.error(`role-step: ${problem}`);
     process.exit(1);

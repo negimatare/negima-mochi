@@ -3,7 +3,7 @@ name: build
 description: Take a change from request (or from an approved plan file in .plans/) to a pushed feature branch in one flow — plan (when the change needs one and has none), implement slice by slice (test first, tidy, commit, push), then review in one round over all areas and fix — stopping for the user only to approve the plan and to pick which findings to fix. Never pushes the default branch or opens the pull request. Use when the user asks to build, implement, or ship a feature or change end to end.
 argument-hint: "[what to build, or a .plans/ file path, plus anything already decided]"
 disable-model-invocation: true
-allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs *)
+allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *)
 ---
 
 # Build
@@ -15,6 +15,8 @@ with the Skill tool, and the `builder` agent with the Agent tool. The user can
 skip a step by saying so in the request.
 
 ## 1. Plan — or say why not
+
+First run `node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --start` and keep the time it prints: the cost line at the end counts the agents started since then.
 
 When the request names a plan file in `.plans/`, written by an earlier build
 or by `/mochi:refactor` and approved by the user, skip planning. A plan path
@@ -205,3 +207,9 @@ it implemented as done there.
 
 Remind the user that the plan's files in `.plans/` are deleted once the change
 is merged.
+
+End the hand-over with the line that
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --since <start time> --depth <depth>`
+prints, with the review's depth, `--capped <capped>` when its
+select-reviewers gave one, and `--also bar-raiser=opus` when the `plan`
+skill ran in this build.

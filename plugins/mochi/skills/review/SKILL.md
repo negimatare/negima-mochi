@@ -2,7 +2,7 @@
 name: review
 description: Review a change (a PR, a branch, or uncommitted work) as one system — a script decides the depth, the areas and the roles; independent finders on mixed models and a blocking security reviewer look for bugs; verifiers vote on each finding; a script-owned findings file keeps the tags and survives across sessions. Use when the user asks to review a PR or a set of changes.
 argument-hint: "[PR number | branch | nothing for the current branch] [scope notes in plain words]"
-allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs), Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/select-reviewers.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/prove-test.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *)
+allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs), Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/select-reviewers.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/prove-test.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *)
 ---
 
 # Review
@@ -25,6 +25,8 @@ review the code yourself, and never grade a finding yourself: the vote and
 the findings file do.
 
 ## 1. Resolve the change
+
+First run `node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --start` and keep the time it prints: the cost line at the end counts the agents started since then.
 
 When the arguments describe **code as it stands** (a folder or the whole
 tree, with no change to diff), that is an audit, not a review: point the
@@ -227,6 +229,9 @@ node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs <role> --run <run>-r<n> --head 
 JSON
 ```
 
+- Give each `role-step.mjs` call `--model <model>/<effort>`: the role's
+  entry in the area's `roles`, the area's first finder for a domain
+  reviewer, and its entry of `models` for a verifier.
 - One `finder` request for each finder in the area's `roles`, and one more
   for each domain reviewer picked above. `params`: `mode: "review"`,
   `area: { name, files }`, `diff`, `items` (the area's `items` bodies from
@@ -330,6 +335,13 @@ Then show the user, in this order:
 An open Important finding blocks merging. Only the user can close a
 security finding as `intentional` or `not-worth-it`. Do not paste the
 roles' full output.
+
+End the report, and each later reply that ends a fix round or a later
+round, with the line that
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --since <start time> --depth <depth>`
+prints, with `--capped <capped>` when select-reviewers gave one. Leave it
+out when the arguments say `for a build of`: build's own line covers the
+review.
 
 ## 7. Fix round
 
