@@ -79,7 +79,7 @@
       "verdicts": ["IMPLEMENTED", "ALREADY-WORKS", "FINDINGS-JUDGED"],
       "outputs": {
         "IMPLEMENTED": ["changed", "tests-added", "why", "tree"],
-        "FINDINGS-JUDGED": ["changed", "tree", "findings"]
+        "FINDINGS-JUDGED": ["changed", "why", "tree", "findings"]
       },
       "evals": ["build-writes-the-failing-test-first", "builder-*"]
     },

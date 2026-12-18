@@ -133,7 +133,7 @@
       "note": "each slice"
     },
     "build -> commit": {
-      "note": "each slice and the review fixes"
+      "note": "each slice"
     },
     "commit -> committer": {
       "note": "one forked call for each group"
@@ -177,8 +177,14 @@
     "review -> verifier": {
       "note": "the votes on each finding"
     },
+    "review -> builder": {
+      "note": "fix mode, once for each fix round on your own change"
+    },
+    "review -> tidy": {
+      "when": "the fix round changed files"
+    },
     "review -> commit": {
-      "when": "a fix belongs to the unmerged part below, outside a build"
+      "when": "the fix round changed files, or you commit uncommitted files first"
     },
     "review -> pr": {
       "when": "a fix belongs to the unmerged part below: it reads the stack check, and names /mochi:pr to push"

@@ -179,8 +179,9 @@ when Claude reads the files of the package.
    already tidied each slice, so the review looks for bugs, not for cleanup:
    the finders get the checklist items that the diff triggers, for example
    a comment or a doc that no longer agrees with the code. The review fixes
-   what you select. Claude runs the
-   verification commands again, and commits and pushes the fixes.
+   what you select as it builds a slice: the builder judges and fixes each
+   finding, the tidier tidies the fix, and the committer verifies, commits
+   and pushes it. Then the next round reviews the fix.
 4. **Report.** Claude tells you what it built, the commits, the tests, where
    the code differs from the plan, the follow-ups it proposes as issues
    (with each tidy across subsystems that you declined), and the manual
@@ -276,8 +277,8 @@ is in code that an unmerged part below added. Then Claude fixes it on the
 branch of that part, so that each pull request is correct when it merges.
 Claude asks before it changes to that branch. Then it rebases the part above
 onto the fix. It pushes nothing: run `/mochi:pr` to push the two branches.
-When you have uncommitted changes, the fix stays on this part, and Claude
-tells you why. In the review of a build, the fix stays on the part that
+A fix round starts only on a clean tree: when you have uncommitted changes,
+Claude asks first whether to commit them, or to stop. In the review of a build, the fix stays on the part that
 build builds, and Claude tells you which part had the bug.
 
 ## `/mochi:refactor`

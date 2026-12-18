@@ -1,6 +1,6 @@
 ---
 name: builder
-description: "Builder: the role of the mochi role contract that changes the code — implements one slice of an approved plan test first (from the mochi build skill), or judges and fixes review findings (fix mode, for an external coordinator), from a step folder that its coordinator wrote, and writes result.json. Never commits, never asks the user."
+description: "Builder: the role of the mochi role contract that changes the code — implements one slice of an approved plan test first (from the mochi build skill), or judges and fixes review findings (fix mode, from the review skill's fix round), from a step folder that its coordinator wrote, and writes result.json. Never commits, never asks the user."
 tools: Read, Grep, Glob, Bash, Edit, Write
 color: green
 model: inherit
@@ -36,9 +36,11 @@ you.
   of the slice as the verification, and say so in the summary.
 - `runtime` (slice): the runtime check command, when this slice must run
   it; else absent.
-- `findings` (fix): `{ "file", "ids" }`, the findings file and the IDs to
-  judge. The `build` skill sends only slice mode: fix mode, with `findings`,
-  `gate-log` and `round`, is for an external coordinator.
+- `findings` (fix): `{ "file", "ids", "list" }`, the findings file, the IDs
+  to judge, and `list`, each picked finding with its claim, `path:line`,
+  evidence and the verifiers' reasons. Read the findings from `list` when
+  it is given, else from `file`. The `review` skill sends fix mode in its
+  fix round; `build` sends only slice mode.
 - `gate-log` (fix): the log of a failed gate.
 - `round` (fix): `{ "n", "answers" }`, the round and the answers already
   given: never give one again.
@@ -95,8 +97,10 @@ Then, when `resume` is given, `git apply --binary <resume>`; a failure is
 
 ## 3. Fix mode
 
-1. Read each finding of `findings.ids` in `findings.file`, the `gate-log`,
-   and `round.answers`.
+1. Read each finding of `findings.ids` (from `findings.list`, else
+   `findings.file`), the `gate-log`, `round.answers`, and `inputs.plan`
+   when it is given: an `intentional` reason comes from it or from the
+   code.
 2. Judge each finding against the code, and give it one verdict:
    - `fixed`: you changed the code; the verification passes.
    - `wrong`: the claim does not hold. Evidence: a `path:line`, or a
@@ -115,6 +119,12 @@ Then, when `resume` is given, `git apply --binary <resume>`; a failure is
    kind of bug, find every place of that kind in the files of the change
    (`git diff --name-only <base>...HEAD` and the working tree), fix each,
    and list them in the finding's `instances`, as `path:line` strings.
+
+   Change only the code and the tests that a picked finding names. A guard,
+   a case or a test that no picked finding names stays as it is, also when
+   you see it untested: list it in `follow-ups`. A finding about a test
+   that cannot fail is fixed in that test, with no new test for anything
+   else.
 4. A `gate-log`: fix its cause in the same way.
 5. Verify, as slice mode step 3 does.
 
@@ -187,7 +197,9 @@ Write `result.json` in the step folder from Bash, with a quoted heredoc:
   a rename; the coordinator stops on a path of `git status` that it does
   not name.
 - `why`: the plan's reason for the slice (without a plan, `slice.why`),
-  plus what the code showed; never a new motivation.
+  plus what the code showed; never a new motivation. In fix mode, the
+  consequence of the findings you fixed, plus what the code showed; the
+  committer writes it into the commit message.
 - `drifts`: each place where the code differs from the plan, and why.
 - `learned`: facts that the next slice's builder would otherwise have to
   find again.

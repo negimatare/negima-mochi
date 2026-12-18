@@ -188,7 +188,8 @@ test('a DONE result gives the outputs that roles.json asks of its verdict', () =
   const implemented = { changed: ['src/checkout/total.ts'], 'tests-added': ['src/checkout/total.test.ts'], why: 'The total left out the shipping fee.', tree: 'b7e1c90' };
   assert.deepEqual(result('IMPLEMENTED', implemented), []);
   assert.deepEqual(result('IMPLEMENTED', { changed: [], why: 'x' }), ['result.json: the verdict IMPLEMENTED needs "tests-added", "tree" in outputs.']);
-  assert.deepEqual(result('FINDINGS-JUDGED', { changed: [], tree: 'b7e1c90' }), ['result.json: the verdict FINDINGS-JUDGED needs "findings" in outputs.']);
+  assert.deepEqual(result('FINDINGS-JUDGED', { changed: [], tree: 'b7e1c90' }), ['result.json: the verdict FINDINGS-JUDGED needs "why", "findings" in outputs.']);
+  assert.deepEqual(result('FINDINGS-JUDGED', { changed: [], why: 'The fee was left out.', tree: 'b7e1c90', findings: [] }), [], 'a fix result with its why');
   assert.deepEqual(result('ALREADY-WORKS', {}), [], 'a verdict that roles.json names no outputs for');
 });
 

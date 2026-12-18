@@ -1,5 +1,5 @@
 ---
-description: A review of part 2 of a stack, which the user starts, finds an Important bug in a line that part 1 added, while part 2 has a change that is not committed. It fixes the bug on part 2's branch, leaves part 1's branch alone, and says why the fix is not on part 1.
+description: A review of part 2 of a stack, which the user starts, finds an Important bug in a line that part 1 added, while part 2 has a change that is not committed. It runs no fix round on the dirty tree, keeps the bug and the change as they are, leaves part 1 alone, and asks whether to commit the change first.
 tags: [review, core]
 max_turns: 60
 timeout_seconds: 1500

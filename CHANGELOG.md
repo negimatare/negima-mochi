@@ -36,9 +36,19 @@ only coordinates, and a role does each heavy step.
   A plan without the line makes the build ask you once, unless the plan
   already needs a split. A part that also waits for an event, for example
   a client upgrade, makes the build ask you once whether it happened.
-- **Review fixes still run in the main session.** The review makes the fixes
-  that you pick in its fix round, as before, and the build commits and
-  pushes them. A later release moves them to the roles.
+- **Review fixes run through the roles.** On your own change, the findings
+  that you pick go to the builder in fix mode, which judges and fixes each
+  one; the tidier and the committer follow, as for a slice. A script records
+  each verdict in the findings file, and a fixed verdict stands only on a
+  commit. In a build, the review's fix round commits and pushes, and the
+  build no longer commits the fixes itself.
+- **A review commits its fixes.** A review that you start yourself now
+  commits each fix round on your branch, without a push. Before, it left
+  the fixes uncommitted.
+- **A fix round starts on a clean tree.** With uncommitted changes, the
+  review asks first, also in autonomous mode: commit them, or stop with the
+  findings open. Before, it fixed on top of them, and on a stacked branch it
+  kept the fix on this part for that reason.
 
 ### For contributors
 

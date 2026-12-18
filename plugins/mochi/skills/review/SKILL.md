@@ -2,7 +2,7 @@
 name: review
 description: Review a change (a PR, a branch, or uncommitted work) as one system — a script decides the depth, the areas and the roles; independent finders on mixed models and a blocking security reviewer look for bugs; verifiers vote on each finding; a script-owned findings file keeps the tags and survives across sessions. Use when the user asks to review a PR or a set of changes.
 argument-hint: "[PR number | branch | nothing for the current branch] [scope notes in plain words]"
-allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs), Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/select-reviewers.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/prove-test.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *)
+allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs), Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/select-reviewers.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/prove-test.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *)
 ---
 
 # Review
@@ -157,8 +157,8 @@ the round reviews, so a later round can review only what changed since:
 `node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs reviewed --id <id> --round <n>`
 (with `--head <sha>` only when select-reviewers had one: a commit you
 review without its working tree. On your own branch, never give `--head`
-to `reviewed` or `since`: a fix round leaves its fixes uncommitted, and
-`--head` would hide them). Then get the trees to
+to `reviewed` or `since`: the working tree is what the next round reviews,
+and `--head` would hide what is not committed). Then get the trees to
 diff with `findings-file.mjs since --id <id> --round <n>` (the same
 `--head`): round 1 gives the whole change, from the merge base, with
 staged, uncommitted and untracked files in it; a later round gives what
@@ -297,69 +297,115 @@ On a pull request that another person wrote, edit no file outside
 `.mochi/reviews/`. Offer the comments of step 8 instead, with the findings that
 the user picks.
 
-Otherwise, fix what the user picks, offering the Important findings first.
-In autonomous mode, fix each open Important finding without asking, and
-leave the nits and the pre-existing ones open. A fix changes only what its
-finding names: no new checks, tests or behaviour for another finding, nor
-for something no finding names; say what else you saw instead.
+Otherwise, the user picks the findings to fix, offering the Important
+findings first. In autonomous mode, pick each open Important finding
+without asking, and leave the nits and the pre-existing ones open. The fix
+round runs like a build slice: the `builder` agent in fix mode judges and
+fixes the picked findings, the tidier tidies its change, and the committer
+commits it. Open no source or test file here, and edit none: read only the
+step folders' `request.json` and `result.json` and the output of the
+scripts and of git status.
 
-Before fixing a nit, open its code and confirm it: nits get no vote. Record
-each answer with
-`findings-file.mjs answer --id <id> <finding id> --verdict <verdict> --reason "<why>"`:
+1. **A clean tree.** Run `git status --porcelain --untracked-files=all`. A
+   path outside `.mochi/` stops the round before anything else, also in
+   autonomous mode: the builder starts only on a clean tree. Name the paths
+   and ask one time: commit them first with the `commit` skill, with
+   `scope: <those paths>` (they are part of the reviewed change), or stop,
+   with the findings left open. Never stash or discard them.
+2. **The user's skips.** For each finding that the user closes instead of
+   fixing, record
+   `findings-file.mjs answer --id <id> <finding id> --verdict intentional|not-worth-it --reason "<the user's reason>" --by user`.
+   Only you pass `--by user`, and only for the user's own decision.
+3. **The owning part.** On a stacked branch (its base is not the default
+   branch), a cited line belongs to the part below when all three hold. For
+   an inherited flaw, test the line of the original, not this part's copy.
 
-- `fixed` when you fixed it;
-- `wrong`, with `--evidence <path:line or command>`, when the code shows
-  that it does not hold;
-- `intentional` or `not-worth-it` when the user skips it; add `--by user`,
-  which a security finding needs.
+   - `git blame -L <line>,<line> -- <path>` gives a commit that is an
+     ancestor of the base: `git merge-base --is-ancestor <sha> <ref>` for
+     `<base ref>`, and for the local `<base>` when it exists, which can hold
+     a fix not pushed yet. Either one counts. Exit code 1 means "not an
+     ancestor"; any other failure is an error to report, not an answer;
+   - that commit is not an ancestor of `origin/<default>`, so the line is
+     not from the default branch;
+   - the base's pull request is not merged (`gh pr view <base> --json state`;
+     without `gh`, ask).
 
-**The owning part.** On a stacked branch (its base is not the default
-branch), a cited line belongs to the part below when all three hold. For an
-inherited flaw, test the line of the original, not this part's copy.
-
-- `git blame -L <line>,<line> -- <path>` gives a commit that is an ancestor
-  of the base: `git merge-base --is-ancestor <sha> <ref>` for `<base ref>`,
-  and for the local `<base>` when it exists, which can hold a fix not pushed
-  yet. Either one counts. Exit code 1 means "not an ancestor"; any other
-  failure is an error to report, not an answer;
-- that commit is not an ancestor of `origin/<default>`, so the line is not
-  from the default branch;
-- the base's pull request is not merged (`gh pr view <base> --json state`;
-  without `gh`, ask).
-
-When the arguments say `for a build of <plan path>`, as `/mochi:build` does,
-fix such a finding on this branch with the other fixes, and name in the
-reply the part below whose code had the bug. Otherwise, fix it on the base
-first, before the other fixes:
-
-1. Tracked files have changes (`git status --porcelain --untracked-files=no`):
-   fix it on this branch, and say in the reply why it is not on the base.
-2. Ask one time before you switch to the base, unless the user already
-   agreed. Fix it there, run the verification commands, and run the
-   `commit` skill with "review fix; no push".
-3. Switch back and restack this branch onto the base: `gh stack rebase
-   --no-trunk` when the stack check of
+   When the arguments say `for a build of <plan path>`, as `/mochi:build`
+   does, fix such a finding on this branch with the other fixes, and name in
+   the reply the part below whose code had the bug. Otherwise the picked
+   findings split in two: those of the part below go to a fix round on the
+   base first, then the others on this branch. Ask one time before you
+   switch to the base, unless the user already agreed. Run items 4 to 6 on
+   the base with "no push", then switch back and restack this branch onto
+   it: `gh stack rebase --no-trunk` when the stack check of
    `${CLAUDE_PLUGIN_ROOT}/skills/pr/SKILL.md` step 6 passes, else
    `git rebase <base>`. On a conflict, stop and show it, as that step does.
-4. Push nothing. Answer the finding `fixed` with the reason
-   `fixed on <base>`, and give `/mochi:pr` as the next step: it asks one
-   time, then pushes the base and the restacked branches.
+   Give `/mochi:pr` as the next step: it asks one time, then pushes the base
+   and the restacked branches.
+4. **The builder.** Run `findings-file.mjs picked --id <id> --ids <the picked IDs>`.
+   For the paths of its findings, run
+   `node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs <paths>` and
+   `node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs <paths>`.
+   Then create the step:
 
-After the fixes, run the verification commands listed in the project's
-`CLAUDE.md`, then `render` again. When the user asks for another round, or
-in autonomous mode while Important findings were fixed, run step 5 again as
-round `<n + 1>`, on what changed since round `<n>` (step 5's `since`), with
-`prior`. The findings file refuses a round over the cap of 3: then
-say which Important findings are still open, and stop.
+   ```bash
+   node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs builder --run <id>-r<n>-fix --head "$(git rev-parse HEAD)" --base <base ref> --repo "$(git rev-parse --show-toplevel)" --stdin <<'JSON'
+   { "inputs": { ... }, "params": { ... } }
+   JSON
+   ```
+
+   `inputs`: `standards` (the first script's list), and `plan` when the
+   arguments say `for a build of <plan path>`. `params`: `mode: "fix"`,
+   `findings`: `{ "file": <picked's file>, "ids": [...], "list": <picked's findings> }`,
+   `round`: `{ "n", "answers" }` (the answers of earlier rounds, from the
+   findings file), `verify` (the second script's commands) and
+   `attempts: 3`. Launch the agent with `subagent_type` `mochi:builder`,
+   the task description `builder — fix round <n>`, and the step folder as
+   its prompt. With mochi alone, give it no model. When it replies, run
+   `node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <step folder>`
+   and read `result.json`. A check that fails counts as `FAILED`.
+
+   - `DONE`, `FINDINGS-JUDGED`: say its summary. Go on to item 5 when its
+     `changed` is not empty, else to item 6.
+   - `ESCALATE` or `NEEDS-INFO`: stop, with the reason or the questions,
+     and the step folder's `changes.patch` when it has one. The findings
+     stay open.
+   - `FAILED`: show the error and stop.
+5. **Tidy and commit.** Run the `tidy` skill with "review fixes, round <n>"
+   (and the plan path in a build). For its last tidier step, run
+   `role-result-check.mjs` and read its `result.json`. Then run
+   `git status --porcelain --untracked-files=all`: the scope is each path it
+   lists, without `.mochi/`. A path that is in no `changed` (the builder's
+   and each tidier step's) stops the round: name it, and ask the user. Then
+   run the `commit` skill with "review fixes, round <n>; scope: <paths>;
+   why: <the builder's why>; verified: <builder step folder>", and add
+   "; push" only when the arguments say `push`. A tidy or a commit that does
+   not end `DONE`, or whose result fails `role-result-check`, stops the
+   round: the findings stay open, and you show the role's reason and any
+   patch it kept. A verdict is recorded only after its commit.
+6. **Record.** Run `findings-file.mjs judged --id <id> <builder step folder>`:
+   it records the builder's verdict on each picked finding, and refuses a
+   `fixed` verdict whose change is not committed. An exit 1 names what is
+   wrong: show it and stop. Then run `render`. Show each finding's verdict
+   in one line, and each disagreement (the builder says `wrong` on a finding
+   that the vote confirmed) next to its finding, with both sides' evidence.
+   Name the builder's `follow-ups` as things it saw and did not fix.
+7. **The next round.** In autonomous mode, when this round fixed an
+   Important finding, run step 5 again now, as round `<n + 1>`, before you
+   report: the fix is reviewed like any change. Otherwise offer the next
+   round, and run it when the user asks. It reviews what changed since round
+   `<n>` (step 5's `since`), with `prior`. The findings file refuses a
+   round over the cap of 3: then say which Important findings are still
+   open, and stop.
 
 ## 8. Comment on the pull request
 
 When the change is a pull request, end the report by offering once to post
 the open findings on it as inline comments, or the ones that the user
 picks. Get them with
-`findings-file.mjs comments --id <id> --pr <n> [--ids <id,id>]`. Confirm
-each nit it includes, as the fix round does, and leave out one that does
-not hold. Show the user every comment, and post them only after they
+`findings-file.mjs comments --id <id> --pr <n> [--ids <id,id>]`. Open the
+code of each nit it includes and confirm it, as nits get no vote, and leave
+out one that does not hold. Show the user every comment, and post them only after they
 approve, even when they asked for the comments themselves. Post them as one
 review, with
 `gh api -X POST repos/<owner>/<repo>/pulls/<n>/reviews --input <file>`

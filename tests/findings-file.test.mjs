@@ -990,3 +990,86 @@ test('resuming an audit after the merge and before the vote reports the findings
   const grouped = audit(dir, 'init', '--title', 'src/checkout');
   assert.deepEqual([grouped.awaiting, grouped.ungrouped, grouped.candidates], [0, 1, [{ id: 'R-1', state: 'open' }]]);
 });
+
+// ---------- the fix round: picked and judged
+
+// A review with one Important finding that the vote confirmed, on a
+// repository whose server/orders.ts is committed.
+const confirmed = () => {
+  const dir = started();
+  writeFileSync(join(dir, 'server-orders.txt'), '');
+  mkdirSync(join(dir, 'server'), { recursive: true });
+  writeFileSync(join(dir, 'server/orders.ts'), 'const rows = await db.query(sql);\n');
+  sh(dir, 'git config user.email shop@example.com && git config user.name Shop && git add -A && git commit -q -m base');
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
+  const [first] = data(dir).findings;
+  ok(dir, 'candidates', '--id', '42', '--round', '1');
+  ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, first.id, 'CONFIRMED'), verifier(dir, first.id, 'CONFIRMED'));
+  return { dir, id: first.id };
+};
+const fileOf = (dir) => join(dir, '.mochi/reviews', readdirSync(join(dir, '.mochi/reviews')).find((name) => name.endsWith('-42.json')));
+const builder = (dir, ids, verdicts, { changed = ['server/orders.ts'], status = 'DONE', verdict = 'FINDINGS-JUDGED', file = fileOf(dir) } = {}) =>
+  step(dir, 'builder', { mode: 'fix', findings: { file, ids } }, { status, verdict, outputs: { changed, tree: 'abc', why: 'The orders page scanned every row.', findings: verdicts } });
+
+test('picked gives the builder each finding with its class, evidence and the votes, and refuses one that is not open or not voted', () => {
+  const { dir, id } = confirmed();
+  const { file, findings } = ok(dir, 'picked', '--id', '42', '--ids', id);
+  assert.equal(realpathSync(file), realpathSync(fileOf(dir)));
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].class, 'data.index-use');
+  assert.equal(findings[0].line, 41);
+  assert.equal(findings[0].evidence, finding().evidence);
+  assert.deepEqual(findings[0].votes, [{ verdict: 'CONFIRMED', reason: 'read the code' }, { verdict: 'CONFIRMED', reason: 'read the code' }]);
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding({ line: 42, class: 'bug.logic', claim: 'The sum ignores refunds.' })]));
+  const fresh = data(dir).findings[1].id;
+  const unvoted = run(dir, 'picked', '--id', '42', '--ids', `${id},${fresh}`);
+  assert.equal(unvoted.status, 1);
+  assert.match(unvoted.stderr, new RegExp(`${fresh} awaits its vote`));
+  assert.match(run(dir, 'picked', '--id', '42', '--ids', 'Z-9').stderr, /no finding Z-9/);
+});
+
+test('judged records the builder verdicts once the fix is committed; an uncommitted fix records nothing', () => {
+  const { dir, id } = confirmed();
+  writeFileSync(join(dir, 'server/orders.ts'), 'const rows = await db.query(sql, { index: true });\n');
+  const folder = builder(dir, [id], [{ id, verdict: 'fixed', reason: 'The query now uses the index.', evidence: 'npm test exit 0' }]);
+  const early = run(dir, 'judged', '--id', '42', folder);
+  assert.equal(early.status, 1);
+  assert.match(early.stderr, /nothing is recorded: the fix is not committed: server\/orders\.ts/);
+  assert.equal(data(dir).findings[0].state, 'open');
+  sh(dir, 'git add server/orders.ts && git commit -q -m fix');
+  assert.deepEqual(ok(dir, 'judged', '--id', '42', folder), { recorded: [{ id, state: 'fixed', disagreement: false }] });
+  assert.deepEqual(data(dir).findings[0].answer, { verdict: 'fixed', reason: 'The query now uses the index.', evidence: 'npm test exit 0', by: 'builder' });
+  assert.match(readFileSync(ok(dir, 'render', '--id', '42'), 'utf8'), new RegExp(`- \\[x\\] ${id} Important`));
+  const again = run(dir, 'judged', '--id', '42', folder);
+  assert.match(again.stderr, new RegExp(`${id} is fixed, not open`), 'an old step folder run again records nothing');
+});
+
+test('judged refuses a fixed verdict with no changed file, a missing or extra verdict, another role, another status or another findings file', () => {
+  const { dir, id } = confirmed();
+  const refuse = (folder, pattern) => {
+    const result = run(dir, 'judged', '--id', '42', folder);
+    assert.equal(result.status, 1, pattern.source);
+    assert.match(result.stderr, pattern);
+  };
+  refuse(builder(dir, [id], [{ id, verdict: 'fixed', reason: 'done' }], { changed: [] }), new RegExp(`${id} is fixed, but the builder changed no file`));
+  refuse(builder(dir, [id], [], { changed: [] }), new RegExp(`${id} has no verdict`));
+  refuse(builder(dir, [id], [{ id, verdict: 'wrong', reason: 'x' }, { id: 'S-7', verdict: 'wrong', reason: 'x' }], { changed: [] }), /S-7 has a verdict but was not in the request/);
+  refuse(builder(dir, [id], [{ id, verdict: 'wrong', reason: 'x' }], { status: 'ESCALATE', verdict: 'needs-judgment' }), /ESCALATE needs-judgment, not DONE with FINDINGS-JUDGED/);
+  refuse(builder(dir, [id], [{ id, verdict: 'wrong', reason: 'x' }], { file: join(dir, '.mochi/reviews/REV-20260101-7.json') }), /its findings file is .*REV-20260101-7\.json/);
+  refuse(step(dir, 'finder', { findings: { file: fileOf(dir), ids: [id] } }, { verdict: 'FINDINGS-JUDGED', outputs: { findings: [] } }), /role finder is not the builder/);
+  assert.equal(data(dir).findings[0].state, 'open', 'nothing was recorded');
+});
+
+test('judged records wrong on a confirmed finding as a disagreement, and refuses not-worth-it on a security finding', () => {
+  const { dir, id } = confirmed();
+  const wrong = ok(dir, 'judged', '--id', '42', builder(dir, [id], [{ id, verdict: 'wrong', reason: 'The column has an index.', evidence: 'schema.sql:120' }], { changed: [] }));
+  assert.deepEqual(wrong, { recorded: [{ id, state: 'skipped', disagreement: true }] });
+  const other = confirmed();
+  const record = data(other.dir);
+  record.findings[0].security = true;
+  writeFileSync(fileOf(other.dir), JSON.stringify(record));
+  const refused = run(other.dir, 'judged', '--id', '42', builder(other.dir, [other.id], [{ id: other.id, verdict: 'not-worth-it', reason: 'rare' }], { changed: [] }));
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /is a security finding: only the user can close it as not-worth-it/);
+  assert.equal(data(other.dir).findings[0].state, 'open');
+});

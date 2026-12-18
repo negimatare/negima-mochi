@@ -175,7 +175,7 @@ hand-over.
 ## 3. Review and fix
 
 After the last slice, go on in this session: run `/mochi:review` with
-`<branch> for a build of <plan path>; the tidy skill ran on every slice`.
+`<branch> for a build of <plan path>; the tidy skill ran on every slice; push`.
 Leave out the tidy phrase when the user skipped a tidy, or chose no tidy
 for a slice. When the user's request asks for a deep review, add `; deep`:
 otherwise the review stays within the user's `review_depth` setting, and
@@ -183,11 +183,12 @@ says in one line when a sensitive path would have made it deeper. For a stacked 
 that the review sees only this part; with `for a build of`, a fix for code
 of the part below stays on this part. The review runs one round over all
 areas. Its report is the **second stop**: the user picks which findings to
-fix, and the review fixes them in its fix round. After each fix round, rerun
-the verification commands, then run the `commit` skill with "review fixes;
-push". In autonomous mode, pass `autonomous` to the review: it fixes the
-Important findings without a stop, and you commit as above. These pushes go
-to the feature branch, as each slice's push does.
+fix, and the review fixes them in its fix round, as a slice is built: the
+builder in fix mode, the tidier and the committer, which verifies, commits
+and pushes each round. Run no verification or commit of your own after
+it. In autonomous mode, pass `autonomous` to the review: it fixes the
+Important findings without a stop. These pushes go to the feature branch,
+as each slice's push does.
 
 ## 4. Hand over
 

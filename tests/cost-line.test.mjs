@@ -14,6 +14,7 @@ const PARAMS = {
   committer: { scope: ['src/fee.ts'], why: 'the fee' },
   'pr-writer': { template: 'pr-body.md' },
   builder: { mode: 'slice', standards: [] },
+  tidier: { scope: ['src/fee.ts'], standards: [] },
   finder: { area: { name: 'TypeScript — src/', files: ['src/fee.ts'] }, standards: [] },
   verifier: { finding: 'S-1', claim: { id: 'S-1' } },
 };
@@ -104,4 +105,18 @@ test('run from a subfolder of the repository, it counts the steps that role-step
   // --repo, as the skills give it, wins over the current folder.
   const elsewhere = tempDir('cost-line-other-');
   assert.equal(line(repo, ['--since', '2026-12-18T09:00:00Z', '--repo', repo], elsewhere).stdout.trim(), 'Agents: 1 — committer 1 (haiku/low)');
+});
+
+test("a review's fix round counts its builder, tidier and committer with the finders and verifiers", () => {
+  const repo = tempDir('cost-line-');
+  make(repo, 'finder', '42-r1', '10:00:00', 'sonnet/high');
+  make(repo, 'verifier', '42-r1', '10:05:00', 'sonnet/medium');
+  // The fix round: its own run folders, as review, tidy and commit name them.
+  make(repo, 'builder', '42-r1-fix', '10:10:00');
+  make(repo, 'tidier', '20261218-feat-shipping-fee', '10:15:00');
+  make(repo, 'committer', '20261218-feat-shipping-fee', '10:16:00');
+  make(repo, 'finder', '42-r2', '10:20:00', 'sonnet/high');
+  const result = line(repo, ['--since', '2026-12-18T10:00:00Z', '--depth', 'standard']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), 'Agents: 6 — tidier 1 (sonnet/medium), committer 1 (haiku/low), finder 2 (sonnet/high 2), verifier 1 (sonnet/medium), builder 1 (session) · depth standard');
 });
