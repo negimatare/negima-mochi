@@ -2,6 +2,7 @@
 name: fix-bug
 description: Fix a bug test-first — clarify it, find the cause in code that actually runs, reproduce it with a failing test before touching the implementation, then make the minimal fix. Use when the user reports a bug, an error, a regression, or something that "doesn't work".
 argument-hint: "[what is broken: steps, expected, actual]"
+allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *)
 ---
 
 # Fix a bug
@@ -11,6 +12,8 @@ The report: `$ARGUMENTS`
 No implementation code changes before a test reproduces the bug.
 
 ## 1. Clarify
+
+First run `node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --start` and keep the time it prints: the cost line at the end counts the agents started since then.
 
 You need the steps that trigger it, what was expected, what happened instead
 (error text, screenshot, logs), and where (environment, browser, which user or
@@ -39,7 +42,9 @@ output, find the cause from it, and then write the test.
 
 Give the cause with `path:line`, the reproducing test and its failure, and the
 minimal fix you propose. If the user's request already asked for the fix, go
-on; otherwise stop for their decision.
+on; otherwise stop for their decision, and end the reply with the line that
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --repo "$(git rev-parse --show-toplevel)" --since <start time>`
+prints.
 
 If the right fix changes more than one place or changes what the user sees,
 say so and suggest `/mochi:build` instead of patching around it.
@@ -52,4 +57,6 @@ tests to make them pass without saying which and why.
 
 Run the `tidy` skill if the fix left duplication behind. Then run the
 `commit` skill with "push": the fix becomes one `fix` commit on a feature
-branch. Suggest `/mochi:review`, then `/mochi:pr`.
+branch. Suggest `/mochi:review`, then `/mochi:pr`, and end with the line that
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --repo "$(git rev-parse --show-toplevel)" --since <start time>`
+prints.

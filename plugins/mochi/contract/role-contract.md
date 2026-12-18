@@ -17,6 +17,7 @@ committer is the first role.
 ```
 roles.json                    in each plugin: the roles, and how to run them
 <step folder>/request.json    written by the coordinator before the call
+<step folder>/spawn.json      written by the coordinator: when the step was created, and the model it starts on; never read by the role
 <step folder>/result.json     written by the role: status, verdict, outputs
 <step folder>/result.md       written by the role: details for a person (optional)
 reply                         one line, the role's last message
@@ -25,7 +26,10 @@ reply                         one line, the role's last message
 The coordinator chooses the step folder, and the role gets only its path.
 In mochi, `scripts/role-step.mjs` creates it as
 `.mochi/runs/<run>/<nn>-<role>/` and writes `.mochi/.gitignore` with `*`, so
-that git ignores the runs in every project. An external coordinator can use
+that git ignores the runs in every project. It writes `spawn.json` too, with
+`--model <model>/<effort>` when the coordinator gives one: the model stays
+out of `request.json` (section 3), and `scripts/cost-line.mjs` counts a
+flow's agents from these files. An external coordinator can use
 its own folders.
 
 ## 2. `roles.json`
