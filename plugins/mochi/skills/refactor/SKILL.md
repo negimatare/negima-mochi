@@ -171,7 +171,7 @@ Build one plan at a time. Each build commits and pushes its own slices, so
 each refactor can be reverted on its own.
 
 End the hand-over with the line that
-`node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --since <start time>`
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --repo "$(git rev-parse --show-toplevel)" --since <start time>`
 prints, with one `--also <role>=<model>` for each audit reviewer that ran,
 its model from the `model` line of its agent file (`session` for
 `inherit`), and `--also bar-raiser=opus` for each plan.

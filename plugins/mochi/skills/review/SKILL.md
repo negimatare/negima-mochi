@@ -338,7 +338,7 @@ roles' full output.
 
 End the report, and each later reply that ends a fix round or a later
 round, with the line that
-`node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --since <start time> --depth <depth>`
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --repo "$(git rev-parse --show-toplevel)" --since <start time> --depth <depth>`
 prints, with `--capped <capped>` when select-reviewers gave one. Leave it
 out when the arguments say `for a build of`: build's own line covers the
 review.

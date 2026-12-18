@@ -217,7 +217,7 @@ the pull request and prints its URL: take the URL from the output, and
 attach the missing image with `gh pr edit <number> --attach`.
 Report the URL, and run `gh pr ready <number>` when the user says it is ready.
 End that reply, or the reply where this skill stops, with the line that
-`node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --since <start time>`
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --repo "$(git rev-parse --show-toplevel)" --since <start time>`
 prints.
 At squash merge, the final commit message is the PR title, and the extended
 description is the body's Why plus any commit footer (`BREAKING CHANGE:`,

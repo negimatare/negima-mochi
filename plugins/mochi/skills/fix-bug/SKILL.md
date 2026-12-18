@@ -43,7 +43,7 @@ output, find the cause from it, and then write the test.
 Give the cause with `path:line`, the reproducing test and its failure, and the
 minimal fix you propose. If the user's request already asked for the fix, go
 on; otherwise stop for their decision, and end the reply with the line that
-`node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --since <start time>`
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --repo "$(git rev-parse --show-toplevel)" --since <start time>`
 prints.
 
 If the right fix changes more than one place or changes what the user sees,
@@ -58,5 +58,5 @@ tests to make them pass without saying which and why.
 Run the `tidy` skill if the fix left duplication behind. Then run the
 `commit` skill with "push": the fix becomes one `fix` commit on a feature
 branch. Suggest `/mochi:review`, then `/mochi:pr`, and end with the line that
-`node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --since <start time>`
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --repo "$(git rev-parse --show-toplevel)" --since <start time>`
 prints.

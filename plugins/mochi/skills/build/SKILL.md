@@ -209,7 +209,7 @@ Remind the user that the plan's files in `.plans/` are deleted once the change
 is merged.
 
 End the hand-over with the line that
-`node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --since <start time> --depth <depth>`
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --repo "$(git rev-parse --show-toplevel)" --since <start time> --depth <depth>`
 prints, with the review's depth, `--capped <capped>` when its
 select-reviewers gave one, and `--also bar-raiser=opus` when the `plan`
 skill ran in this build.

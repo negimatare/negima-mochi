@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { agentsSince, costLine } from '../plugins/mochi/scripts/cost-line.mjs';
 import { createStep } from '../plugins/mochi/scripts/role-step.mjs';
-import { tempDir } from './eval-fixture.mjs';
+import { sh, tempDir } from './eval-fixture.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../plugins/mochi/scripts/cost-line.mjs', import.meta.url));
 const HEAD = 'a1b2c3d';
@@ -23,7 +23,7 @@ const make = (repo, role, run, time, model = null) => {
   assert.deepEqual(problems, []);
   return folder;
 };
-const line = (repo, args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: repo, encoding: 'utf8' });
+const line = (repo, args, cwd = repo) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8' });
 
 test('role-step writes spawn.json with the time and the model, and keeps the model out of the request', () => {
   const repo = tempDir('cost-line-');
@@ -93,4 +93,15 @@ test('--start prints a time that --since takes, and wrong arguments exit 2', () 
     assert.equal(wrong.status, 2, args.join(' '));
     assert.match(wrong.stderr, /^cost-line: /);
   }
+});
+
+test('run from a subfolder of the repository, it counts the steps that role-step wrote at its top', () => {
+  const repo = tempDir('cost-line-');
+  sh(repo, 'git init -q -b main && mkdir -p pkg/src');
+  make(repo, 'committer', 'fix-a', '10:00:00');
+  const sub = join(repo, 'pkg/src');
+  assert.equal(line(repo, ['--since', '2026-12-18T09:00:00Z'], sub).stdout.trim(), 'Agents: 1 — committer 1 (haiku/low)');
+  // --repo, as the skills give it, wins over the current folder.
+  const elsewhere = tempDir('cost-line-other-');
+  assert.equal(line(repo, ['--since', '2026-12-18T09:00:00Z', '--repo', repo], elsewhere).stdout.trim(), 'Agents: 1 — committer 1 (haiku/low)');
 });

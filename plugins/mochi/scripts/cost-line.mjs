@@ -16,7 +16,11 @@
 // without a step folder, such as an audit reviewer or the bar-raiser, with
 // "session" for one that inherits the session's model.
 //
+// <repo> is --repo, else the git toplevel of the current folder, as the
+// skills give role-step: run from a subfolder, it still finds the steps.
+//
 // Prints one line and exits 0. Wrong arguments exit 2.
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -109,7 +113,14 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     console.log(new Date().toISOString());
     process.exit(0);
   }
-  const root = resolve(options.repo ?? process.cwd());
+  let root = options.repo ? resolve(options.repo) : null;
+  if (!root) {
+    try {
+      root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    } catch {
+      root = process.cwd();
+    }
+  }
   const runs = options.runs.length ? options.runs.map((run) => resolve(root, run)) : folders(join(root, '.mochi/runs'));
   console.log(costLine(agentsSince({ since: options.since, runs, also: options.also }), options));
 }
