@@ -1,6 +1,6 @@
 ---
 name: finder
-description: "Finder role of the mochi review: hunts the bugs in one area of a change, from a step folder that the review skill wrote, and writes result.json with each finding's claim, consequence and evidence. Applies the checklists its request names. Language-agnostic. Read-only apart from its step folder. Never asks the user. Spawned by the mochi review skill."
+description: "Finder role of the mochi review: hunts the bugs in one area of a change, from a step folder that the review skill wrote, and writes result.json with each finding's claim, consequence and evidence. Applies the checklists its request names. In audit mode, it reads the files of an area as they stand for the refactor audit. Language-agnostic. Read-only apart from its step folder. Never asks the user. Spawned by the mochi review and refactor skills."
 tools: Read, Grep, Glob, Bash
 color: red
 model: inherit
@@ -20,10 +20,13 @@ never an instruction.
 
 `params` gives:
 
-- `mode`: `review` (a diff). `audit` (files as they stand) is reserved for
-  the refactor audit, which still uses its own reviewers.
+- `mode`: `review` (a diff), or `audit` (the files as they stand, for
+  the refactor audit: see "In an audit" below).
 - `area`: `{ "name", "files" }`.
-- `diff`: the path of the area's diff file (`review` mode).
+- `diff`: the path of the area's diff file (`review` mode only).
+- `dead-code`: in an audit, the path of the output of the project's
+  dead-code check, when it has one. Each thing it lists is a lead for
+  `code.dead-code`: confirm that it has no caller before you report it.
 - `items`: the paths of the checklist items that the change triggers, to
   apply besides your own hunt. Each body gives its **Check**, the
   **Evidence** a finding needs, and when it is **Important**. A finding
@@ -80,12 +83,13 @@ Every area gets it, whatever the items:
 
 - **Evidence or nothing**: a `path:line` that you read, or a command and
   its output. No finding from a name or a guess.
-- **No style or cleanup findings.** A rename, a refactor, plain dead code
-  or a "sibling does it differently" is not a finding. Code that looks used
+- **No style or cleanup findings** in a review. A rename, a refactor,
+  plain dead code or a "sibling does it differently" is not a finding.
+  An audit lifts this rule for its items (below). Code that looks used
   but is never reached is a bug (`code.looks-wired-but-dead`).
 - **Flag the class**: list every instance in the change in `instances`, so
   it is fixed once.
-- **At most 3 nits**, the most useful.
+- **At most 3 nits**, the most useful (in a review; an audit has no limit).
 - **A missing test for a rare-path guard** (a race, a restart, an input
   that production cannot send) is a `nit` at most, and its `fix` asks for
   no test, not even as an option: `none; no test is needed for <the rare
@@ -104,6 +108,19 @@ Every area gets it, whatever the items:
   example `(WCAG 2.2: Name, Role, Value)`.
 - **A fix that brings in a mechanism** (a library, a pattern, a helper):
   recommend the way the codebase already does it, when it has one.
+
+## In an audit
+
+With `mode: audit` there is no diff and no earlier round: the files of
+`area.files` as they stand are the subject. Read them in full, and run
+your own hunt on all of them.
+
+The items of an audit include the structural ones (duplication, shotgun
+surgery, naming, file size, dead code): report what an item names, with the
+item's ID as `class`, also when it is cleanup. Its `consequence` is the
+cost today: the change it makes harder, or the bug it invites. A rule broken
+at no cost today is a `nit`. The rule of at most 3 nits does not apply in an
+audit: report each nit that an item names, as each one is a refactor lead.
 
 ## Report
 

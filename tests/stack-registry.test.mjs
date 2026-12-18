@@ -136,7 +136,7 @@ test('inject: the main session and each subagent that is not a mochi role get a 
 test('inject: an agent of the kit gets no convention, the builder and the reviewers alike', () => {
   const dir = repo();
   const file = join(dir, 'web/src/a.test.ts');
-  for (const agent_type of ['mochi:builder', 'mochi:049-abject-testament', 'mochi-react:000-tragic-solitude', 'mochi-python:343-guilty-spark'])
+  for (const agent_type of ['mochi:builder', 'mochi:finder', 'mochi-react:000-tragic-solitude', 'mochi-python:343-guilty-spark'])
     assert.deepEqual(read('mochi-react', 'testing', dir, file, { session_id: id(), agent_id: id(), agent_type }), { status: 0, stdout: '', stderr: '' }, agent_type);
   assert.ok(injected(read('mochi-react', 'testing', dir, file, { session_id: id(), agent_id: id(), agent_type: 'mochiko:helper' })), 'another plugin');
 });

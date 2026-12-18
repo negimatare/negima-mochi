@@ -375,7 +375,8 @@ Their `inputs` in `roles.json` name only what every request has:
 
 - **finder** and **security reviewer**: `area` and `standards`. `diff` and
   `items` are optional: an area may match no checklist, and an `audit`
-  request (reserved for the refactor audit) has no diff.
+  request, from the refactor audit, has no diff, and neither do the
+  verifier requests of an audit.
 - **verifier**: `finding` and `claim`, the one finding it votes on.
 
 A finding's `class` comes from

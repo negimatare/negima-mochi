@@ -84,7 +84,7 @@ for (const node of nodes.values()) {
   for (const [, to] of text.matchAll(/\b(?:run|runs|follow|follows|following)\s+the\s+`([a-z0-9-]+)`\s+skill/gi)) link(node.id, to);
   for (const [, to] of text.matchAll(/\brun\s+`\/mochi:([a-z0-9-]+)`/gi)) link(node.id, to);
   for (const [, to] of text.matchAll(/skills\/([a-z0-9-]+)\/SKILL\.md/g)) link(node.id, to);
-  // An agent by its plugin and name: `mochi:117649-despondent-pyre`, or a role
+  // An agent by its plugin and name: `mochi:05-032-mendicant-bias`, or a role
   // by its ID, `mochi:finder`.
   for (const [, name] of text.matchAll(/`[a-z-]+:([0-9a-z][0-9a-z-]*)`/g))
     for (const agent of nodes.values()) if (agent.agentName === name) link(node.id, agent.id);

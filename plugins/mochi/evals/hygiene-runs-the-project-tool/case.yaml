@@ -1,4 +1,0 @@
-schema_version: "1.1"
-name: hygiene-runs-the-project-tool
-context:
-  scaffold_script: fixture.sh

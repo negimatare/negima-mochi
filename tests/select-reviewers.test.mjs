@@ -633,3 +633,59 @@ test('a stack entry whose items.json cannot be read or parsed is skipped, and th
   assert.ok(ids.includes('docs.claim-false'), 'the core items still load');
   assert.ok(!ids.includes('shop.one'));
 });
+
+// ---------- --audit: refactor's audit of an area as it stands
+
+// An area committed on main: an audit has no change.
+const committed = (files) => {
+  const dir = tempDir('select-reviewers-audit-');
+  sh(dir, 'git init -q -b main && git config user.email shop@example.com && git config user.name Shop');
+  write(dir, { 'README.md': '# Shop\n', ...files });
+  sh(dir, 'git add -A && git commit -q -m base');
+  return dir;
+};
+const audit = (dir, paths, args = []) => {
+  const result = spawnSync(process.execPath, [SCRIPT, '--audit', ...paths, ...args], { cwd: dir, encoding: 'utf8', env: ENV });
+  return { ...result, json: result.status === 0 ? JSON.parse(result.stdout) : undefined };
+};
+const HINTS = new Map(JSON.parse(readFileSync(fileURLToPath(new URL('../plugins/mochi/checklist/items.json', import.meta.url)), 'utf8')).items.map(({ id, hint }) => [id, hint]));
+
+test('--audit reads the tracked files as they stand, keeps the area whole, and gives only the audit items in ceil(n/12) groups', () => {
+  const files = Object.fromEntries(Array.from({ length: 20 }, (_, n) => [`src/checkout/handler${n}.ts`, `export const total${n} = (amount) => amount;\n`]));
+  const dir = committed({ ...files, 'src/checkout/legacy.ts': 'const legacyRate = 0.95;\n', 'src/other/skip.ts': 'export const x = 1;\n' });
+  const items = [];
+  for (let n = 1; n <= 26; n++) items.push(item(`shop.a${String(n).padStart(2, '0')}`, { always: true }, { for: ['audit'] }));
+  items.push(item('shop.nit', { always: true }, { for: ['audit'], hint: 'nit' }));
+  items.push(item('shop.review-only', { always: true }));
+  items.push(item('shop.old-line', { added: ['^const legacyRate'] }, { for: ['audit'] }));
+  plugin(dir, items);
+  for (const [id, entry] of items.map((entry) => [entry.id, entry])) HINTS.set(id, entry.hint);
+  const { json, stderr, status } = audit(dir, ['src/checkout']);
+  assert.equal(status, 0, stderr);
+  assert.equal(json.depth, 'standard');
+  assert.deepEqual(json.audit, ['src/checkout']);
+  const parts = json.areas;
+  for (const part of parts) {
+    assert.match(part.name, /^TypeScript — src\/checkout/);
+    assert.equal(part.files.length, 21, 'every part reviews the whole area');
+    assert.ok(!part.files.includes('src/other/skip.ts'));
+  }
+  const ids = parts.flatMap((part) => part.items.map(({ id }) => id));
+  assert.ok(ids.includes('shop.old-line'), 'a line that no change touched still triggers an item');
+  assert.ok(!ids.includes('shop.review-only'), 'an item only for the review finder is not in an audit');
+  const important = ids.filter((id) => HINTS.get(id) === 'important').length;
+  assert.equal(parts.length, Math.ceil(important / 12));
+  for (const part of parts) assert.ok(part.items.filter(({ id }) => HINTS.get(id) === 'important').length <= 12, part.name);
+  assert.deepEqual(parts.map((part) => part.items.some(({ id }) => id === 'shop.nit')), parts.map((_, at) => at === 0), 'the nits go with the first group');
+  assert.equal(json.agents.planned, parts.reduce((sum, part) => sum + part.roles.length, 0));
+});
+
+test('--audit with a base, a head or a depth is refused', () => {
+  const dir = committed({ 'src/a.ts': 'export const a = 1;\n' });
+  for (const extra of [['--base', 'main'], ['--head', 'HEAD'], ['--depth', 'deep']]) {
+    const result = audit(dir, ['src'], extra);
+    assert.equal(result.status, 2, extra.join(' '));
+    assert.match(result.stderr, /--audit takes no --base, --head or --depth/);
+  }
+  assert.equal(audit(dir, ['src']).status, 0, 'the twin: without them it runs');
+});

@@ -141,6 +141,45 @@
       "body": "a11y/order.md"
     },
     {
+      "id": "code.dead-code",
+      "title": "Code that nothing uses is gone",
+      "domain": "code",
+      "for": [
+        "audit"
+      ],
+      "hint": "nit",
+      "trigger": {
+        "always": true
+      },
+      "body": "code/dead-code.md"
+    },
+    {
+      "id": "code.duplication",
+      "title": "Each rule has one home",
+      "domain": "code",
+      "for": [
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "always": true
+      },
+      "body": "code/duplication.md"
+    },
+    {
+      "id": "code.file-size",
+      "title": "A file holds one concept, within the project's limit",
+      "domain": "code",
+      "for": [
+        "audit"
+      ],
+      "hint": "nit",
+      "trigger": {
+        "always": true
+      },
+      "body": "code/file-size.md"
+    },
+    {
       "id": "code.looks-wired-but-dead",
       "title": "Code that looks wired has a caller that reaches it",
       "domain": "code",
@@ -159,6 +198,32 @@
         ]
       },
       "body": "code/looks-wired-but-dead.md"
+    },
+    {
+      "id": "code.naming",
+      "title": "Names say what the code does, in the project's words",
+      "domain": "code",
+      "for": [
+        "audit"
+      ],
+      "hint": "nit",
+      "trigger": {
+        "always": true
+      },
+      "body": "code/naming.md"
+    },
+    {
+      "id": "code.shotgun-surgery",
+      "title": "One concept changes in one place",
+      "domain": "code",
+      "for": [
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "always": true
+      },
+      "body": "code/shotgun-surgery.md"
     },
     {
       "id": "code.single-responsibility",

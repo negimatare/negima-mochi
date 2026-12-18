@@ -292,11 +292,11 @@ A tag gives the subject of a case:
   planted security hole that a review must find).
 - **`mochi-react`**: one tag for each convention skill (`architecture`,
   `components`, `forms`, `i18n`, `performance`, `state`, `testing`). It also
-  has `conventions` and `a11y` for its two reviewers.
+  has `conventions` and `a11y` for its checklist items.
 - **`mochi-python`**: one tag for each convention skill (`architecture`,
   `domain`, `service-layer`, `api-design`, `openapi`, `persistence`,
-  `testing`). It also has `conventions` and `api-contract` for its two
-  reviewers.
+  `testing`). It also has `conventions` and `api-contract` for its
+  checklist items.
 
 The `smoke` tag marks the case with the lowest cost in `mochi` and in
 `mochi-python`.

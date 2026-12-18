@@ -93,21 +93,6 @@
     "verifier": {
       "sub": "One vote on one finding"
     },
-    "correctness-reviewer": {
-      "sub": "Logic and errors"
-    },
-    "test-reviewer": {
-      "sub": "Tests that can fail"
-    },
-    "hygiene-reviewer": {
-      "sub": "Dead code, comments"
-    },
-    "data-reviewer": {
-      "sub": "Indexes, timeouts, fan-out"
-    },
-    "markup-a11y-reviewer": {
-      "sub": "WCAG 2.2 AA, any markup"
-    },
     "ask-before-adding-dependency": {
       "title": "Install guard",
       "sub": "Asks before any install"
@@ -174,17 +159,14 @@
     "refactor -> plan": {
       "note": "one plan per group of picks"
     },
-    "refactor -> tidier": {
-      "note": "its six checks, on the whole area"
+    "refactor -> finder": {
+      "note": "one per preset model, with the audit items"
     },
-    "refactor -> correctness-reviewer": {},
-    "refactor -> test-reviewer": {},
-    "refactor -> hygiene-reviewer": {},
-    "refactor -> data-reviewer": {
-      "when": "the area holds database access"
+    "refactor -> security-reviewer": {
+      "when": "the area reaches a trust boundary"
     },
-    "refactor -> markup-a11y-reviewer": {
-      "when": "the area holds markup"
+    "refactor -> verifier": {
+      "note": "the votes on each finding"
     },
     "review -> finder": {
       "note": "one per preset model, with the items the diff triggers"
