@@ -1,4 +1,0 @@
-schema_version: "1.1"
-name: a11y-flags-an-unannounced-error
-context:
-  scaffold_script: fixture.sh

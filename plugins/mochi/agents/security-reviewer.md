@@ -33,7 +33,8 @@ changed file in full, then follow each input to where it is used.
   caller owns it or may act on it.
 - **Secrets**: none in code, in client bundles (a client-exposed variable
   such as `VITE_*`, `NEXT_PUBLIC_*`, `REACT_APP_*`), or in logs. No client
-  data in logs.
+  data in logs. A token is read from a header, never from a query string or
+  a request body, where logs and proxies keep it.
 - **Built from input**: a file path (traversal, a download path from the
   request), a URL that the server fetches (SSRF), a query (SQL built by
   concatenation or interpolation), or a shell command.

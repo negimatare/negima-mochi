@@ -87,7 +87,9 @@ set of files that fixes it, and the production subsystems it would touch.
 4. **Dead code** — no caller, unreachable branches, edits that cancel each
    other, flags that never flip, and production code only tests or
    commented-out code call. Remove a commented-out caller with the code it
-   calls.
+   calls. Also rename leftovers (an old name in a variable, a message or a
+   file name after a rename) and debug output (a `console.log`, a `print`,
+   a debug flag left on).
 5. **Tests** — tests of internal structure replaced by behaviour at a stable
    boundary; overlapping cases consolidated only when the behaviour they prove
    survives at lower cost. Never delete the only proof of a behaviour, and

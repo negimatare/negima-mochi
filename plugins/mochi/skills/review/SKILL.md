@@ -126,13 +126,8 @@ each `CLAUDE.md`, and write the command, its exit code and its output to
 `$TMPDIR/review-<area slug>-tools.txt`. A `CLAUDE.md` with no typecheck or
 lint line gives no file; say so in one line.
 
-When that `CLAUDE.md` has a `## Dead-code check` block, run its command
-from the same folder too, and write the command, its exit code and its
-output to `$TMPDIR/review-<area slug>-dead-code.txt`, for the hygiene
-checklist (step 5). The reviewers are read-only and never run it. Its
-items are not tool findings, whatever its exit code: only the hygiene
-checklist judges them, since a framework can wire code the tool cannot
-see.
+The review does not run the project's `Dead-code check`: dead code is the
+tidier's and the gate's.
 
 On a pull request that another person wrote (`own: false`), these commands
 run their code, as a lint config is code. Ask one time, before running
@@ -181,43 +176,11 @@ only the files in `since`'s `files`: a file that a fix added joins the area
 it belongs to, and an area with none of the files does not run. Never use
 `<sha>...HEAD` for a round: it misses what is not committed.
 
-**The domain reviewers.** Until the domain reviewers become checklist
-items, each one that applies runs as one more finder: its own agent, with a
-`finder` request. For each area, pick:
-
-- `mochi:049-abject-testament` (test reviewer) and
-  `mochi:2401-penitent-tangent` (hygiene reviewer), except at `quick`
-  depth: there the area's one finder applies their checklists itself, from
-  `${CLAUDE_PLUGIN_ROOT}/agents/test-reviewer.md` and
-  `${CLAUDE_PLUGIN_ROOT}/agents/hygiene-reviewer.md` in its `items`.
-- `mochi:031-exuberant-witness` (data reviewer) when the area's diff
-  touches database access: SQL, ORM queries or models, migrations, or
-  schema files.
-- Every reviewer agent from an installed stack plugin whose description
-  matches the area's stack (for example a React conventions reviewer for
-  `.tsx` files) and whose `Runs only when` condition, if its description
-  gives one, holds for the area's diff. When unsure whether it holds,
-  launch it.
-- `mochi:859-static-carillon` (accessibility reviewer) when the area changes
-  markup and none of the stack reviewers picked for it reviews
-  accessibility.
-
-Say which were picked and which were skipped.
-
-**The agent budget.** The round's agents are `agents.planned` (the finders,
-the test and hygiene reviewers, and the security reviewers) plus the data,
-stack and accessibility reviewers you picked. When that total is above
-`agents.budget` minus `agents.room`, run `select-reviewers.mjs` again with
-the same flags plus `--extra '<json>'`: a JSON object from each area's
-`name` to the data, stack and accessibility reviewers you picked for it,
-for example `{"React — web/": ["mochi-react:<agent>"]}`. Leave out the test
-and hygiene reviewers: `agents.planned` counts them already. It merges
-small areas on that count, and its `agents.planned` then includes your
-picks. Use its areas, and for each one the test and hygiene reviewers
-above quick plus the reviewers in its `extra`, not a new pick. When
-`agents.over` is true, ask one time before you launch the round: give the
-count and the budget, and offer to run it all or to narrow the scope. Ask
-in autonomous mode too: spending more is the user's call.
+**The agent budget.** The round's agents are `agents.planned`: the finders
+and the security reviewers of every area. When `agents.over` is true, ask
+one time before you launch the round: give the count and the budget, and
+offer to run it all or to narrow the scope. Ask in autonomous mode too:
+spending more is the user's call.
 
 **The requests.** Create the step folders one at a time (the script numbers
 them), with `<run>` the findings file's ID and `<n>` the round:
@@ -229,17 +192,13 @@ JSON
 ```
 
 - Give each `role-step.mjs` call `--model <model>/<effort>`: the role's
-  entry in the area's `roles`, the area's first finder for a domain
-  reviewer, and its entry of `models` for a verifier.
-- One `finder` request for each finder in the area's `roles`, and one more
-  for each domain reviewer picked above. `params`: `mode: "review"`,
-  `area: { name, files }`, `diff`, `items` (the area's `items` bodies from
-  `select-reviewers`, and at `quick` depth the two checklist paths above),
-  `gate` (the tools file, when there is one),
-  `standards` (`${CLAUDE_PLUGIN_ROOT}/principles/core.md`,
+  entry in the area's `roles`, and its entry of `models` for a verifier.
+- One `finder` request for each finder in the area's `roles`. `params`:
+  `mode: "review"`, `area: { name, files }`, `diff`, `items` (the `body`
+  paths of the area's `items` from `select-reviewers`: the checklist items
+  that its diff triggers, at every depth), `gate` (the tools file, when
+  there is one), `standards` (`${CLAUDE_PLUGIN_ROOT}/principles/core.md`,
   `${CLAUDE_PLUGIN_ROOT}/principles/code.md`, the owning `CLAUDE.md`),
-  `dead-code` (the area's dead-code file of step 4, for a hygiene reviewer
-  and for the finder that applies the hygiene checklist at `quick` depth),
   `intent` (the plan path, or `$TMPDIR/review-<n>-description.md` with the
   pull request's title and body), `prior` (the findings file's path from
   round 2 on), `review-md` (when select-reviewers gives `review-md: true`:
@@ -259,16 +218,6 @@ role and the area (`finder (opus/medium) — TypeScript server/`):
 - A finder or the security reviewer: `subagent_type` `mochi:finder` or
   `mochi:security-reviewer`, the `model` and `effort` that its entry in the
   area's `roles` gives, and the step folder as the whole prompt.
-- A domain reviewer: its own `subagent_type`, the model and effort of the
-  area's first finder, and this prompt: "Run as the finder role for the
-  step folder `<step folder>`: read its `request.json`, apply your
-  checklist to its area, and write its `result.json` as the Report section
-  of `${CLAUDE_PLUGIN_ROOT}/agents/finder.md` says, with `role: finder`
-  and a `class` from `${CLAUDE_SKILL_DIR}/assets/classes.md` (`other`
-  when none fits, saying what it is in `claim`). Your own Output section does not
-  apply: a `must` becomes `hint: important`, an `imo` or a `nit` becomes
-  `hint: nit`, and your `Mutation:` line goes in `evidence`. Reply with that
-  file's one line."
 
 When an agent type is not available, launch a general-purpose agent told to
 follow its file in `${CLAUDE_PLUGIN_ROOT}/agents/` (the one whose `name`

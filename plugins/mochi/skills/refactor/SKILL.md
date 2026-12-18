@@ -61,13 +61,8 @@ have their instructions.
 - `mochi:031-exuberant-witness` (data reviewer) when the area holds database
   access: SQL, ORM queries or models, migrations, or schema files. Tell the
   correctness reviewer that queries and their cost are covered.
-- Every reviewer agent from an installed stack plugin whose description
-  matches the area's stack and whose `Runs only when` condition, if its
-  description gives one, holds for the area's files. When unsure, launch it.
-  Say which ran and which were skipped.
 - `mochi:859-static-carillon` (accessibility reviewer) when the area holds
-  markup (templates, components, HTML) and none of the stack reviewers
-  launched for it reviews accessibility.
+  markup (templates, components, HTML).
 
 Start each task description with the role and `audit`, for example
 `hygiene reviewer — audit api/billing`. Give each reviewer: the file list

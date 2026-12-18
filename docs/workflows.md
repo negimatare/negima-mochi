@@ -372,12 +372,13 @@ All areas are reviewed in one round, by these roles:
   model's blind spot does not hide a bug. With `cheap`, the default, they
   all run on Sonnet, at different efforts. A standard review has
   two finders, a deep review three, a quick review one.
-- **Domain checklists**: in a standard or deep review, the test, hygiene,
-  data and accessibility checklists, and the checklists of the applicable
-  stack plugin, each get a finder of their own; in a quick review, the one
-  finder applies the test and hygiene checklists itself. A stack checklist can state when it applies. For
-  example, the API contract checklist applies only when the area touches the
-  HTTP surface.
+- **Checklist items**: each finder of an area gets the checklist items that
+  the area's diff triggers, by its paths or its added or removed lines:
+  tests, data, performance, false claims, accessibility, and the items of
+  the applicable stack plugin, at every depth. A stack item replaces the
+  generic item it names, for example Fluent's control names over the
+  generic accessible name. An area of more than 12 items is split, by its
+  files or, for one file, by its items.
 - **A security reviewer**, on a strong model, for an area that reaches a
   trust boundary (database access, auth or a permission check, a route,
   request input, a file read or write, an outbound request, a published

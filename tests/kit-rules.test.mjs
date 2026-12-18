@@ -109,14 +109,14 @@ test('a skill without a description, or with a name that is not its folder, is n
 
 test('an agent without a name is named', () => {
   const dir = copy();
-  edit(dir, 'plugins/mochi-react/agents/a11y-reviewer.md', (text) => text.replace(/^name: .*\n/m, ''));
-  assert.deepEqual(checks.frontmatter(dir), ['plugins/mochi-react/agents/a11y-reviewer.md: no name in the frontmatter.']);
+  edit(dir, 'plugins/mochi/agents/bar-raiser.md', (text) => text.replace(/^name: .*\n/m, ''));
+  assert.deepEqual(checks.frontmatter(dir), ['plugins/mochi/agents/bar-raiser.md: no name in the frontmatter.']);
 });
 
 test('an agent id that resolves to no agent is named, in skill text and in graders', () => {
   const dir = copy();
   edit(dir, 'plugins/mochi/skills/plan/SKILL.md', (text) => text.replace('mochi:05-032-mendicant-bias', 'mochi:05-032-mendicant-bais'));
-  const grader = 'plugins/mochi/evals/review-runs-the-panel-at-a-trust-boundary/graders/ran-test-reviewer.md';
+  const grader = 'plugins/mochi/evals/tests-flags-setup-that-supplies-the-result/graders/used-test-reviewer.md';
   edit(dir, grader, (text) => text.replace('049-abject-testament', '049-abject-testamint'));
   assert.deepEqual(checks.agentRefs(dir), [
     `${grader}: 049-abject-testamint is no agent's name.`,
@@ -199,9 +199,9 @@ test('an agent that is not a role has no write tool and lists its tools', () => 
   const dir = copy();
   assert.deepEqual(checks.readOnlyAgents(dir), [], 'the kit as it is');
   edit(dir, 'plugins/mochi/agents/hygiene-reviewer.md', (text) => text.replace('tools: Read, Grep, Glob, Bash', 'tools: Read, Grep, Glob, Bash, Edit, Write'));
-  edit(dir, 'plugins/mochi-react/agents/a11y-reviewer.md', (text) => text.replace(/^tools: .*\n/m, ''));
+  edit(dir, 'plugins/mochi/agents/bar-raiser.md', (text) => text.replace(/^tools: .*\n/m, ''));
   assert.deepEqual(checks.readOnlyAgents(dir), [
-    'plugins/mochi-react/agents/a11y-reviewer.md: no tools line, so it gets every tool; an agent that is not a role is read-only and lists its tools.',
+    'plugins/mochi/agents/bar-raiser.md: no tools line, so it gets every tool; an agent that is not a role is read-only and lists its tools.',
     'plugins/mochi/agents/hygiene-reviewer.md: has Edit, Write, but an agent that is not a role is read-only; make it a role in roles.json.',
   ]);
   assert.match(readFileSync(join(dir, 'plugins/mochi/agents/builder.md'), 'utf8'), /^tools: .*Edit, Write$/m, 'the builder, a write role, keeps its write tools');

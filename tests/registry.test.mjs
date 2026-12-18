@@ -77,3 +77,43 @@ test('a registry in the working tree is never read', () => {
   plant(dir, 'mochi-react.json', entry);
   assert.deepEqual(readRegistry(dir).map(({ plugin }) => plugin), ['mochi-react'], 'the twin: the per-user entry is read');
 });
+
+// A plugin folder in its own temporary place, with the layout the registry checks.
+const fakePlugin = (name, stack = 'export const appliesTo = () => true;\n') => {
+  const root = tempDir(`registry-${name}-`);
+  mkdirSync(join(root, 'scripts'), { recursive: true });
+  writeFileSync(join(root, 'scripts/stack.mjs'), stack);
+  writeFileSync(join(root, 'scripts/skill-frontmatter.mjs'), 'export const globToRegExp = () => /./;\n');
+  return root;
+};
+
+test('an entry whose files cannot be read is skipped with its plugin named, and the other entry survives', () => {
+  const dir = repo();
+  const hidden = fakePlugin('hidden');
+  plant(dir, 'hidden.json', { plugin: 'hidden', root: hidden, stack: join(hidden, 'scripts/stack.mjs'), conventions: [] });
+  plant(dir, 'mochi-react.json', entry);
+  chmodSync(join(hidden, 'scripts'), 0o000);
+  const warnings = [];
+  try {
+    assert.deepEqual(readRegistry(dir, (text) => warnings.push(text)).map(({ plugin }) => plugin), ['mochi-react']);
+  } finally {
+    chmodSync(join(hidden, 'scripts'), 0o755);
+  }
+  assert.match(warnings.join('\n'), /registry: hidden \(hidden\.json\): .*cannot be read/);
+});
+
+test('pick-standards skips a plugin whose module throws on import, and keeps the other conventions', () => {
+  const dir = repo();
+  writeFileSync(join(dir, 'CLAUDE.md'), '# Shop\n');
+  writeFileSync(join(dir, 'cart.ts'), 'x\n');
+  sh(dir, 'git add -A && git -c user.name=shop -c user.email=shop@example.invalid commit -q -m base');
+  const broken = fakePlugin('broken', 'throw new Error("cannot load");\n');
+  const good = fakePlugin('good');
+  writeFileSync(join(good, 'conv.md'), '# Conv\n');
+  plant(dir, 'broken.json', { plugin: 'broken', root: broken, stack: join(broken, 'scripts/stack.mjs'), conventions: [{ skill: 'x', file: join(broken, 'scripts/stack.mjs'), paths: ['**'], requires: [] }] });
+  plant(dir, 'good.json', { plugin: 'good', root: good, stack: join(good, 'scripts/stack.mjs'), conventions: [{ skill: 'conv', file: join(good, 'conv.md'), paths: ['**'], requires: [] }] });
+  const result = spawnSync(process.execPath, [fileURLToPath(new URL('../plugins/mochi/scripts/pick-standards.mjs', import.meta.url)), 'cart.ts'], { cwd: dir, encoding: 'utf8', env: ENV });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /pick-standards: broken: its modules cannot be loaded/);
+  assert.ok(JSON.parse(result.stdout).some((path) => path.endsWith('conv.md')), 'the good plugin still gives its convention');
+});

@@ -83,7 +83,7 @@ test('register: each stack plugin writes its root, stack module and conventions 
   assert.equal(statSync(registryDir(dir)).mode & 0o777, 0o700);
   assert.deepEqual(readRegistry(dir).map(({ plugin }) => plugin), ['mochi-python', 'mochi-react'], 'mochi reads what both wrote');
   assert.equal(existsSync(join(dir, '.mochi')), false, 'nothing in the working tree');
-  assert.equal(react.checklist, undefined, 'no checklist/items.json, no checklist');
+  assert.equal(react.checklist, join(PLUGINS, 'mochi-react/checklist/items.json'), 'its checklist, for select-reviewers');
 });
 
 test('register: a plugin with checklist/items.json names it, for select-reviewers', async () => {
