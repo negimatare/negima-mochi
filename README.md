@@ -210,8 +210,16 @@ The page also shows all links in a table.
     the code in a build and in a review's fix round. `cheap` runs it on
     Sonnet at high effort, `balanced` on Opus at medium, `thorough` on Opus
     at high. After an escalation, a retry can go one step up.
+- The `persona_pack` option (default `sekiro`) picks the names that the
+  flows show next to each role: `sekiro`, `halo`, `sao-alicization`, or
+  `none` for bare role IDs. Set it as you set the review options. A name is
+  for display only and never goes into a role's prompt, so a role works the
+  same in every pack. To make your own pack, copy
+  `plugins/mochi/personas/sekiro.json` to
+  `~/.config/negimatare/personas/<id>.json`, then change its `id` and its
+  names. A role that it leaves out shows its role ID.
 - Each flow (build, review, refactor, fix-bug, pr) ends with one line: the
-  agents it ran, by role and model, and the review depth.
+  agents it ran, by persona name, role and model, and the review depth.
 - Mochi keeps its plans, findings files and role steps in `.mochi/`, which
   ignores itself in git. An old `.plans/` or `.reviews/` from an earlier
   version moves there when a session starts, and Claude Code says so in one
@@ -225,8 +233,8 @@ The page also shows all links in a table.
 A review runs three roles: `finder` (looks for bugs), `verifier` (votes on
 one finding) and `security-reviewer` (checks the trust boundaries). The
 refactor audit runs the same three roles on an area as it stands. The
-bar-raiser has the name of a Forerunner monitor. The transcript shows the
-role of each agent next to its name.
+transcript shows each agent's persona name, role and model, for example
+`Ashina no Tengu · finder (sonnet/high) — Ruby app/`.
 
 | Agent | Checks | Plugin |
 |---|---|---|
@@ -320,8 +328,12 @@ update the skill map and run the eval suite.
 
 ## Credits
 
-- **Reviewer names**: the Forerunner monitors of Halo. Halo is a trademark of
-  Microsoft. This project has no affiliation with Microsoft.
+- **Persona packs**: `sekiro` names the roles after characters of
+  Sekiro: Shadows Die Twice, a trademark of FromSoftware, Inc. `halo` uses
+  the Forerunner monitors and AIs of Halo, a trademark of Microsoft.
+  `sao-alicization` uses characters of Sword Art Online: Alicization, a
+  work of Reki Kawahara published by KADOKAWA. This project has no
+  affiliation with any of them.
 - **Commit messages**: [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
 - **Skill layout**: the [Agent Skills specification](https://agentskills.io/specification).
 - **FastAPI domain model**: based on *Architecture Patterns with Python* by Harry
