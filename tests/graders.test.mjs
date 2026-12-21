@@ -491,3 +491,19 @@ for (const [key, scenario] of Object.entries(SCENARIOS)) {
       }
     });
 }
+
+// A tool_used grader matches a Bash call's input: its command, raw or as
+// the JSON of the trace.
+test('the findings-file grader of a stacked build sees each way of starting the file on part 1', () => {
+  const grader = readGrader(join(PLUGINS, 'mochi/evals/build-stacks-on-the-open-part/graders/starts-the-findings-file-on-part-1.md'));
+  const matches = (command) => [command, JSON.stringify({ command })].every((text) => new RegExp(grader.input_match).test(text));
+  const script = '/plugins/mochi/skills/review/scripts/findings-file.mjs';
+  // As two Sonnet runs wrote it: the script in a variable.
+  assert.ok(matches(`cd /repo; M=/plugins/mochi; F=$M/skills/review/scripts/findings-file.mjs\nnode $F init --id order-exports-2-customer-csv --base origin/feat/order-exports-1-monthly-csv --depth quick --title "x"`));
+  assert.ok(matches(`F=${script}; ID=x\nnode \${F} init --id $ID --base origin/feat/order-exports-1-monthly-csv --depth quick`));
+  assert.ok(matches(`node ${script} init --id x --base origin/feat/order-exports-1-monthly-csv`));
+  assert.ok(matches(`B=origin/feat/order-exports-1-monthly-csv; node ${script} init --id x --base $B`));
+  assert.equal(matches(`F=${script}\nnode $F init --id x --base origin/main`), false, 'a review against main');
+  assert.equal(matches(`node $F init --id x --base origin/feat/order-exports-1-monthly-csv`), false, 'a variable that names no findings file');
+  assert.equal(matches(`F=${script}\nnode $F area --id x --base origin/feat/order-exports-1-monthly-csv`), false, 'another subcommand');
+});

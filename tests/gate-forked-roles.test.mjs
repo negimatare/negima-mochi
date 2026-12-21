@@ -34,6 +34,7 @@ test('a forked role with no open request is blocked, and the reason names its co
   assert.match(call(dir, 'mochi:tidier'), /Run the `tidy` skill instead/);
   assert.match(call(dir, 'mochi:pr-writer'), /Run the `pr` skill instead/);
   assert.match(call(dir, 'committer'), /Run the `commit` skill instead/, 'a bare name is gated too');
+  assert.match(call(dir, 'mochi:stacker'), /Run the `build`, `pr` or `review` skill instead/, 'a role with three coordinators names them all');
 });
 
 test("the coordinator's open request lets the call through", () => {
@@ -84,10 +85,17 @@ test('the hook exits 2 with the reason when it blocks, 0 when it passes, and fai
   }
 });
 
-test('each forked role has exactly one coordinator, and hooks.json runs the gate on Skill only', () => {
-  assert.deepEqual(['committer', 'pr-writer', 'tidier'].map((role) => coordinatorsOf(role)), [['commit'], ['pr'], ['tidy']]);
+test('each forked role has its coordinators, and hooks.json runs the gate on Skill only', () => {
+  assert.deepEqual(['committer', 'pr-writer', 'tidier', 'stacker'].map((role) => coordinatorsOf(role)), [['commit'], ['pr'], ['tidy'], ['build', 'pr', 'review']]);
   const hooks = JSON.parse(readFileSync(fileURLToPath(new URL('../plugins/mochi/hooks/hooks.json', import.meta.url)), 'utf8'));
   const entry = hooks.hooks.PreToolUse.find(({ hooks: list }) => list.some(({ command }) => command.endsWith('/scripts/gate-forked-roles.mjs')));
   assert.ok(entry, 'a PreToolUse entry runs the gate');
   assert.equal(entry.matcher, 'Skill');
+});
+
+test("the stacker goes through on any of its coordinators' open requests", () => {
+  const dir = repo();
+  assert.match(call(dir, 'mochi:stacker'), /no request of the stacker is open/);
+  step(dir, 'stacker');
+  assert.equal(call(dir, 'mochi:stacker'), null);
 });
