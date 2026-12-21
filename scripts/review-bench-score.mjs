@@ -31,8 +31,12 @@
 // listed apart, neither a hit nor a false positive. The key's `known` entries
 // are real bugs that are not seeded: a hit there is listed, and is neither
 // recall nor a false positive. False positives are the other confirmed
-// Important findings; the awaiting ones are counted apart. A cost or a
-// duration that no source gives prints as "unknown".
+// Important findings; the awaiting ones are counted apart. past_eof counts
+// the kept Important findings (confirmed or awaiting) whose line is past the
+// end of its file in the case's tree (branch/ over base/, next to the key):
+// a finding that points nowhere stays a false positive, and this number
+// shows how many there are. A cost or a duration that no source gives prints
+// as "unknown".
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,7 +48,7 @@ const RANK = { confirmed: 5, awaiting: 4, refuted: 3, dropped: 2, raised: 1, mis
 
 export const COLUMNS = [
   'label', 'model', 'ended', 'raised', 'raised_ids', 'confirmed', 'confirmed_ids', 'bug_states',
-  'traps_held', 'trap_states', 'fp_confirmed', 'fp_locations', 'fp_awaiting', 'near_misses', 'known_hits',
+  'traps_held', 'trap_states', 'fp_confirmed', 'fp_locations', 'fp_awaiting', 'past_eof', 'near_misses', 'known_hits',
   'agents', 'agents_by_role', 'cost_usd', 'duration_s', 'flood',
 ];
 
@@ -169,7 +173,18 @@ const sourcesOf = (dir, key) => {
   return { saved: false, trace: join(dir, 'out/trace.jsonl'), findings: findingsFile(join(dir, 'sealed/home/cwd'), key['review-id']), result: null };
 };
 
-export const score = ({ kept, key, result, label }) => {
+// The line count of a file as the run saw it: the branch's copy, else the
+// base's. Null when the case has neither, or when no case folder is known.
+const lineCount = (caseDir, path) => {
+  if (!caseDir) return null;
+  for (const tree of ['branch', 'base']) {
+    const file = join(caseDir, tree, path);
+    if (existsSync(file)) return readFileSync(file, 'utf8').replace(/\n$/, '').split('\n').length;
+  }
+  return null;
+};
+
+export const score = ({ kept, key, result, label, caseDir }) => {
   const sources = sourcesOf(kept, key);
   const trace = readJsonLines(sources.trace);
   const file = sources.findings;
@@ -192,6 +207,11 @@ export const score = ({ kept, key, result, label }) => {
   );
   const fpConfirmed = unkeyed.filter((finding) => stateOf(finding) === 'confirmed');
   const fpAwaiting = unkeyed.filter((finding) => stateOf(finding) === 'awaiting');
+  const pastEof = findings.filter((finding) => {
+    if (finding.tag !== 'important' || !['confirmed', 'awaiting'].includes(stateOf(finding))) return false;
+    const count = lineCount(caseDir, finding.path);
+    return count !== null && Number.isInteger(finding.line) && finding.line > count;
+  });
   const knownHits = known.flatMap((entry) => findings.filter((finding) => hits(finding, entry)).map((finding) => `${entry.id}@${where(finding)}=${stateOf(finding)}`));
 
   const end = lastResult(trace);
@@ -229,6 +249,7 @@ export const score = ({ kept, key, result, label }) => {
     fp_confirmed: String(fpConfirmed.length),
     fp_locations: list(fpConfirmed.map(where)),
     fp_awaiting: String(fpAwaiting.length),
+    past_eof: caseDir ? String(pastEof.length) : 'unknown',
     near_misses: list(near.map(({ entry, finding }) => `${entry.id}@${where(finding)}`)),
     known_hits: list(knownHits),
     agents,
@@ -303,7 +324,7 @@ const main = (argv) => {
   }
   if (options.save) return save(options, key);
   const result = options.result ? JSON.parse(readFileSync(options.result, 'utf8')) : undefined;
-  const row = score({ kept: options.kept, key, result, label: options.label });
+  const row = score({ kept: options.kept, key, result, label: options.label, caseDir: dirname(real(options.key ?? DEFAULT_KEY)) });
   if (options.header) console.log(COLUMNS.join('\t'));
   console.log(COLUMNS.map((column) => String(row[column]).replace(/\s*[\t\n]\s*/g, ' ')).join('\t'));
   return 0;

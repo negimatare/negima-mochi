@@ -333,9 +333,15 @@ for a reason in the repository. The run cannot read the key.
   around it.
 - **The prompt is frozen.** An edit to `prompt.md` or the fixture makes
   the baseline runs stale: run them again and record the new lines.
-- **The key is frozen too.** An edit to `key.json` or the graders changes
-  what a run scores: score every saved run again under the new key, and
-  record the new lines next to the old ones.
+- **The key is frozen too.** The bug and trap ranges, their `also` sites
+  and the graders never change once there are baseline runs. Only `known`
+  may grow, when a run shows a real bug that is not seeded: an entry moves
+  a finding from the false positives to the known hits and never touches
+  recall. After each addition, score every saved run again and record the
+  new lines next to the old ones.
+- **Wrong lines stay false positives.** A finding whose line is past the
+  end of its file points nowhere, so it counts as a false positive, and
+  `past_eof` gives their number on its own.
 - **The cost:** one run takes 30 to 60 minutes and costs about $15 to $30
   on Opus. `--max-cost-usd` is checked before a run starts, so it cannot stop
   a run in flight: `max_turns` and `timeout_seconds` are its bounds. The

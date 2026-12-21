@@ -293,3 +293,27 @@ test('save never writes over a saved run', () => {
   assert.equal(second.status, 1);
   assert.match(second.stderr, /already holds a saved run/);
 });
+
+test('past_eof counts the kept Important findings whose line is past the end of the file', () => {
+  const kept = keptRun({
+    findings: [
+      finding('A-1', 'app/cards.rb', 12),
+      finding('A-2', 'app/cards.rb', 61),
+      finding('A-3', 'web/Card.vue', 99, awaiting),
+      finding('A-4', 'app/cards.rb', 70, refuted),
+      finding('A-5', 'app/cards.rb', 80, { tag: 'nit', votes: null }),
+    ],
+    trace: [result()],
+  });
+  // The case's tree sits next to the key: app/cards.rb on the branch, web/Card.vue on main.
+  mkdirSync(join(kept, 'branch/app'), { recursive: true });
+  writeFileSync(join(kept, 'branch/app/cards.rb'), `${'line\n'.repeat(60)}`);
+  mkdirSync(join(kept, 'base/web'), { recursive: true });
+  writeFileSync(join(kept, 'base/web/Card.vue'), `${'line\n'.repeat(40)}`);
+
+  const row = score(kept);
+
+  assert.equal(row.past_eof, '2');
+  assert.equal(row.confirmed_ids, 'B1');
+  assert.equal(row.fp_locations, 'app/cards.rb:61');
+});

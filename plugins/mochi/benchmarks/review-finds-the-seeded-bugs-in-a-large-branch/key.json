@@ -358,6 +358,28 @@
       "anchor": "if (at === -1) this.returns.unshift(updated);",
       "why": "replace() puts a fetched return at the top whatever the filter, and leaves total as it was.",
       "from": "baseline run 1, F-4"
+    },
+    {
+      "id": "K3",
+      "path": "app/controllers/admin/orders_controller.rb",
+      "lines": [
+        16,
+        22
+      ],
+      "anchor": "unless order.pending? || order.paid?",
+      "why": "cancel checks the order's state outside a lock, so a cancel can race a payment or a second cancel.",
+      "from": "baseline run 2, A-9"
+    },
+    {
+      "id": "K4",
+      "path": "frontend/src/components/returns/ReturnForm.vue",
+      "lines": [
+        57,
+        62
+      ],
+      "anchor": "if (picked.value.length === 0 || reason.value === \"\") return;",
+      "why": "the preview watcher returns before it takes a new ticket, so an answer already on its way still lands after the picks were cleared.",
+      "from": "baseline run 2, F-9 (cited at :183, a wrong line)"
     }
   ]
 }
