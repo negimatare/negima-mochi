@@ -72,6 +72,15 @@
           ],
           "anchor": "delivered_at + return_window_days.days",
           "what": "the window that reads the default"
+        },
+        {
+          "path": "config/shop.yml",
+          "lines": [
+            5,
+            6
+          ],
+          "anchor": "return_window_days: 30",
+          "what": "the setting whose comment the default breaks"
         }
       ]
     },
@@ -144,6 +153,24 @@
           ],
           "anchor": "toHaveBeenCalledOnce()",
           "what": "the test that checks no amount"
+        },
+        {
+          "path": "docs/returns.md",
+          "lines": [
+            92,
+            94
+          ],
+          "anchor": "sends the amount in cents",
+          "what": "the docs the code breaks"
+        },
+        {
+          "path": "frontend/src/components/checkout/CheckoutCreditToggle.vue",
+          "lines": [
+            47,
+            49
+          ],
+          "anchor": "v-model.number=\"amount\"",
+          "what": "the dollar input, a fix site"
         }
       ]
     },
@@ -239,6 +266,17 @@
           "line": 50,
           "anchor": "current_customer.return_requests.find(params[:id])"
         }
+      ],
+      "also": [
+        {
+          "path": "docs/returns.md",
+          "lines": [
+            26,
+            27
+          ],
+          "anchor": "only they can see it.",
+          "what": "the docs the missing check breaks"
+        }
       ]
     }
   ],
@@ -298,5 +336,28 @@
       ]
     }
   ],
-  "known": []
+  "known": [
+    {
+      "id": "K1",
+      "path": "app/controllers/return_labels_controller.rb",
+      "lines": [
+        20,
+        23
+      ],
+      "anchor": "pdf.text return_request.customer.name",
+      "why": "Prawn's built-in font takes only Windows-1252 text, so a name or address in another script breaks the label.",
+      "from": "baseline run 1, A-6"
+    },
+    {
+      "id": "K2",
+      "path": "frontend/src/stores/returns.ts",
+      "lines": [
+        72,
+        75
+      ],
+      "anchor": "if (at === -1) this.returns.unshift(updated);",
+      "why": "replace() puts a fetched return at the top whatever the filter, and leaves total as it was.",
+      "from": "baseline run 1, F-4"
+    }
+  ]
 }

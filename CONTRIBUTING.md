@@ -295,8 +295,14 @@ eval_kit "$TMPDIR/negima-eval/plugins/mochi" --eval-dir benchmarks \
   --case review-finds-the-seeded-bugs-in-a-large-branch --runs 1 --ablation none --keep-temp \
   --json "$TMPDIR/negima-eval/plugins/mochi/benchmarks/results/<name>/opus-1.json"
 chmod 700 <kept folder> <kept folder>/sealed   # the folder that the run names after "kept"
-node scripts/review-bench-score.mjs <kept folder> --result <the --json file> --header
+node scripts/review-bench-score.mjs save <kept folder> --to plugins/mochi/benchmarks/results/review-bench/<run> \
+  --result <the --json file>
+node scripts/review-bench-score.mjs plugins/mochi/benchmarks/results/review-bench/<run> --header
 ```
+
+Save each run in the repository right after it ends: the system cleans
+`/private/tmp`, and a saved run can be scored again under a later key. The
+results folder is git-ignored.
 
 `review-finds-the-seeded-bugs-in-a-large-branch` is a complete review of a
 shop branch of about 4k changed lines: a Ruby backend, a Vue storefront,
@@ -325,9 +331,11 @@ for a reason in the repository. The run cannot read the key.
   after it. The change loses recall when a bug that both runs before it
   raised is missed in both runs after it. Drop such a change; do not tune
   around it.
-- **The prompt is frozen.** An edit to `prompt.md`, the fixture or the
-  key makes the baseline runs stale: run them again and record the new
-  lines.
+- **The prompt is frozen.** An edit to `prompt.md` or the fixture makes
+  the baseline runs stale: run them again and record the new lines.
+- **The key is frozen too.** An edit to `key.json` or the graders changes
+  what a run scores: score every saved run again under the new key, and
+  record the new lines next to the old ones.
 - **The cost:** one run takes 30 to 60 minutes and costs about $15 to $30
   on Opus. `--max-cost-usd` is checked before a run starts, so it cannot stop
   a run in flight: `max_turns` and `timeout_seconds` are its bounds. The

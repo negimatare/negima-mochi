@@ -3,15 +3,20 @@
 // against its key, and prints one TSV line. Developer tooling: no skill runs
 // it.
 //
-//   node scripts/review-bench-score.mjs <kept dir> [--result <aggregate.json>]
+//   node scripts/review-bench-score.mjs <run dir> [--result <aggregate.json>]
 //        [--key <key.json>] [--label <text>] [--header]
+//   node scripts/review-bench-score.mjs save <kept dir> --to <run dir>
+//        [--result <aggregate.json>]
 //
-// <kept dir> is the folder that `claude plugin eval --keep-temp` names
+// A kept dir is the folder that `claude plugin eval --keep-temp` names
 // (`kept /private/tmp/e-…`). Open it first with
 // `chmod 700 <kept dir> <kept dir>/sealed`; this script only reads files and
 // never runs git there. It reads the trace (out/trace.jsonl) and the findings
 // file's JSON (sealed/home/cwd/.mochi/reviews/REV-*-<review id>.json), not the
-// rendered Markdown.
+// rendered Markdown. The system cleans /private/tmp, so `save` copies what
+// the score reads to a folder that stays: trace.jsonl, findings.json and
+// result.json (the run's own record of the --result JSON). A saved folder
+// scores like a kept one, with its result.json when no --result is given.
 //
 // For each key entry, the best state of a finding whose `line` is in the
 // entry's range, or in one of its `also` sites (the fix site, the docs it
@@ -28,7 +33,7 @@
 // recall nor a false positive. False positives are the other confirmed
 // Important findings; the awaiting ones are counted apart. A cost or a
 // duration that no source gives prints as "unknown".
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -153,9 +158,22 @@ const findingsFile = (cwd, reviewId) => {
   return names.length ? join(dir, names.at(-1)) : null;
 };
 
+// Where a run's data is: a saved folder (trace.jsonl at its top) or a kept
+// one.
+const sourcesOf = (dir, key) => {
+  if (existsSync(join(dir, 'trace.jsonl'))) {
+    const findings = join(dir, 'findings.json');
+    const result = join(dir, 'result.json');
+    return { saved: true, trace: join(dir, 'trace.jsonl'), findings: existsSync(findings) ? findings : null, result: existsSync(result) ? result : null };
+  }
+  return { saved: false, trace: join(dir, 'out/trace.jsonl'), findings: findingsFile(join(dir, 'sealed/home/cwd'), key['review-id']), result: null };
+};
+
 export const score = ({ kept, key, result, label }) => {
-  const trace = readJsonLines(join(kept, 'out/trace.jsonl'));
-  const file = findingsFile(join(kept, 'sealed/home/cwd'), key['review-id']);
+  const sources = sourcesOf(kept, key);
+  const trace = readJsonLines(sources.trace);
+  const file = sources.findings;
+  result ??= sources.result ? JSON.parse(readFileSync(sources.result, 'utf8')) : undefined;
   const findings = file ? JSON.parse(readFileSync(file, 'utf8')).findings ?? [] : [];
   const states = (entry) => findings.filter((finding) => hits(finding, entry)).map(stateOf);
 
@@ -222,47 +240,85 @@ export const score = ({ kept, key, result, label }) => {
 };
 
 const parse = (argv) => {
-  const options = { header: false };
+  const options = { header: false, save: argv[0] === 'save' };
   const positional = [];
-  for (let at = 0; at < argv.length; at++) {
+  for (let at = options.save ? 1 : 0; at < argv.length; at++) {
     const arg = argv[at];
     if (arg === '--header') options.header = true;
-    else if (['--result', '--key', '--label'].includes(arg)) {
+    else if (['--result', '--key', '--label', '--to'].includes(arg)) {
       if (argv[at + 1] === undefined) throw new UsageError(`${arg} needs a value`);
       options[arg.slice(2)] = argv[++at];
     } else if (arg.startsWith('--')) throw new UsageError(`unknown option ${arg}`);
     else positional.push(arg);
   }
-  if (positional.length !== 1) throw new UsageError('give one kept run folder');
+  if (positional.length !== 1) throw new UsageError('give one run folder');
+  if (options.save && !options.to) throw new UsageError('save needs --to <run dir>');
   return { ...options, kept: real(positional[0]) };
+};
+
+// Copies what the score reads from a kept folder to a folder that stays.
+// It never writes over a saved run.
+const save = (options, key) => {
+  const sources = sourcesOf(options.kept, key);
+  const to = resolve(options.to);
+  if (existsSync(join(to, 'trace.jsonl'))) {
+    console.error(`${to} already holds a saved run: give a new folder.`);
+    return 1;
+  }
+  mkdirSync(to, { recursive: true });
+  copyFileSync(sources.trace, join(to, 'trace.jsonl'));
+  if (sources.findings) copyFileSync(sources.findings, join(to, 'findings.json'));
+  if (options.result) {
+    const aggregate = JSON.parse(readFileSync(options.result, 'utf8'));
+    const run = runOf(aggregate, options.kept);
+    if (!run) {
+      console.error(`${options.result} has no run whose trace is in ${options.kept}.`);
+      return 1;
+    }
+    writeFileSync(join(to, 'result.json'), `${JSON.stringify({ ...aggregate, cases: [{ arms: { with: [run] } }] }, null, 2)}\n`);
+  }
+  console.log(`saved ${['trace.jsonl', sources.findings && 'findings.json', options.result && 'result.json'].filter(Boolean).join(', ')} to ${to}`);
+  return 0;
 };
 
 const main = (argv) => {
   const options = parse(argv);
-  try {
-    readdirSync(join(options.kept, 'sealed'));
-  } catch (error) {
-    if (error.code === 'EACCES') {
-      console.error(`${options.kept} is still sealed: run chmod 700 ${options.kept} ${options.kept}/sealed first.`);
-      return 1;
-    }
-    if (error.code === 'ENOENT') {
-      console.error(`${options.kept} has no sealed/ folder: give the folder that --keep-temp named.`);
-      return 1;
-    }
-    throw error;
+  const key = JSON.parse(readFileSync(options.key ?? DEFAULT_KEY, 'utf8'));
+  const saved = sourcesOf(options.kept, key).saved;
+  if (saved && options.save) {
+    console.error(`${options.kept} is a saved run already.`);
+    return 1;
   }
-  const tracePath = join(options.kept, 'out/trace.jsonl');
+  if (!saved) {
+    const problem = keptProblem(options.kept);
+    if (problem) {
+      console.error(problem);
+      return 1;
+    }
+  }
+  const tracePath = sourcesOf(options.kept, key).trace;
   if (!existsSync(tracePath) || readJsonLines(tracePath).length === 0) {
     console.error(`${options.kept} has no run data: ${tracePath} is missing or empty.`);
     return 1;
   }
-  const key = JSON.parse(readFileSync(options.key ?? DEFAULT_KEY, 'utf8'));
+  if (options.save) return save(options, key);
   const result = options.result ? JSON.parse(readFileSync(options.result, 'utf8')) : undefined;
   const row = score({ kept: options.kept, key, result, label: options.label });
   if (options.header) console.log(COLUMNS.join('\t'));
   console.log(COLUMNS.map((column) => String(row[column]).replace(/\s*[\t\n]\s*/g, ' ')).join('\t'));
   return 0;
+};
+
+// Why a kept folder cannot be read yet, or null.
+const keptProblem = (kept) => {
+  try {
+    readdirSync(join(kept, 'sealed'));
+    return null;
+  } catch (error) {
+    if (error.code === 'EACCES') return `${kept} is still sealed: run chmod 700 ${kept} ${kept}/sealed first.`;
+    if (error.code === 'ENOENT') return `${kept} has no sealed/ folder: give the folder that --keep-temp named, or a saved run.`;
+    throw error;
+  }
 };
 
 // Real paths on both sides: on macOS /tmp and $TMPDIR are symlinks into

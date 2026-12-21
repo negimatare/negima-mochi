@@ -263,3 +263,33 @@ test('the script runs through a symlinked folder, as /tmp and $TMPDIR are on mac
   assert.equal(row.confirmed_ids, 'B1');
   assert.equal(row.cost_usd, '3.00');
 });
+
+test('save copies a kept run to a folder that stays, and the saved run scores the same', () => {
+  const kept = realpathSync(keptRun({ findings: [finding('A-1', 'app/cards.rb', 12), finding('A-2', 'app/admin.rb', 6, refuted)], trace: [task('finder', 'sonnet/high'), result()] }));
+  const aggregate = join(kept, 'aggregate.json');
+  writeFileSync(aggregate, JSON.stringify({ costUsd: 12, cases: [{ arms: { with: [{ costUsd: 9, durationSeconds: 600, tracePath: '/private/tmp/e-other/out/trace.jsonl' }, { costUsd: 3, durationSeconds: 60, tracePath: join(kept, 'out/trace.jsonl') }] } }] }));
+  const to = join(mkdtempSync(join(tmpdir(), 'bench-saved-')), 'opus-1');
+
+  const saved = spawnSync(process.execPath, [SCRIPT, 'save', kept, '--to', to, '--result', aggregate, '--key', join(kept, 'key.json')], { encoding: 'utf8' });
+  const fromKept = score(kept, '--result', aggregate);
+  const fromSaved = score(to, '--key', join(kept, 'key.json'));
+
+  assert.equal(saved.status, 0, saved.stderr);
+  assert.match(saved.stdout, /saved trace\.jsonl, findings\.json, result\.json/);
+  assert.deepEqual({ ...fromSaved, label: '' }, { ...fromKept, label: '' });
+  assert.equal(fromSaved.cost_usd, '3.00');
+  assert.equal(fromSaved.confirmed_ids, 'B1');
+});
+
+test('save never writes over a saved run', () => {
+  const kept = realpathSync(keptRun({ findings: [], trace: [result()] }));
+  const to = join(mkdtempSync(join(tmpdir(), 'bench-saved-')), 'opus-1');
+  const save = () => spawnSync(process.execPath, [SCRIPT, 'save', kept, '--to', to, '--key', join(kept, 'key.json')], { encoding: 'utf8' });
+
+  const first = save();
+  const second = save();
+
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(second.status, 1);
+  assert.match(second.stderr, /already holds a saved run/);
+});
