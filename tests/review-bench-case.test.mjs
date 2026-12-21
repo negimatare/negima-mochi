@@ -50,8 +50,10 @@ test('each key range holds its anchor, and each piece of evidence is on its line
       assert.ok(lineOf(evidence.path, evidence.line).includes(evidence.anchor), `${entry.id}: "${evidence.anchor}" is not at ${evidence.path}:${evidence.line}`);
 });
 
+// A known bug can sit in a file of main that the branch made wrong to use.
 test('the seeded files are part of the branch, and two ranges in one file stay apart', () => {
-  for (const site of SITES) assert.ok(existsSync(join(CASE, 'branch', site.path)), `${site.id}: ${site.path} is not changed by the branch`);
+  for (const site of ENTRIES.flatMap(sites)) assert.ok(existsSync(join(CASE, 'branch', site.path)), `${site.id}: ${site.path} is not changed by the branch`);
+  for (const site of (KEY.known ?? []).flatMap(sites)) assert.ok(existsSync(treeFile(site.path)), `${site.id}: ${site.path} is in neither tree`);
   for (const [at, one] of SITES.entries())
     for (const two of SITES.slice(at + 1)) {
       if (one.path !== two.path) continue;

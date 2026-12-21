@@ -380,6 +380,17 @@
       "anchor": "if (picked.value.length === 0 || reason.value === \"\") return;",
       "why": "the preview watcher returns before it takes a new ticket, so an answer already on its way still lands after the picks were cleared.",
       "from": "baseline run 2, F-9 (cited at :183, a wrong line)"
+    },
+    {
+      "id": "K5",
+      "path": "frontend/src/views/OrdersView.vue",
+      "lines": [
+        8,
+        10
+      ],
+      "anchor": "if (store.page === 0) store.loadNextPage();",
+      "why": "the order list now shows return links from the cached orders store, and nothing reloads an order after a return is sent or cancelled.",
+      "from": "baseline nofl-2, F-7"
     }
   ]
 }
