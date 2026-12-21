@@ -109,18 +109,24 @@ verifiers that vote on each finding before the user sees it.
    on as many as the budget leaves, Important first. A finding that is not
    voted now stays in the file as unverified, under Later, and cannot
    become a candidate; a later `/mochi:refactor` of the area offers its
-   vote again. Then create `voters` `verifier` requests for each
-   candidate that is voted now, the
+   vote again. Then create `voters` `verifier` requests (the vote's first
+   stage) for each candidate that is voted now, the
    first on the first model of `models`, the next on the next, with
    `params`: `finding` (its ID), `claim` (the candidate's `finding` object
    as it is), `standards` (`${CLAUDE_PLUGIN_ROOT}/principles/core.md` and
    the owning `CLAUDE.md` of each of the area's files (the nearest one above each file, each one once)) and `may-run-tests: true`. An audit has no diff:
    give none. Never give a verifier the finder's result or another vote.
    Launch every verifier in one message as `mochi:verifier`, run
-   `role-result-check.mjs` on each, and record the folders that passed:
-   `findings-file.mjs vote --kind audit --id <area-slug> --round 1 <step folder>...`.
-   A finding still `pending` gets one more verifier, on the last model of
-   `models`, and one more `vote`.
+   `role-result-check.mjs` on each, and record the folders that passed,
+   with `--lost` naming the findings of the folders that failed:
+   `findings-file.mjs vote --kind audit --id <area-slug> --round 1 [--lost <id,id>] <step folder>...`.
+   Its `next` lists each finding that the votes leave open: create
+   `voters` more verifier requests for each entry, one on each of its
+   `models`, launch them in one message, and run `vote` again, while
+   `next` is not empty, at most 2 more times. Before you launch them, add
+   them to the agents of this audit: when the total is above the budget
+   (or above the count the user said yes to, when they said yes to more),
+   ask, also in autonomous mode.
 
 ## 4. Group into candidates
 

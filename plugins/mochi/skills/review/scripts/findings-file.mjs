@@ -35,17 +35,22 @@
 //        a lint or typecheck failure on a line the change adds: one
 //        Important finding from the tool, decided without a vote
 //   candidates --round <n> [--agents <n>]
-//        the findings that need a vote, with the voters each needs, and
-//        agents { voters, budget, over }: the verifiers the vote can start,
-//        against review_agents (--agents). A one-voter pre-existing
-//        proposal counts at the preset's full voters, the most it can widen
-//        to.
-//   vote --round <n> <step folder>...
+//        the findings that need a vote, each with the voters of its first
+//        stage (2 of a vote of 3 with a threshold of 2: the third runs only
+//        when they leave the result open), and agents { voters, budget,
+//        over }: the most verifiers the vote can start, against
+//        review_agents (--agents). A one-voter pre-existing proposal counts
+//        at the preset's full voters, the most it can widen to.
+//   vote --round <n> [--lost <id,id>] <step folder>...
 //        records verifier results (params.finding names the finding):
-//        confirmed, refuted, pending (a vote lost or unclear), and widened
-//        { id, voters, models }: a one-voter pre-existing proposal that its
-//        voter tagged important, which now needs the preset's full vote,
-//        on the next models of its voters
+//        confirmed, refuted, pending, widened (IDs: a one-voter
+//        pre-existing proposal that its voter tagged important, which now
+//        needs the preset's full vote), and next { id, voters, models }:
+//        the verifiers to launch for each finding still open, the fewest
+//        that could decide it, on the next models of the preset. A staged
+//        vote gives the verdict and the tag of the full vote. --lost names
+//        the findings whose verifiers failed their check, so that one with
+//        no vote recorded still gets its next voters
 //   reviewed --round <n> [--head <sha>]
 //        records what round n reviews: the commit --head names, else the
 //        working tree as a tree ID (uncommitted and untracked files in it).
@@ -282,6 +287,28 @@ const voteSize = (finding, preset) => {
 const canWiden = (data, finding, preset) =>
   data.kind !== 'audit' && finding.tag === 'pre-existing' && finding['found-by'] < 2 && finding.votes?.needed === 1 && !finding.votes.widened && preset.voters.length > 1;
 const verifierModels = (data, specs) => specs.map((spec) => mapSpec(spec, 'verifier', readSetting('models', data.models).value));
+// Whether a vote that reached its threshold could still change its tag: the
+// stage stops only where the full vote would give the same tag.
+const tagOpen = (votes) => {
+  const left = votes.needed - votes.list.length;
+  if (left <= 0) return false;
+  const tags = votes.list.filter((vote) => vote.verdict === 'CONFIRMED').map((vote) => vote.tag);
+  if (!votes.widened) return new Set(tags).size > 1;
+  const important = tags.filter((tag) => tag === 'important').length;
+  return important < votes.threshold && important + left >= votes.threshold;
+};
+// The next stage of a finding's vote: the fewest voters that could decide
+// it, on the preset's next models. A vote at its threshold whose tag is
+// still open gets every vote left.
+const nextOf = (data, finding, preset) => {
+  const { votes } = finding;
+  const cast = votes.list.length;
+  const voters =
+    votes.confirmed >= votes.threshold
+      ? votes.needed - cast
+      : Math.min(votes.needed - cast, votes.threshold - votes.confirmed, votes.needed - votes.threshold + 1 - votes.refuted);
+  return { voters, models: verifierModels(data, preset.voters.slice(cast, cast + voters)) };
+};
 const awaitingVote = (finding) => finding.state === 'open' && needsVote(finding) && finding.votes?.decided !== 'confirmed';
 const summary = (finding) => `${finding.path}:${finding.line ?? '?'} ${finding.class}: ${finding.claim}`;
 
@@ -584,9 +611,9 @@ const commands = {
       if (finding.votes) continue;
       finding.votes = { ...voteSize(finding, preset), confirmed: 0, refuted: 0, list: [], decided: null };
     }
-    // The verifiers that the vote can start, so the one question before it
-    // covers a proposal that widens.
-    const voters = pending.reduce((sum, finding) => sum + (canWiden(data, finding, preset) ? preset.voters.length : finding.votes.needed), 0);
+    // The most verifiers that the vote can start, so the one question before
+    // it covers every stage and a proposal that widens.
+    const voters = pending.reduce((sum, finding) => sum + (canWiden(data, finding, preset) ? preset.voters.length : finding.votes.needed - finding.votes.list.length), 0);
     const budget = readSetting('agents', flags.agents).value;
     return {
       data,
@@ -596,10 +623,10 @@ const commands = {
         agents: { voters, budget, over: voters > budget },
         candidates: pending.map((finding) => ({
           id: finding.id,
-          voters: finding.votes.needed,
+          // The first stage, or what a part-voted finding still needs. A
+          // file from before review_models has no tier: cheap.
+          ...nextOf(data, finding, preset),
           threshold: finding.votes.threshold,
-          // A file from before review_models has no tier: cheap.
-          models: verifierModels(data, preset.voters.slice(0, finding.votes.needed)),
           finding: { id: finding.id, path: finding.path, line: finding.line, ...(finding['line-note'] && { 'line-note': finding['line-note'] }), claim: finding.claim, evidence: finding.evidence },
         })),
       },
@@ -608,8 +635,15 @@ const commands = {
 
   vote(data, { flags, positional }) {
     const n = Number(flags.round);
-    if (!Number.isInteger(n) || !positional.length) throw new UsageError('vote --round <n> <step folder>...');
+    const lost = flags.lost ? String(flags.lost).split(',').filter(Boolean) : [];
+    if (!Number.isInteger(n) || (!positional.length && !lost.length)) throw new UsageError('vote --round <n> [--lost <id,id>] <step folder>...');
     const touched = new Set();
+    for (const id of lost) {
+      const finding = data.findings.find((entry) => entry.id === id);
+      if (!finding) throw new RuleError(`--lost: no finding ${id}`);
+      if (!finding.votes) throw new RuleError(`${id} is not a candidate: run candidates --round ${n} first`);
+      if (!finding.votes.decided) touched.add(finding);
+    }
     const ignored = [];
     for (const given of positional) {
       const { folder, request, result } = stepFiles(given);
@@ -641,11 +675,11 @@ const commands = {
       const { votes } = finding;
       if (canWiden(data, finding, preset) && votes.confirmed >= votes.threshold && votes.list[0].tag === 'important') {
         Object.assign(votes, { needed: preset.voters.length, threshold: preset.threshold, widened: true });
-        const models = verifierModels(data, preset.voters.slice(votes.list.length, votes.needed));
-        widened.push({ id: finding.id, voters: models.length, models });
+        widened.push(finding.id);
         continue;
       }
-      if (votes.confirmed >= votes.threshold) {
+      if (votes.confirmed >= votes.threshold && tagOpen(votes)) pending.push(finding.id);
+      else if (votes.confirmed >= votes.threshold) {
         votes.decided = 'confirmed';
         const support = {};
         for (const vote of votes.list.filter((entry) => entry.verdict === 'CONFIRMED')) support[vote.tag] = (support[vote.tag] ?? 0) + 1;
@@ -664,7 +698,8 @@ const commands = {
       } else pending.push(finding.id);
     }
     const capped = data.kind === 'audit' ? [] : capNits(data, n, confirmed.filter((id) => data.findings.find((finding) => finding.id === id).tag === 'nit'));
-    return { data, output: { round: n, confirmed: confirmed.filter((id) => !capped.includes(id)), refuted, pending, widened, 'over-nit-cap': capped, ignored } };
+    const next = [...pending, ...widened].map((id) => ({ id, ...nextOf(data, data.findings.find((finding) => finding.id === id), preset) }));
+    return { data, output: { round: n, confirmed: confirmed.filter((id) => !capped.includes(id)), refuted, pending, widened, next, 'over-nit-cap': capped, ignored } };
   },
 
   reviewed(data, { flags }, context) {
