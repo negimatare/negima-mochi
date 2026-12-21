@@ -68,7 +68,9 @@ export function skipVerified(root, verify, folder) {
   if (result.status !== 'DONE' || typeof tree !== 'string') return none(`${folder} is not a DONE result with outputs.tree, so nothing is skipped.`);
   const now = treeHash({ root });
   if (now !== tree) return none(`the tree is ${now}, not ${tree} as in ${folder}, so nothing is skipped.`);
-  const passed = new Set(result.evidence.filter((item) => item.exit === 0).map((item) => item.command));
+  const passed = new Set(
+    result.evidence.filter((item) => item && typeof item === 'object' && item.exit === 0 && typeof item.command === 'string').map((item) => item.command),
+  );
   return {
     verify: verify.filter((command) => !passed.has(command)),
     verified: verify.filter((command) => passed.has(command)).map((command) => ({ command, tree })),

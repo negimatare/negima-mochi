@@ -10,11 +10,13 @@
 // Prints "ok <role> <step>: <status> <verdict>" and exits 0, or prints each
 // problem on one line and exits 1. Wrong arguments exit 2. It calls no git.
 //
-// An evidence entry of the wrong shape (a path with no :line, a command in
-// path, an exit that is not a number, an extra key) is a warning, printed as
-// "role-result-check: warn …", and the check still passes: a role's findings
-// live in outputs, and one bad entry must not lose them. A DONE result with
-// no evidence at all still fails. checkStep returns the warnings apart.
+// For a finder or the security reviewer, an evidence entry of the wrong
+// shape (a path with no :line, a command in path, an exit that is not a
+// number, an extra key) is a warning, printed as "role-result-check: warn …",
+// and the check still passes: their findings live in outputs, and one bad
+// entry must not lose them. For every other role the entry is the proof of
+// its verdict (a vote, a passed check), so it still fails. A DONE result
+// with no evidence at all always fails. checkStep returns the warnings apart.
 import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,13 +48,17 @@ export const requestProblems = (request, roles) => {
 
 // A schema problem inside one evidence entry: "$.evidence[3].path: …".
 const EVIDENCE_ITEM = /^\$\.evidence\[\d+\]/;
+// The roles whose evidence only supports findings in outputs.
+const FINDING_ROLES = new Set(['finder', 'security-reviewer']);
 
 // The problems and the warnings of a result against its request and role;
 // none when it is valid.
 const resultProblems = (result, request, roles) => {
   const found = validate(result, schema('result'));
-  const warnings = found.filter((problem) => EVIDENCE_ITEM.test(problem)).map((problem) => `result.json ${problem}`);
-  const problems = found.filter((problem) => !EVIDENCE_ITEM.test(problem)).map((problem) => `result.json ${problem}`);
+  const lenient = FINDING_ROLES.has(request.role);
+  const inItems = found.filter((problem) => EVIDENCE_ITEM.test(problem)).map((problem) => `result.json ${problem}`);
+  const warnings = lenient ? inItems : [];
+  const problems = [...found.filter((problem) => !EVIDENCE_ITEM.test(problem)).map((problem) => `result.json ${problem}`), ...(lenient ? [] : inItems)];
   if (problems.length) return { problems, warnings };
   for (const field of ['contract', 'role', 'step', 'head'])
     if (result[field] !== request[field]) problems.push(`result.json: ${field} is ${JSON.stringify(result[field])}, the request has ${JSON.stringify(request[field])}.`);
@@ -61,7 +67,7 @@ const resultProblems = (result, request, roles) => {
     const command = item && typeof item === 'object' && 'command' in item && 'exit' in item && !('path' in item);
     const path = item && typeof item === 'object' && 'path' in item && !('command' in item) && !('exit' in item);
     const known = warnings.some((warning) => warning.startsWith(`result.json $.evidence[${index}]`));
-    if (!command && !path && !known) warnings.push(`result.json evidence[${index}]: give a command with its exit, or a path:line.`);
+    if (!command && !path && !known) (lenient ? warnings : problems).push(`result.json evidence[${index}]: give a command with its exit, or a path:line.`);
   });
   if (result.status === 'DONE') {
     if (!role?.verdicts.includes(result.verdict)) problems.push(`result.json: the verdict ${JSON.stringify(result.verdict)} is not one of ${role?.verdicts.join(', ')}.`);

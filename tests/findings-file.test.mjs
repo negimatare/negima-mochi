@@ -346,6 +346,27 @@ test('a line past the end that the diff cannot map is left out with a note, and 
   assert.equal(candidates.find(({ id }) => id === 'S-1').finding['line-note'], findings[0]['line-note']);
 });
 
+test('a finder with an empty evidence entry passes the role check with a warning, and its findings merge', async () => {
+  const { checkStep } = await import('../plugins/mochi/scripts/role-result-check.mjs');
+  const { createStep } = await import('../plugins/mochi/scripts/role-step.mjs');
+  const { dir } = pastEnd();
+  const head = sh(dir, 'git rev-parse --short HEAD').trim();
+  const { folder } = createStep({ role: 'finder', run: '42-r1', head, base: 'main', repo: dir, extra: { params: { area: { name: AREA, files: ['server/orders.ts'] }, diff: '.mochi/area.diff', standards: [] } } });
+  const request = JSON.parse(readFileSync(join(folder, 'request.json'), 'utf8'));
+  writeFileSync(join(folder, 'result.json'), JSON.stringify({
+    contract: 1, role: 'finder', step: request.step, head: request.head, status: 'DONE', verdict: 'FINDINGS', summary: '1 finding',
+    outputs: { findings: [finding({ line: 51 })] }, evidence: [{}, { path: 'server/orders.ts:51' }], questions: [], escalation: null,
+  }));
+
+  const { problems, warnings } = checkStep(folder);
+  const merged = ok(dir, 'merge', '--id', '42', '--round', '1', folder);
+
+  assert.deepEqual(problems, []);
+  assert.deepEqual(warnings, ['result.json evidence[0]: give a command with its exit, or a path:line.']);
+  assert.deepEqual(merged.added, ['S-1']);
+  assert.equal(data(dir).findings[0].line, 51);
+});
+
 test('a line inside its file, and a path that is not in the tree, stay as they are', () => {
   const { dir } = pastEnd();
   const inside = finding({ class: 'code.old', line: 7 });
