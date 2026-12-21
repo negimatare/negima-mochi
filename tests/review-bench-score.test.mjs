@@ -317,3 +317,21 @@ test('past_eof counts the kept Important findings whose line is past the end of 
   assert.equal(row.confirmed_ids, 'B1');
   assert.equal(row.fp_locations, 'app/cards.rb:61');
 });
+
+test('line_fixed counts the kept Important findings that the line guard touched', () => {
+  const kept = keptRun({
+    findings: [
+      finding('A-1', 'app/cards.rb', 12, { 'line-from': 412 }),
+      finding('A-2', 'app/other.rb', null, { 'line-note': 'cited :999, past the end of app/other.rb (40 lines)' }),
+      finding('A-3', 'app/admin.rb', 6, { ...refuted, 'line-from': 88 }),
+      finding('A-4', 'web/Card.vue', 31),
+    ],
+    trace: [result()],
+  });
+
+  const row = score(kept);
+
+  assert.equal(row.line_fixed, '2');
+  assert.equal(row.confirmed_ids, 'B1,B2');
+  assert.equal(row.fp_locations, 'app/other.rb:?');
+});

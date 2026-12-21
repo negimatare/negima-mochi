@@ -49,7 +49,8 @@ Leave everything else to the finders.
 ## Rules
 
 The finder's rules apply (`${CLAUDE_PLUGIN_ROOT}/agents/finder.md`,
-"Rules"): evidence or nothing, flag the class with every instance, never
+"Rules"): evidence or nothing, cite the line in the file, flag the class
+with every instance, never
 repeat a finding in `prior`, a `hint` and no tag. A security hole on a
 reachable path is `important`.
 

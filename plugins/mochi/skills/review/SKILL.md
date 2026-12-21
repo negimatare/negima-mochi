@@ -2,7 +2,7 @@
 name: review
 description: Review a change (a PR, a branch, or uncommitted work) as one system — a script decides the depth, the areas and the roles; independent finders on mixed models and a blocking security reviewer look for bugs; verifiers vote on each finding; a script-owned findings file keeps the tags and survives across sessions. Use when the user asks to review a PR or a set of changes.
 argument-hint: "[PR number | branch | nothing for the current branch] [scope notes in plain words]"
-allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs), Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/select-reviewers.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/prove-test.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/builder-model.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *)
+allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs), Bash(node ${CLAUDE_SKILL_DIR}/scripts/review-target.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/select-reviewers.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/prove-test.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/diff-lines.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/builder-model.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *)
 ---
 
 # Review
@@ -163,11 +163,13 @@ diff with `findings-file.mjs since --id <id> --round <n>` (the same
 `--head`): round 1 gives the whole change, from the merge base, with
 staged, uncommitted and untracked files in it; a later round gives what
 changed since the round before. For each area, write two files, so the
-roles do not each recompute them:
+roles do not each recompute them. Write them with `diff-lines.mjs
+--numbered`, not with `git diff` alone: each line then starts with its line
+number in the file, which is the number that the roles cite.
 
-- the round's diff, `git diff <from> <to> -- <area files> > "$TMPDIR/review-r<n>-<area slug>.diff"`,
+- the round's diff, `node ${CLAUDE_SKILL_DIR}/scripts/diff-lines.mjs --numbered <from> <to> -- <area files> > "$TMPDIR/review-r<n>-<area slug>.diff"`,
   for the finders;
-- the whole change, `git diff <whole from> <to> -- <area files> > "$TMPDIR/review-<area slug>-whole.diff"`,
+- the whole change, `node ${CLAUDE_SKILL_DIR}/scripts/diff-lines.mjs --numbered <whole from> <to> -- <area files> > "$TMPDIR/review-<area slug>-whole.diff"`,
   with the `from` of `since --whole`, for the verifiers, so a line that
   round 1 added is never judged pre-existing in a later round.
 
@@ -230,6 +232,10 @@ name it in the report. Then merge the folders whose check passed, and only
 those (one bad folder makes the whole merge refuse):
 
 `node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs merge --id <id> --round <n> <step folder>...`
+
+Its `lines` names each finding whose cited line was past the end of its
+file: mapped to the file's line, or kept with no line and a note. Name them
+in the report, each with its note.
 
 **The vote.** Run `findings-file.mjs candidates --id <id> --round <n>`. With
 `flood: true`, more Important findings came than a vote can check: stop the

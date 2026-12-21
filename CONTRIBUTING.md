@@ -341,7 +341,10 @@ for a reason in the repository. The run cannot read the key.
   new lines next to the old ones.
 - **Wrong lines stay false positives.** A finding whose line is past the
   end of its file points nowhere, so it counts as a false positive, and
-  `past_eof` gives their number on its own.
+  `past_eof` gives their number on its own. The review's merge maps such a
+  line back through the diff, or keeps the finding with no line, so
+  `past_eof` stays at 0 by itself: `line_fixed` counts the findings that
+  needed it, and should stay near 0.
 - **The cost:** one run takes 30 to 60 minutes and costs about $15 to $30
   on Opus. `--max-cost-usd` is checked before a run starts, so it cannot stop
   a run in flight: `max_turns` and `timeout_seconds` are its bounds. The

@@ -118,15 +118,36 @@ test('each break of the contract in a result is named', () => {
     [(r) => ({ ...r, evidence: [] }), 'result.json: a DONE result needs evidence for its verdict.'],
     [(r) => ({ ...r, verdict: 'PUSHED' }), 'result.json: the verdict "PUSHED" is not one of COMMITTED, NOTHING-TO-COMMIT.'],
     [(r) => ({ ...r, status: 'DONE?' }), 'result.json $.status: must be one of "DONE", "NEEDS-INFO", "ESCALATE", "FAILED"'],
-    [(r) => ({ ...r, evidence: [{ command: 'npm test' }] }), 'result.json evidence[0]: give a command with its exit, or a path:line.'],
     [(r) => ({ ...r, status: 'NEEDS-INFO', verdict: null }), 'result.json: a NEEDS-INFO result needs its questions.'],
     [(r) => ({ ...r, status: 'ESCALATE', verdict: null }), 'result.json: an ESCALATE result needs its escalation.'],
     [(r) => ({ ...r, status: 'FAILED' }), 'result.json: a FAILED result has no verdict (null).'],
     [({ summary, ...r }) => r, 'result.json $: needs "summary"'],
-    [(r) => ({ ...r, evidence: [{ command: 'x', exit: 0, path: 'a.ts:1' }] }), 'result.json evidence[0]: give a command with its exit, or a path:line.'],
     [(r) => ({ ...r, escalation: { kind: 'needs-human', reason: 'x' } }), 'result.json: a DONE result has no escalation (null).'],
   ];
   for (const [change, problem] of cases) assert.deepEqual(checkStep(withResult(change)).problems, [problem]);
+});
+
+// A role's findings live in outputs: one evidence entry of the wrong shape
+// must not lose them, so it is a warning and the check passes.
+test('an evidence entry of the wrong shape is a warning, and the check passes', () => {
+  const cases = [
+    [{ command: 'npm test' }, 'result.json evidence[0]: give a command with its exit, or a path:line.'],
+    [{ command: 'x', exit: 0, path: 'a.ts:1' }, 'result.json evidence[0]: give a command with its exit, or a path:line.'],
+    [{ path: 'src/checkout/total.ts' }, 'result.json $.evidence[0].path: must match :[0-9]+(-[0-9]+)?$'],
+    [{ path: 'grep -n total src/ (exit 0)' }, 'result.json $.evidence[0].path: must match :[0-9]+(-[0-9]+)?$'],
+    [{ command: 'npm test', exit: '0' }, 'result.json $.evidence[0].exit: must be integer, not string'],
+    [{ path: 'a.ts:1', line: 1 }, 'result.json $.evidence[0]: has an unknown field "line"'],
+  ];
+  for (const [item, warning] of cases) {
+    const { problems, warnings } = checkStep(withResult((r) => ({ ...r, evidence: [{ path: 'src/checkout/total.ts:12' }, item].reverse() })));
+    assert.deepEqual(problems, [], JSON.stringify(item));
+    assert.deepEqual(warnings, [warning], JSON.stringify(item));
+  }
+  const folder = withResult((r) => ({ ...r, evidence: [{ path: 'src/checkout/total.ts' }] }));
+  const cli = spawnSync(process.execPath, [CHECK, folder], { encoding: 'utf8' });
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.equal(cli.stdout, 'ok committer 01-committer: DONE COMMITTED\n');
+  assert.match(cli.stderr, /^role-result-check: warn result\.json \$\.evidence\[0\]\.path: must match/);
 });
 
 test('a missing or malformed result fails the check with exit 1', () => {

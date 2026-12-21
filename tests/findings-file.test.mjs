@@ -277,6 +277,87 @@ test('the pre-existing proposal reads the whole change, not the diff of the roun
   assert.deepEqual(data(dir).findings.map(({ tag }) => tag), ['important', 'pre-existing']);
 });
 
+// ---------- the line guard: a cited line past the end of its file
+
+// server/orders.ts has 51 lines; the branch adds its line 51. The area diff
+// first adds a 60-line server/audit.ts, so the diff position of line 51 of
+// server/orders.ts is past the end of that file: the mistake a role makes
+// when it cites where it read the line in the diff file.
+const pastEnd = () => {
+  const dir = tempDir('findings-file-lines-');
+  sh(dir, 'git init -q -b main && git config user.email shop@example.com && git config user.name Shop && printf ".mochi/reviews/\\n.mochi/\\n" > .gitignore');
+  sh(dir, 'mkdir -p server && seq 1 50 > server/orders.ts && git add -A && git commit -q -m base && git switch -q -c feat/x');
+  sh(dir, 'seq 1 60 > server/audit.ts && printf "const rows = await db.query(sql);\\n" >> server/orders.ts && git add -A && git commit -qm change');
+  mkdirSync(join(dir, '.mochi'), { recursive: true });
+  sh(dir, 'git diff main -- server/audit.ts server/orders.ts > .mochi/area.diff');
+  const lines = readFileSync(join(dir, '.mochi/area.diff'), 'utf8').split('\n');
+  const position = lines.indexOf('+const rows = await db.query(sql);') + 1;
+  assert.ok(position > 51, `the test needs a position past the end, got ${position}`);
+  ok(dir, 'init', '--id', '42', '--base', 'main', '--depth', 'standard');
+  return { dir, position };
+};
+
+test('merge maps a line past the end of its file through the diff, before the tag and the grouping', () => {
+  const { dir, position } = pastEnd();
+  const wrong = finding({ line: position, instances: [`server/orders.ts:${position}`, 'server/orders.ts:51'] });
+  const right = finding({ line: 51 });
+
+  const merged = ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [wrong]), finder(dir, [right]));
+  const [record] = data(dir).findings;
+  const { candidates } = ok(dir, 'candidates', '--id', '42', '--round', '1');
+
+  assert.deepEqual(merged.added, ['S-1'], 'one finding: the two reports merged at the real line');
+  assert.deepEqual(merged.lines.map(({ cited, line }) => [cited, line]), [[position, 51]]);
+  assert.equal(record.line, 51);
+  assert.equal(record['line-from'], position);
+  assert.deepEqual(record.instances, ['server/orders.ts:51']);
+  assert.equal(record.tag, 'important');
+  assert.equal(record['found-by'], 2);
+  assert.equal(candidates[0].voters, 1, 'found by two finders: the agreement shortcut');
+  ok(dir, 'render', '--id', '42');
+  const md = readFileSync(join(dir, '.mochi/reviews', readdirSync(join(dir, '.mochi/reviews')).find((name) => name.endsWith('.md'))), 'utf8');
+  assert.match(md, new RegExp(`server/orders\\.ts:51 — .* \\(cited :${position}, a position in the diff\\)`));
+});
+
+test('a mapped line gets the full vote of an Important finding, not the pre-existing shortcut', () => {
+  const { dir, position } = pastEnd();
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding({ line: position })]));
+
+  const { candidates } = ok(dir, 'candidates', '--id', '42', '--round', '1');
+
+  assert.equal(data(dir).findings[0].tag, 'important');
+  assert.equal(candidates[0].voters, 3);
+});
+
+test('a line past the end that the diff cannot map is left out with a note, and the folder\'s other findings are kept', () => {
+  const { dir } = pastEnd();
+  const lost = finding({ class: 'bug.logic', line: 999, claim: 'The total skips the last row.' });
+  const good = finding({ line: 51 });
+
+  const merged = ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [lost, good]));
+  const findings = data(dir).findings;
+  const { candidates } = ok(dir, 'candidates', '--id', '42', '--round', '1');
+
+  assert.deepEqual(merged.added, ['S-1', 'S-2']);
+  assert.deepEqual(merged.lines.map(({ cited, line }) => [cited, line]), [[999, null]]);
+  assert.equal(findings[0].line, null);
+  assert.equal(findings[0]['line-note'], 'cited :999, past the end of server/orders.ts (51 lines)');
+  assert.equal(findings[1].line, 51);
+  assert.equal(candidates.find(({ id }) => id === 'S-1').finding['line-note'], findings[0]['line-note']);
+});
+
+test('a line inside its file, and a path that is not in the tree, stay as they are', () => {
+  const { dir } = pastEnd();
+  const inside = finding({ class: 'code.old', line: 7 });
+  const elsewhere = finding({ path: 'server/gone.ts', line: 400 });
+
+  const merged = ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [inside, elsewhere]));
+
+  assert.deepEqual(merged.lines, []);
+  assert.deepEqual(data(dir).findings.map(({ path, line }) => `${path}:${line}`), ['server/orders.ts:7', 'server/gone.ts:400']);
+  assert.equal(data(dir).findings[0].tag, 'pre-existing');
+});
+
 test('with a head at init, the whole change is <base>...<head>, also when another branch is checked out', () => {
   const dir = tempDir('findings-file-head-');
   sh(dir, 'git init -q -b main && git config user.email shop@example.com && git config user.name Shop && printf ".mochi/reviews/\\n.mochi/\\n" > .gitignore');
@@ -999,7 +1080,8 @@ const confirmed = () => {
   const dir = started();
   writeFileSync(join(dir, 'server-orders.txt'), '');
   mkdirSync(join(dir, 'server'), { recursive: true });
-  writeFileSync(join(dir, 'server/orders.ts'), 'const rows = await db.query(sql);\n');
+  // The finding cites line 41: the query is there.
+  writeFileSync(join(dir, 'server/orders.ts'), `${'// orders\n'.repeat(40)}const rows = await db.query(sql);\n`);
   sh(dir, 'git config user.email shop@example.com && git config user.name Shop && git add -A && git commit -q -m base');
   ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
   const [first] = data(dir).findings;

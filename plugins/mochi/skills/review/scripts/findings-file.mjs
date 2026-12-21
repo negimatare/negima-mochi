@@ -91,7 +91,7 @@ import { closeSync, copyFileSync, existsSync, mkdtempSync, openSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addedLines } from './diff-lines.mjs';
+import { addedLines, newLineAt } from './diff-lines.mjs';
 import { ensureState, hostileState } from '../../../scripts/state-dirs.mjs';
 import { mapSpec, readSetting } from './review-settings.mjs';
 
@@ -273,6 +273,54 @@ const voteSize = (finding, preset) => {
 const awaitingVote = (finding) => finding.state === 'open' && needsVote(finding) && finding.votes?.decided !== 'confirmed';
 const summary = (finding) => `${finding.path}:${finding.line ?? '?'} ${finding.class}: ${finding.claim}`;
 
+// The line count of a file in the reviewed tree: the head's copy when the
+// review has one, else the working tree. Null for a path that is not there,
+// a binary file, or anything git or the disk cannot give.
+const lineCountIn = (root, head) => (path) => {
+  try {
+    if (typeof path !== 'string' || !path || path.startsWith('-') || isAbsolute(path) || path.split('/').includes('..')) return null;
+    const text = head ? gitRaw(root, 'show', '--end-of-options', `${head}:${path}`) : readFileSync(join(root, path), 'utf8');
+    if (text.includes('\0')) return null;
+    return text.replace(/\n$/, '').split('\n').length;
+  } catch {
+    return null;
+  }
+};
+
+// A cited line that the file cannot have (0, or past its end) is most often
+// the line's position in the diff file that the role read. When that
+// position in the step's diff is an added or context line of the same path,
+// it becomes that line's number in the file; else the line is left out and
+// a note says what was cited. A line inside the file, or a path that is not
+// in the tree, stays as it is. Instances get the same, so the grouping and
+// the tag see the real lines.
+const guardLine = (finding, diffText, countOf) => {
+  const count = countOf(finding.path);
+  if (count === null) return { finding, change: null };
+  const fix = (line) => {
+    if (!Number.isInteger(line) || (line >= 1 && line <= count)) return { line };
+    const mapped = diffText ? newLineAt(diffText, line, finding.path) : null;
+    return { line: mapped, from: line };
+  };
+  const next = { ...finding };
+  let change = null;
+  const own = fix(finding.line);
+  if (own.from !== undefined) {
+    next.line = own.line;
+    if (own.line === null) next['line-note'] = `cited :${own.from}, past the end of ${finding.path} (${count} lines)`;
+    else next['line-from'] = own.from;
+    change = { from: own.from, to: own.line };
+  }
+  if (Array.isArray(finding.instances))
+    next.instances = finding.instances.map((instance) => {
+      const match = String(instance).match(/^(.*):(\d+)$/);
+      if (!match || match[1] !== finding.path) return instance;
+      const fixed = fix(Number(match[2]));
+      return fixed.line === null ? match[1] : `${match[1]}:${fixed.line}`;
+    });
+  return { finding: next, change };
+};
+
 // A step folder, or the result.json in it: the request is its sibling.
 const stepFiles = (given) => {
   const folder = given.endsWith('.json') ? dirname(given) : given;
@@ -366,6 +414,9 @@ const commands = {
     const audit = data.kind === 'audit';
     const change = audit ? null : context.changeLines(data.base, data.head ?? null);
     const diffs = new Map();
+    const diffTexts = new Map();
+    const countOf = audit ? () => null : lineCountIn(context.root, data.head ?? null);
+    const lines = [];
     positional.forEach((given, source) => {
       const { folder, request, result } = stepFiles(given);
       if (!['finder', 'security-reviewer'].includes(request.role)) throw new RuleError(`${folder}: role ${request.role} is not a finder or the security reviewer`);
@@ -376,9 +427,15 @@ const commands = {
       const area = typeof request.params?.area === 'string' ? request.params.area : request.params?.area?.name;
       if (!area) throw new RuleError(`${folder}: the request names no area`);
       const diffPath = request.params?.diff ? (isAbsolute(request.params.diff) ? request.params.diff : resolve(request.repo ?? '.', request.params.diff)) : null;
-      if (!audit && diffPath && !diffs.has(diffPath)) diffs.set(diffPath, existsSync(diffPath) ? addedLines(readFileSync(diffPath, 'utf8')) : null);
-      for (const finding of result.outputs?.findings ?? []) {
-        if (!finding.path || !finding.class || !finding.claim) throw new RuleError(`${folder}: a finding needs path, class and claim`);
+      if (!audit && diffPath && !diffs.has(diffPath)) {
+        const text = existsSync(diffPath) ? readFileSync(diffPath, 'utf8') : null;
+        diffTexts.set(diffPath, text);
+        diffs.set(diffPath, text === null ? null : addedLines(text));
+      }
+      for (const given of result.outputs?.findings ?? []) {
+        if (!given.path || !given.class || !given.claim) throw new RuleError(`${folder}: a finding needs path, class and claim`);
+        const { finding, change: moved } = audit ? { finding: given, change: null } : guardLine(given, diffPath ? diffTexts.get(diffPath) : null, countOf);
+        if (moved) lines.push({ folder, finding: summary(finding), cited: moved.from, line: moved.to });
         incoming.push({ ...finding, area, source, security: request.role === 'security-reviewer', added: audit ? null : (change ?? (diffPath ? diffs.get(diffPath) : null)) });
       }
     });
@@ -434,6 +491,8 @@ const commands = {
         class: first.class,
         path: first.path,
         line: first.line ?? null,
+        ...(first['line-from'] !== undefined && { 'line-from': first['line-from'] }),
+        ...(first['line-note'] !== undefined && { 'line-note': first['line-note'] }),
         instances: first.instances ?? [],
         claim: first.claim,
         consequence: first.consequence ?? null,
@@ -465,7 +524,7 @@ const commands = {
       const finding = data.findings.find((entry) => entry.id === id);
       dropped.push({ finding: summary(finding), reason: finding.dropped });
     }
-    return { data, output: { round: n, added, dropped, merged, 'results-not-done': notDone } };
+    return { data, output: { round: n, added, dropped, merged, lines, 'results-not-done': notDone } };
   },
 
   tool(data, { flags }) {
@@ -537,7 +596,7 @@ const commands = {
           threshold: finding.votes.threshold,
           // A file from before review_models has no tier: cheap.
           models: preset.voters.slice(0, finding.votes.needed).map((spec) => mapSpec(spec, 'verifier', readSetting('models', data.models).value)),
-          finding: { id: finding.id, path: finding.path, line: finding.line, claim: finding.claim, evidence: finding.evidence },
+          finding: { id: finding.id, path: finding.path, line: finding.line, ...(finding['line-note'] && { 'line-note': finding['line-note'] }), claim: finding.claim, evidence: finding.evidence },
         })),
       },
     };
@@ -754,6 +813,8 @@ const commands = {
       const box = finding.state === 'fixed' ? '[x]' : finding.state === 'open' ? '[ ]' : '[~]';
       const where = `${finding.path}${finding.line ? `:${finding.line}` : ''}`;
       let text = `- ${box} ${finding.id} ${label(finding)}  ${where} — ${finding.claim}${finding.fix ? ` Fix: ${finding.fix}` : ''}`;
+      if (finding['line-from'] !== undefined) text += ` (cited :${finding['line-from']}, a position in the diff)`;
+      if (finding['line-note']) text += ` (${finding['line-note']})`;
       if (finding.state === 'open' && awaitingVote(finding)) text += ' (awaiting the vote)';
       // A confirming vote that ran the tests with the mutant says so.
       if (finding.votes?.list?.some((vote) => vote.verdict === 'CONFIRMED' && String(vote.reason ?? '').startsWith('prove-test: before pass, after pass')))
