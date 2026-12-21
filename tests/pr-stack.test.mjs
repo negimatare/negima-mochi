@@ -195,7 +195,15 @@ test('a review fix on the base: the base is pushed as a fast-forward, the branch
 
 test('nothing to do is UP-TO-DATE, and an unknown merge is asked', () => {
   const dir = scaffold('review-fixes-on-the-owning-part');
-  assert.equal(stack(dir, ['restack', '--base', P1]).json.verdict, 'UP-TO-DATE');
+  assert.equal(stack(dir, ['restack', '--base', P1]).json.verdict, 'UP-TO-DATE', 'main has nothing that the branch lacks');
+  // Part 1 squash-merged into main, its branch still on origin, and no gh:
+  // only the user can say that it merged.
+  const other = tempDir('pr-stack-other-');
+  sh(dir, `git clone -q -b main "$PWD/.remote/origin.git" ${other} && echo squash > ${other}/squash.txt && git -C ${other} add squash.txt && git -C ${other} ${COMMIT} -m "feat(exports): monthly CSV (#1)" && git -C ${other} push -q`);
+  const unknown = stack(dir, ['restack', '--base', P1]);
+  assert.equal(unknown.json.status, 'NEEDS-INFO');
+  assert.match(unknown.json.questions[0], /merged/);
+  assert.equal(stack(dir, ['restack', '--base', P1, '--merged', 'no']).json.verdict, 'UP-TO-DATE');
   const moved = movedBase();
   const before = tip(moved, P2);
   const result = stack(moved, ['restack', '--base', P1]);
@@ -457,4 +465,33 @@ test('pushed names each branch whose remote tip is not its local tip', () => {
   result = pushed(['no-such-branch']);
   assert.equal(result.status, 2, 'a git failure is not "did not move"');
   assert.equal(result.stdout, '');
+});
+
+test('a branch to restack that is checked out in another worktree stops the restack before anything moves', () => {
+  const dir = movedBase();
+  addPart3(dir);
+  const worktree = join(tempDir('pr-stack-wt-'), 'wt');
+  sh(dir, `git switch -q ${P1} && git pull -q --ff-only && git switch -q ${P2} && git worktree add -q ${worktree} ${P3}`);
+  const before = [tip(dir, P2), tip(dir, P3)];
+  for (const rules of [prs(pr(P3, P2)), { 'stack view --json': { out: { trunk: 'main', branches: [{ name: P1 }, { name: P2 }, { name: P3 }] } } }]) {
+    const result = stack(dir, ['restack', '--base', P1, '--merged', 'no'], rules);
+    assert.equal(result.json.status, 'ESCALATE', result.stdout);
+    assert.match(result.json.escalation.reason, new RegExp(`${P3} is checked out in the worktree .*wt`));
+    assert.equal(result.calls.some((call) => call.startsWith('stack rebase')), false);
+  }
+  assert.deepEqual([tip(dir, P2), tip(dir, P3)], before);
+});
+
+test('a failed gh stack rebase is always aborted, also with no rebase in this worktree', () => {
+  const dir = movedBase();
+  sh(dir, `git switch -q ${P1} && git pull -q --ff-only && git switch -q ${P2}`);
+  const before = tip(dir, P2);
+  const result = stack(dir, ['restack', '--base', P1, '--merged', 'no'], {
+    'stack view --json': { out: { trunk: 'main', branches: [{ name: P1 }, { name: P2 }] } },
+    'stack rebase': { sh: `git rebase -q origin/${P1} && echo 'error: could not apply in another worktree' >&2 && exit 1` },
+    'stack rebase --abort': { err: 'no rebase in progress', code: 1 },
+  });
+  assert.equal(result.json.status, 'FAILED', result.stdout);
+  assert.ok(result.calls.includes('stack rebase --abort'));
+  assert.equal(tip(dir, P2), before, 'the branch that moved is back');
 });

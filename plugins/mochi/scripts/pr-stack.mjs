@@ -177,13 +177,31 @@ const aboveOf = (ctx, branch, tips) => {
   return { above, skipped, aboveError: null };
 };
 
+// The branches checked out in the other worktrees: [{ path, branch }].
+const worktreesOf = (ctx) => {
+  const here = realpathSync(ctx.git('rev-parse', '--show-toplevel'));
+  return ctx
+    .git('worktree', 'list', '--porcelain')
+    .split('\n\n')
+    .map((entry) => ({ path: entry.match(/^worktree (.+)$/m)?.[1], branch: entry.match(/^branch refs\/heads\/(.+)$/m)?.[1] }))
+    .filter(({ path, branch }) => path && branch && (() => {
+      try {
+        return realpathSync(path) !== here;
+      } catch {
+        return true;
+      }
+    })());
+};
+
 // Puts every branch back on its old tip, after any failure. An abort can
 // fail itself, for example on an untracked file in the way: then the rebase
 // is dropped with --quit, which moves no branch, and the start branch is
 // checked out by force. The tree was clean at the start, so only the
 // rebase's own changes are lost. Returns what it could not put back.
 const restore = (ctx, saved, via) => {
-  if (ctx.inProgress() === 'a rebase' && via === 'gh-stack') ctx.exec('gh', ['stack', 'rebase', '--abort']);
+  // gh stack keeps its own recovery state: abort it after any failed gh
+  // stack rebase, and ignore an exit for "nothing to abort".
+  if (via === 'gh-stack' && saved.ghRebase) ctx.exec('gh', ['stack', 'rebase', '--abort']);
   if (ctx.inProgress() === 'a rebase') ctx.exec('git', ['rebase', '--abort']);
   if (ctx.inProgress() === 'a rebase') ctx.exec('git', ['rebase', '--quit']);
   if (ctx.current() !== saved.start && ctx.exec('git', ['switch', '--quiet', saved.start]).code !== 0) ctx.exec('git', ['checkout', '--quiet', '--force', saved.start]);
@@ -226,12 +244,15 @@ const restack = (ctx, { base, merged: given, stash, baseTip, folder }) => {
   fetch(ctx);
   const facts = statusOf(ctx, start, base, given);
   const outputs = { ...facts, via: null, onto: null, rebased: [], push: [], skipped: [], retarget: null };
+  // gh cannot tell, and the default branch has commits that this branch
+  // lacks: the base may be squash-merged with its branch still on origin.
+  const behindDefault = ctx.exists(`refs/remotes/origin/${ctx.defaultBranch}`) && ctx.count(`${start}..origin/${ctx.defaultBranch}`) > 0;
+  if (facts.merged === null && (facts.restack.length || behindDefault))
+    throw needsInfo(`Is the pull request of ${base} merged? gh cannot tell (${facts.ghError}).${facts.restack.includes('base-gone') ? ` origin/${base} is gone, which makes a merge likely.` : ''}`, outputs);
   if (!facts.restack.length) {
     if (facts.lost.length) throw escalate(`${start}'s upstream has commits that ${start} lacks, so another person pushed to it: ${facts.lost.join('; ')}. Nothing was restacked.`, outputs);
     return { verdict: 'UP-TO-DATE', summary: `${start} is up to date with ${base}`, outputs };
   }
-  if (facts.merged === null)
-    throw needsInfo(`Is the pull request of ${base} merged? gh cannot tell (${facts.ghError}).${facts.restack.includes('base-gone') ? ` origin/${base} is gone, which makes a merge likely.` : ''}`, outputs);
   if (facts.restack.includes('base-gone') && !facts.merged) throw needsInfo(`origin/${base} is gone, but its pull request is not merged. What is the base of ${start} now?`, outputs);
 
   const view = ctx.stackView();
@@ -250,6 +271,11 @@ const restack = (ctx, { base, merged: given, stash, baseTip, folder }) => {
   // No branch that moves may lose a commit of its upstream.
   const lost = Object.keys(tips).flatMap((branch) => ctx.lostOf(branch).map((commit) => `${branch}: ${commit}`));
   if (lost.length) throw escalate(`A branch to restack has upstream commits that it lacks, so another person pushed to it: ${lost.join('; ')}. Nothing was restacked.`, { ...outputs, lost });
+  // A branch checked out in another worktree is rebased there, where no
+  // abort of this one reaches it.
+  const elsewhere = worktreesOf(ctx).filter(({ branch }) => branch in tips);
+  if (elsewhere.length)
+    throw escalate(`${elsewhere.map(({ branch, path }) => `${branch} is checked out in the worktree ${path}`).join('; ')}. Nothing was restacked: switch that worktree to another branch first.`, outputs);
 
   // The git path's target, found before anything moves.
   let onto = null;
@@ -289,6 +315,7 @@ const restack = (ctx, { base, merged: given, stash, baseTip, folder }) => {
           ];
     for (const step of steps) {
       const args = step.args ?? ['rebase', '--no-update-refs', '--no-autostash', '--onto', ctx.sha(`refs/heads/${step.below}`), tips[step.below], step.branch];
+      if (step.gh) saved.ghRebase = true;
       const result = ctx.exec(step.gh ? 'gh' : 'git', args);
       if (result.code === 0) continue;
       const conflict = conflictOf(ctx, ctx.current() ?? step.branch, out);
