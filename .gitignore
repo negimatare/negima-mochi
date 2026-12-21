@@ -6,6 +6,7 @@ CLAUDE.local.md
 
 # Skill-creator evaluation workspace artifacts
 plugins/*/evals/results/
+plugins/*/benchmarks/results/
 skills/*-workspace/
 
 # General environment

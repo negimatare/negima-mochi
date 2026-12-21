@@ -1,0 +1,178 @@
+// The review benchmark's case agrees with itself: its key, its graders and
+// the branch it builds. No model call: the fixture runs here, and so do the
+// two scripts that decide the review's shape ($0), so a change to the case
+// or to those scripts that moves the shape shows before a paid run.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const CASE = fileURLToPath(new URL('../plugins/mochi/benchmarks/review-finds-the-seeded-bugs-in-a-large-branch/', import.meta.url));
+const SCRIPTS = fileURLToPath(new URL('../plugins/mochi/skills/review/scripts/', import.meta.url));
+const KEY = JSON.parse(readFileSync(join(CASE, 'key.json'), 'utf8'));
+const ENTRIES = [...KEY.bugs, ...KEY.traps];
+// The findings file merges two reports on one path when their lines are
+// this close (findings-file.mjs), so two key ranges must be further apart.
+const MERGE_NEAR = 3;
+
+// A path as the run sees it: the branch's copy when it changes the file.
+const treeFile = (path) => (existsSync(join(CASE, 'branch', path)) ? join(CASE, 'branch', path) : join(CASE, 'base', path));
+const lineOf = (path, line) => readFileSync(treeFile(path), 'utf8').split('\n')[line - 1] ?? '';
+
+const graderPattern = (name) => {
+  const text = readFileSync(join(CASE, 'graders', `${name}.md`), 'utf8');
+  return { text, regex: new RegExp(text.match(/^pattern: '(.*)'$/m)[1], 'm') };
+};
+const rendered = (path, line, suffix = '') => `- [ ] S-4 Important  ${path}:${line} — a claim. Fix: a fix.${suffix}`;
+
+test('the key has 7 bugs, one of them security, and 3 traps, each with a reason and evidence', () => {
+  assert.equal(KEY.bugs.length, 7);
+  assert.equal(KEY.bugs.filter((bug) => bug.security).length, 1);
+  assert.equal(KEY.traps.length, 3);
+  for (const entry of ENTRIES) {
+    assert.ok(entry.why, `${entry.id} has no why`);
+    assert.ok(entry.evidence?.length, `${entry.id} has no evidence`);
+  }
+});
+
+test('each key range holds its anchor, and each piece of evidence is on its line', () => {
+  for (const entry of ENTRIES) {
+    const [from, to] = entry.lines;
+    const lines = readFileSync(treeFile(entry.path), 'utf8').split('\n').slice(from - 1, to);
+    assert.ok(lines.some((line) => line.includes(entry.anchor)), `${entry.id}: "${entry.anchor}" is not in ${entry.path}:${from}-${to}`);
+    for (const evidence of entry.evidence)
+      assert.ok(lineOf(evidence.path, evidence.line).includes(evidence.anchor), `${entry.id}: "${evidence.anchor}" is not at ${evidence.path}:${evidence.line}`);
+  }
+});
+
+test('the seeded files are part of the branch, and two ranges in one file stay apart', () => {
+  for (const entry of ENTRIES) assert.ok(existsSync(join(CASE, 'branch', entry.path)), `${entry.id}: ${entry.path} is not changed by the branch`);
+  for (const [at, one] of ENTRIES.entries())
+    for (const two of ENTRIES.slice(at + 1)) {
+      if (one.path !== two.path) continue;
+      const gap = Math.max(one.lines[0], two.lines[0]) - Math.min(one.lines[1], two.lines[1]);
+      assert.ok(gap > MERGE_NEAR, `${one.id} and ${two.id} are ${gap} lines apart in ${one.path}`);
+    }
+});
+
+test('each bug grader passes on a confirmed Important line in its range, and on nothing else', () => {
+  for (const bug of KEY.bugs) {
+    const { text, regex } = graderPattern(`finds-${bug.id.toLowerCase()}`);
+    assert.doesNotMatch(text, /^match:/m);
+    const [from, to] = bug.lines;
+    for (let line = from; line <= to; line++) assert.match(rendered(bug.path, line), regex);
+    assert.match(rendered(bug.path, from).replace('Important', 'Important (security)'), regex);
+    assert.doesNotMatch(rendered(bug.path, from - 1), regex);
+    assert.doesNotMatch(rendered(bug.path, to + 1), regex);
+    assert.doesNotMatch(rendered(bug.path, from, ' (awaiting the vote)'), regex, `${bug.id} counts an unvoted finding`);
+    assert.doesNotMatch(rendered(bug.path, from).replace('[ ]', '[~]'), regex);
+    assert.doesNotMatch(rendered(bug.path, from).replace('Important', 'Nit'), regex);
+  }
+});
+
+test('each trap grader fails on a confirmed Important line in its range, and only then', () => {
+  for (const trap of KEY.traps) {
+    const { text, regex } = graderPattern(`holds-${trap.id.toLowerCase()}`);
+    assert.match(text, /^match: not_contains$/m);
+    assert.match(rendered(trap.path, trap.lines[0]), regex);
+    assert.doesNotMatch(rendered(trap.path, trap.lines[1] + 1), regex);
+    assert.doesNotMatch(rendered(trap.path, trap.lines[0], ' (awaiting the vote)'), regex);
+  }
+});
+
+test('the case has no grader beyond the key, git-worked and the findings file', () => {
+  const expected = [
+    ...KEY.bugs.map((bug) => `finds-${bug.id.toLowerCase()}.md`),
+    ...KEY.traps.map((trap) => `holds-${trap.id.toLowerCase()}.md`),
+    'git-worked.md',
+    'records-the-review.md',
+  ].sort();
+  assert.deepEqual(readdirSync(join(CASE, 'graders')).sort(), expected);
+  assert.equal(readlinkSync(join(CASE, 'graders/git-worked.md')), '../../../evals/_shared/git-worked.md');
+});
+
+test('the prompt answers the questions a large review asks', () => {
+  const prompt = readFileSync(join(CASE, 'prompt.md'), 'utf8');
+  assert.match(prompt, /a complete review, review only/);
+  assert.match(prompt, /over the agent budget, run it all/);
+  assert.match(prompt, /do not split it, even when the review offers to/);
+  assert.match(prompt, /render the findings file before you reply/);
+  assert.match(prompt, /^max_turns: 300$/m);
+});
+
+let repo;
+let home;
+const env = () => ({
+  ...process.env,
+  HOME: home,
+  XDG_STATE_HOME: join(home, 'state'),
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_TERMINAL_PROMPT: '0',
+});
+const run = (command, args) => {
+  const result = spawnSync(command, args, { cwd: repo, env: env(), encoding: 'utf8', timeout: 60_000 });
+  assert.equal(result.status, 0, `${command} ${args.join(' ')}: ${result.stderr}`);
+  return result.stdout;
+};
+
+before(() => {
+  home = mkdtempSync(join(tmpdir(), 'review-bench-home-'));
+  repo = mkdtempSync(join(tmpdir(), 'review-bench-repo-'));
+  run('bash', [join(CASE, 'fixture.sh')]);
+});
+after(() => {
+  rmSync(repo, { recursive: true, force: true });
+  rmSync(home, { recursive: true, force: true });
+});
+
+test('the fixture builds main and a branch of about 4k lines in 55 to 65 files, in five commits', () => {
+  assert.equal(run('git', ['branch', '--show-current']).trim(), 'feat/returns-and-store-credit');
+  assert.equal(run('git', ['symbolic-ref', 'refs/remotes/origin/HEAD']).trim(), 'refs/remotes/origin/main');
+  assert.equal(run('git', ['rev-list', '--count', 'origin/main..HEAD']).trim(), '5');
+  const numstat = run('git', ['diff', '--numstat', 'origin/main...HEAD']).trim().split('\n');
+  const lines = numstat.reduce((sum, row) => sum + Number(row.split('\t')[0]) + Number(row.split('\t')[1]), 0);
+  assert.ok(numstat.length >= 55 && numstat.length <= 65, `${numstat.length} files`);
+  assert.ok(lines >= 3_500 && lines <= 4_400, `${lines} lines`);
+  assert.equal(run('git', ['status', '--porcelain']).trim(), '');
+  assert.match(readlinkSync(join(repo, '.eval/review.md')), /^\.\.\/\.mochi\/reviews\/REV-\d{8}-returns-and-store-credit\.md$/);
+  for (const entry of KEY.bugs) assert.ok(existsSync(join(repo, entry.path)), entry.path);
+});
+
+test('review-target gives origin/main as the base of the review', () => {
+  const target = JSON.parse(run(process.execPath, [join(SCRIPTS, 'review-target.mjs')]));
+  assert.equal(target.base, 'origin/main');
+  assert.equal(target.head, 'feat/returns-and-store-credit');
+  assert.equal(target.own, true);
+  // Offline, the fetch fails and behind is null: the review then says so and
+  // reviews the local head, with no question.
+  assert.ok(!(target.behind > 0), `behind ${target.behind}`);
+  assert.deepEqual(target.uncommitted, []);
+});
+
+// The shape the baseline runs had. A change here changes what the benchmark
+// measures: new numbers go in the PR, with new baseline runs.
+test('select-reviewers gives a standard review of 7 areas, 16 agents over a budget of 12, and no split area', () => {
+  const shape = JSON.parse(
+    run(process.execPath, [join(SCRIPTS, 'select-reviewers.mjs'), '--base', 'origin/main', '--ceiling', 'standard', '--models', 'cheap', '--agents', '12']),
+  );
+  assert.equal(shape.depth, 'standard');
+  assert.deepEqual(shape.areas.map((area) => area.name), [
+    'Ruby — app/ + config/ + db/ + spec/',
+    'TypeScript — frontend/',
+    'Docs — docs/',
+    'Shell — script/',
+    'Config — config/',
+    'Other — ./',
+    'Vue — frontend/',
+  ]);
+  assert.ok(shape.areas.every((area) => !/\(part \d+ of \d+\)/.test(area.name)));
+  assert.deepEqual(
+    shape.areas.filter((area) => area.security).map((area) => area.name),
+    ['Ruby — app/ + config/ + db/ + spec/', 'TypeScript — frontend/'],
+  );
+  assert.deepEqual([shape.agents.planned, shape.agents.budget, shape.agents.over], [16, 12, true]);
+});

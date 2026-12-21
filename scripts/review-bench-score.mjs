@@ -1,0 +1,246 @@
+#!/usr/bin/env node
+// Scores one kept run of the review benchmark (plugins/mochi/benchmarks/)
+// against its key, and prints one TSV line. Developer tooling: no skill runs
+// it.
+//
+//   node scripts/review-bench-score.mjs <kept dir> [--result <aggregate.json>]
+//        [--key <key.json>] [--label <text>] [--header]
+//
+// <kept dir> is the folder that `claude plugin eval --keep-temp` names
+// (`kept /private/tmp/e-…`). Open it first with
+// `chmod 700 <kept dir> <kept dir>/sealed`; this script only reads files and
+// never runs git there. It reads the trace (out/trace.jsonl) and the findings
+// file's JSON (sealed/home/cwd/.mochi/reviews/REV-*-<review id>.json), not the
+// rendered Markdown.
+//
+// For each key entry, the best state of a finding whose `line` is in the
+// entry's range: confirmed (the vote confirmed it, or a tool raised it),
+// awaiting (no decided vote: a flood stop or a run cut off), refuted (dropped
+// by the vote), dropped (merged or capped), or raised (a finding there that is
+// not Important). Raised recall counts any of these; confirmed recall counts
+// confirmed Important findings only. A trap fails on a confirmed Important
+// finding. A finding only an `instances` entry, or a line within 3 of the
+// range, puts there is a near miss, not a hit. False positives are the
+// confirmed Important findings at no key entry; the awaiting ones are counted
+// apart.
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const DEFAULT_KEY = join(ROOT, 'plugins/mochi/benchmarks/review-finds-the-seeded-bugs-in-a-large-branch/key.json');
+const NEAR = 3;
+const RANK = { confirmed: 5, awaiting: 4, refuted: 3, dropped: 2, raised: 1, missed: 0 };
+
+export const COLUMNS = [
+  'label', 'model', 'ended', 'raised', 'raised_ids', 'confirmed', 'confirmed_ids', 'bug_states',
+  'traps_held', 'trap_states', 'fp_confirmed', 'fp_locations', 'fp_awaiting', 'near_misses',
+  'agents', 'agents_by_role', 'cost_usd', 'duration_s', 'flood',
+];
+
+class UsageError extends Error {}
+
+const readJsonLines = (path) =>
+  readFileSync(path, 'utf8')
+    .split('\n')
+    .filter((line) => line.trim())
+    .flatMap((line) => {
+      try {
+        return [JSON.parse(line)];
+      } catch {
+        return [];
+      }
+    });
+
+// The state of one finding, as the vote left it.
+export const stateOf = (finding) => {
+  if (finding.state === 'dropped') return String(finding.dropped ?? '').startsWith('refuted by the vote') ? 'refuted' : 'dropped';
+  if (finding.tag !== 'important') return 'raised';
+  if (finding.source === 'tool' || finding.votes?.decided === 'confirmed') return 'confirmed';
+  return 'awaiting';
+};
+
+const inRange = (line, [from, to]) => Number.isInteger(line) && line >= from && line <= to;
+const instanceLines = (finding) =>
+  (finding.instances ?? []).flatMap((instance) => {
+    const match = String(instance).match(/^(.*):(\d+)$/);
+    return match && match[1] === finding.path ? [Number(match[2])] : [];
+  });
+const hits = (finding, entry) => finding.path === entry.path && inRange(finding.line, entry.lines);
+const nearMiss = (finding, entry) =>
+  finding.path === entry.path &&
+  !hits(finding, entry) &&
+  (instanceLines(finding).some((line) => inRange(line, entry.lines)) ||
+    inRange(finding.line, [entry.lines[0] - NEAR, entry.lines[1] + NEAR]));
+
+const best = (states) => states.reduce((top, state) => (RANK[state] > RANK[top] ? state : top), 'missed');
+
+// Role and model/effort of each agent the run started, from the trace.
+export const agentsOf = (trace) => {
+  const started = trace.filter((entry) => entry.type === 'system' && entry.subtype === 'task_started' && entry.task_type !== 'local_bash');
+  const launches = started.length
+    ? started.map((entry) => ({ type: entry.subagent_type, description: entry.description }))
+    : trace.flatMap((entry) =>
+        entry.type === 'assistant'
+          ? (entry.message?.content ?? [])
+              .filter((part) => part.type === 'tool_use' && part.name === 'Agent')
+              .map((part) => ({ type: part.input?.subagent_type, description: part.input?.description }))
+          : [],
+      );
+  const roles = new Map();
+  for (const { type, description } of launches) {
+    const text = String(description ?? '');
+    const role = String(type ?? '').replace(/^mochi:/, '') || text.split(/[\s(—]/)[0] || 'agent';
+    const spec = text.match(/\(([a-z]+\/[a-z]+)\)/)?.[1] ?? '?';
+    const entry = roles.get(role) ?? { count: 0, specs: new Map() };
+    entry.count += 1;
+    entry.specs.set(spec, (entry.specs.get(spec) ?? 0) + 1);
+    roles.set(role, entry);
+  }
+  return roles;
+};
+
+const formatAgents = (roles) =>
+  [...roles]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([role, { count, specs }]) => `${role}=${count} (${[...specs].map(([spec, n]) => `${spec} ${n}`).join(', ')})`)
+    .join('; ') || 'none';
+
+const toolResultTexts = (trace) =>
+  trace.flatMap((entry) =>
+    entry.type === 'user'
+      ? (Array.isArray(entry.message?.content) ? entry.message.content : [])
+          .filter((part) => part.type === 'tool_result')
+          .flatMap((part) => (typeof part.content === 'string' ? [part.content] : (part.content ?? []).map((item) => item.text ?? '')))
+      : [],
+  );
+
+export const floodOf = (trace) => {
+  const text = toolResultTexts(trace).find((content) => /"flood"\s*:\s*true/.test(content));
+  if (!text) return 'no';
+  const important = text.match(/"important"\s*:\s*(\d+)/)?.[1];
+  return important ? `yes (${important} important)` : 'yes';
+};
+
+const lastResult = (trace) => trace.filter((entry) => entry.type === 'result').at(-1);
+
+const runOf = (result, kept) => {
+  const runs = (result?.cases ?? []).flatMap((entry) => Object.values(entry.arms ?? {}).flat());
+  return runs.find((run) => run.tracePath && resolve(run.tracePath).startsWith(resolve(kept))) ?? (runs.length === 1 ? runs[0] : undefined);
+};
+
+const findingsFile = (cwd, reviewId) => {
+  const dir = join(cwd, '.mochi/reviews');
+  if (!existsSync(dir)) return null;
+  const names = readdirSync(dir).filter((name) => name.startsWith('REV-') && name.endsWith(`-${reviewId}.json`)).sort();
+  return names.length ? join(dir, names.at(-1)) : null;
+};
+
+export const score = ({ kept, key, result, label }) => {
+  const trace = readJsonLines(join(kept, 'out/trace.jsonl'));
+  const file = findingsFile(join(kept, 'sealed/home/cwd'), key['review-id']);
+  const findings = file ? JSON.parse(readFileSync(file, 'utf8')).findings ?? [] : [];
+  const states = (entry) => findings.filter((finding) => hits(finding, entry)).map(stateOf);
+
+  const bugs = key.bugs.map((entry) => ({ id: entry.id, state: best(states(entry)) }));
+  const raised = bugs.filter((bug) => bug.state !== 'missed');
+  const confirmed = bugs.filter((bug) => bug.state === 'confirmed');
+  const traps = key.traps.map((entry) => ({ id: entry.id, state: best(states(entry)) }));
+  const held = traps.filter((trap) => trap.state !== 'confirmed');
+
+  const entries = [...key.bugs, ...key.traps];
+  const unkeyed = findings.filter((finding) => finding.tag === 'important' && !entries.some((entry) => hits(finding, entry)));
+  const where = (finding) => `${finding.path}:${finding.line ?? '?'}`;
+  const fpConfirmed = unkeyed.filter((finding) => stateOf(finding) === 'confirmed');
+  const fpAwaiting = unkeyed.filter((finding) => stateOf(finding) === 'awaiting');
+  const near = entries.flatMap((entry) =>
+    findings.filter((finding) => nearMiss(finding, entry) && !hits(finding, entry)).map((finding) => `${entry.id}@${where(finding)}`),
+  );
+
+  const end = lastResult(trace);
+  const run = runOf(result, kept);
+  const awaiting = findings.filter((finding) => stateOf(finding) === 'awaiting').length;
+  const how = run?.error ? `error: ${String(run.error).split('\n')[0]}` : end ? `${end.subtype}${end.terminal_reason ? `/${end.terminal_reason}` : ''}` : 'no result';
+  const ended = `${how}${file ? '' : '; no findings file'}; awaiting=${awaiting}`;
+
+  const roles = agentsOf(trace);
+  const total = [...roles.values()].reduce((sum, entry) => sum + entry.count, 0);
+  const byType = end?.subagent_stats?.spawned;
+  const agents = Number.isInteger(byType) && byType !== total ? `${total} (trace says ${byType})` : String(total);
+  const cost = run?.costUsd ?? Math.max(0, ...trace.filter((entry) => entry.type === 'result').map((entry) => entry.total_cost_usd ?? 0));
+  const duration =
+    run?.durationSeconds ?? Math.round(trace.filter((entry) => entry.type === 'result').reduce((sum, entry) => sum + (entry.duration_ms ?? 0), 0) / 1000);
+  const model = trace.find((entry) => entry.type === 'system' && entry.subtype === 'init')?.model ?? '?';
+  const ids = (list) => list.map((entry) => entry.id).join(',') || '-';
+  const list = (items) => items.join(',') || '-';
+
+  return {
+    label: label ?? kept.split('/').filter(Boolean).at(-1),
+    model,
+    ended,
+    raised: `${raised.length}/${bugs.length}`,
+    raised_ids: ids(raised),
+    confirmed: `${confirmed.length}/${bugs.length}`,
+    confirmed_ids: ids(confirmed),
+    bug_states: bugs.map((bug) => `${bug.id}=${bug.state}`).join(','),
+    traps_held: `${held.length}/${traps.length}`,
+    trap_states: traps.map((trap) => `${trap.id}=${trap.state}`).join(','),
+    fp_confirmed: String(fpConfirmed.length),
+    fp_locations: list(fpConfirmed.map(where)),
+    fp_awaiting: String(fpAwaiting.length),
+    near_misses: list(near),
+    agents,
+    agents_by_role: formatAgents(roles),
+    cost_usd: Number(cost).toFixed(2),
+    duration_s: String(duration),
+    flood: floodOf(trace),
+  };
+};
+
+const parse = (argv) => {
+  const options = { header: false };
+  const positional = [];
+  for (let at = 0; at < argv.length; at++) {
+    const arg = argv[at];
+    if (arg === '--header') options.header = true;
+    else if (['--result', '--key', '--label'].includes(arg)) {
+      if (argv[at + 1] === undefined) throw new UsageError(`${arg} needs a value`);
+      options[arg.slice(2)] = argv[++at];
+    } else if (arg.startsWith('--')) throw new UsageError(`unknown option ${arg}`);
+    else positional.push(arg);
+  }
+  if (positional.length !== 1) throw new UsageError('give one kept run folder');
+  return { ...options, kept: resolve(positional[0]) };
+};
+
+const main = (argv) => {
+  const options = parse(argv);
+  try {
+    readdirSync(join(options.kept, 'sealed'));
+  } catch (error) {
+    if (error.code === 'EACCES') {
+      console.error(`${options.kept} is still sealed: run chmod 700 ${options.kept} ${options.kept}/sealed first.`);
+      return 1;
+    }
+    if (error.code === 'ENOENT') {
+      console.error(`${options.kept} has no sealed/ folder: give the folder that --keep-temp named.`);
+      return 1;
+    }
+    throw error;
+  }
+  const key = JSON.parse(readFileSync(options.key ?? DEFAULT_KEY, 'utf8'));
+  const result = options.result ? JSON.parse(readFileSync(options.result, 'utf8')) : undefined;
+  const row = score({ kept: options.kept, key, result, label: options.label });
+  if (options.header) console.log(COLUMNS.join('\t'));
+  console.log(COLUMNS.map((column) => String(row[column]).replace(/\s*[\t\n]\s*/g, ' ')).join('\t'));
+  return 0;
+};
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    process.exitCode = main(process.argv.slice(2));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = error instanceof UsageError ? 2 : 1;
+  }
+}

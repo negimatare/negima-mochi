@@ -24,7 +24,16 @@ const SUBJECT_TAGS = {
 const SHARED_TAGS = ['core', 'smoke'];
 // CONTRIBUTING gives the smoke tag to one case in these suites.
 const ONE_SMOKE = ['mochi', 'mochi-python'];
-const GIT_WORKED = '../../_shared/git-worked.md';
+// The case folders of each plugin: the eval suite, and the benchmarks that
+// stay out of it (CONTRIBUTING's Benchmarks part). A benchmark links the
+// eval suite's git-worked grader.
+const SUITES = [
+  { dir: 'evals', gitWorked: '../../_shared/git-worked.md' },
+  { dir: 'benchmarks', gitWorked: '../../../evals/_shared/git-worked.md' },
+];
+// Folders whose Markdown is case material, not docs that readers copy from.
+const CASE_FOLDERS = SUITES.map((suite) => `/${suite.dir}/`);
+const inCaseFolder = (path) => CASE_FOLDERS.some((folder) => path.includes(folder));
 const VERSION_FIX = 'write 1.x.y, or v1.x.y for a tag';
 
 const read = (root, path) => readFileSync(join(root, path), 'utf8');
@@ -51,10 +60,12 @@ const agentFiles = (root) =>
   );
 const graderFiles = (root) =>
   PLUGINS.flatMap((plugin) =>
-    list(root, `plugins/${plugin}/evals`).flatMap((name) =>
-      list(root, `plugins/${plugin}/evals/${name}/graders`)
-        .filter((file) => file.endsWith('.md'))
-        .map((file) => `plugins/${plugin}/evals/${name}/graders/${file}`),
+    SUITES.flatMap(({ dir }) =>
+      list(root, `plugins/${plugin}/${dir}`).flatMap((name) =>
+        list(root, `plugins/${plugin}/${dir}/${name}/graders`)
+          .filter((file) => file.endsWith('.md'))
+          .map((file) => `plugins/${plugin}/${dir}/${name}/graders/${file}`),
+      ),
     ),
   );
 // Every Markdown file of a plugin, eval cases included.
@@ -65,19 +76,19 @@ const markdownFiles = (root, dir) =>
     return entry.isFile() && entry.name.endsWith('.md') ? [path] : [];
   });
 
-const caseDirs = (root, plugin) =>
-  list(root, `plugins/${plugin}/evals`).filter(
-    (name) => !name.startsWith('_') && name !== 'results' && lstatSync(join(root, `plugins/${plugin}/evals/${name}`)).isDirectory(),
+const caseDirs = (root, plugin, dir = 'evals') =>
+  list(root, `plugins/${plugin}/${dir}`).filter(
+    (name) => !name.startsWith('_') && name !== 'results' && lstatSync(join(root, `plugins/${plugin}/${dir}/${name}`)).isDirectory(),
   );
 
 // The Markdown that readers copy from: the root files, docs/, extras/ and
-// the plugins, without the eval cases and the changelog.
+// the plugins, without the eval and benchmark cases and the changelog.
 const docFiles = (root) => [
   ...list(root, '.').filter((name) => name.endsWith('.md') && name !== 'CHANGELOG.md'),
   ...['docs', 'extras', ...PLUGINS.map((plugin) => `plugins/${plugin}`)]
     .filter((dir) => existsSync(join(root, dir)))
     .flatMap((dir) => markdownFiles(root, dir))
-    .filter((path) => !path.includes('/evals/')),
+    .filter((path) => !inCaseFolder(path)),
 ];
 
 const agentNames = (root) =>
@@ -150,32 +161,33 @@ export const checks = {
       const allowed = new Set([...SUBJECT_TAGS[plugin].split(' '), ...SHARED_TAGS]);
       const subjects = new Set(SUBJECT_TAGS[plugin].split(' '));
       let smoke = 0;
-      for (const name of caseDirs(root, plugin)) {
-        const dir = `plugins/${plugin}/evals/${name}`;
-        for (const file of ['prompt.md', 'fixture.sh', 'case.yaml'])
-          if (!existsSync(join(root, dir, file))) problems.push(`${dir}: no ${file}.`);
-        if (existsSync(join(root, dir, 'case.yaml'))) {
-          const caseName = read(root, `${dir}/case.yaml`).match(/^name: *(.*)$/m)?.[1]?.trim();
-          if (caseName !== name) problems.push(`${dir}/case.yaml: name is ${caseName ?? 'not set'}, not its folder.`);
+      for (const suite of SUITES)
+        for (const name of caseDirs(root, plugin, suite.dir)) {
+          const dir = `plugins/${plugin}/${suite.dir}/${name}`;
+          for (const file of ['prompt.md', 'fixture.sh', 'case.yaml'])
+            if (!existsSync(join(root, dir, file))) problems.push(`${dir}: no ${file}.`);
+          if (existsSync(join(root, dir, 'case.yaml'))) {
+            const caseName = read(root, `${dir}/case.yaml`).match(/^name: *(.*)$/m)?.[1]?.trim();
+            if (caseName !== name) problems.push(`${dir}/case.yaml: name is ${caseName ?? 'not set'}, not its folder.`);
+          }
+          const link = `${dir}/graders/git-worked.md`;
+          const isLink = existsSync(join(root, link)) && lstatSync(join(root, link)).isSymbolicLink();
+          if (!isLink || readlinkSync(join(root, link)) !== suite.gitWorked) problems.push(`${link}: not a link to ${suite.gitWorked}.`);
+          if (!existsSync(join(root, dir, 'prompt.md'))) continue;
+          const tags = (read(root, `${dir}/prompt.md`).match(/^tags: *\[(.*)\]$/m)?.[1] ?? '').split(',').map((tag) => tag.trim()).filter(Boolean);
+          for (const tag of tags) if (!allowed.has(tag)) problems.push(`${dir}/prompt.md: tag ${tag} is not in CONTRIBUTING's list for ${plugin}.`);
+          if (!tags.some((tag) => subjects.has(tag))) problems.push(`${dir}/prompt.md: no subject tag from CONTRIBUTING's list for ${plugin}.`);
+          if (suite.dir === 'evals' && tags.includes('smoke')) smoke += 1;
+          // The eval runner refuses a plugin inside the eval directory that is
+          // not inside the case's own directory.
+          const entries = read(root, `${dir}/prompt.md`).match(/^plugins: *\[(.*)\]$/m)?.[1] ?? '';
+          for (const entry of [...entries.matchAll(/"([^"]*)"/g)].map(([, path]) => path)) {
+            const path = posix.normalize(posix.join(dir, entry));
+            if (!existsSync(join(root, path))) problems.push(`${dir}/prompt.md: plugin ${entry} does not exist.`);
+            else if (path.startsWith(`plugins/${plugin}/${suite.dir}/`) && !path.startsWith(`${dir}/`))
+              problems.push(`${dir}/prompt.md: plugin ${entry} is in ${suite.dir}/ but not in this case; the eval runner refuses it.`);
+          }
         }
-        const link = `${dir}/graders/git-worked.md`;
-        const isLink = existsSync(join(root, link)) && lstatSync(join(root, link)).isSymbolicLink();
-        if (!isLink || readlinkSync(join(root, link)) !== GIT_WORKED) problems.push(`${link}: not a link to ${GIT_WORKED}.`);
-        if (!existsSync(join(root, dir, 'prompt.md'))) continue;
-        const tags = (read(root, `${dir}/prompt.md`).match(/^tags: *\[(.*)\]$/m)?.[1] ?? '').split(',').map((tag) => tag.trim()).filter(Boolean);
-        for (const tag of tags) if (!allowed.has(tag)) problems.push(`${dir}/prompt.md: tag ${tag} is not in CONTRIBUTING's list for ${plugin}.`);
-        if (!tags.some((tag) => subjects.has(tag))) problems.push(`${dir}/prompt.md: no subject tag from CONTRIBUTING's list for ${plugin}.`);
-        if (tags.includes('smoke')) smoke += 1;
-        // The eval runner refuses a plugin inside the eval directory that is
-        // not inside the case's own directory.
-        const entries = read(root, `${dir}/prompt.md`).match(/^plugins: *\[(.*)\]$/m)?.[1] ?? '';
-        for (const entry of [...entries.matchAll(/"([^"]*)"/g)].map(([, path]) => path)) {
-          const path = posix.normalize(posix.join(dir, entry));
-          if (!existsSync(join(root, path))) problems.push(`${dir}/prompt.md: plugin ${entry} does not exist.`);
-          else if (path.startsWith(`plugins/${plugin}/evals/`) && !path.startsWith(`${dir}/`))
-            problems.push(`${dir}/prompt.md: plugin ${entry} is in evals/ but not in this case; the eval runner refuses it.`);
-        }
-      }
       if (ONE_SMOKE.includes(plugin) && smoke !== 1)
         problems.push(`plugins/${plugin}/evals: ${smoke} cases have the smoke tag; CONTRIBUTING gives it to one.`);
     }
@@ -363,7 +375,7 @@ export const checks = {
       return dir;
     };
     return PLUGINS.flatMap((plugin) => markdownFiles(root, `plugins/${plugin}`).map((path) => [path, `plugins/${plugin}`]))
-      .filter(([path]) => !path.includes('/evals/'))
+      .filter(([path]) => !inCaseFolder(path))
       .flatMap(([path, top]) =>
         [...read(root, path).matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([\w./-]+)/g)]
           .map(([, target]) => target)
