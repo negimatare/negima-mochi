@@ -576,12 +576,12 @@ test('a widened finding keeps its full vote when a resume raises the depth', () 
 const skillText = (name) => readFileSync(fileURLToPath(new URL(`../plugins/mochi/skills/${name}/SKILL.md`, import.meta.url)), 'utf8').replace(/\s+/g, ' ');
 const ASK_AGAIN = /add them to the (round's agents|agents of this audit): when the total is above (`agents\.budget`|the budget) \(or above the count the user said yes to, when they said yes to more\), ask, also in autonomous mode\./;
 
-test('review step 5 and refactor step 6 launch the next stage from vote\'s next, at most 2 more times, and ask before it passes the budget or the yes', () => {
+test('review step 5 and refactor step 6 launch the next stage from vote\'s next, at most once more for each voter, and ask before it passes the budget or the yes', () => {
   const review = skillText('review').split('## 5. Run the round')[1].split('## 6.')[0];
   const refactor = skillText('refactor');
   for (const text of [review, refactor]) {
     assert.match(text, /Its `next` lists each finding that the votes( so far)? leave open/);
-    assert.match(text, /at most 2 more times/);
+    assert.match(text, /at most as many more times as the vote has voters \(`voters\.per-important` of `select-reviewers`: 3 at standard and deep\)/);
     assert.match(text, /--lost <id,id>/);
     assert.match(text, ASK_AGAIN);
   }
@@ -1385,4 +1385,21 @@ test('an audit stages its vote too: two voters first, the third only on a split'
   const last = audit(dir, 'vote', '--round', '1', verifier(dir, id, 'CONFIRMED'));
   assert.deepEqual([last.confirmed, last.next], [[id], []]);
   assert.equal(auditData(dir).findings[0].votes.list.length, 3);
+});
+
+test('a widened finding with one lost vote still ends decided within one pass for each voter', () => {
+  const { dir, pre } = proposed();
+  const passes = [];
+  // The first stage: its one voter tags it important, and it widens.
+  passes.push(ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'important')));
+  // Pass 1: the verifier fails its check. Pass 2: pre-existing, so the tag is open. Pass 3: important.
+  passes.push(ok(dir, 'vote', '--id', '42', '--round', '1', '--lost', pre.id));
+  passes.push(ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'pre-existing')));
+  passes.push(ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'important')));
+  assert.deepEqual(passes.map(({ next }) => next.map(({ voters }) => voters)), [[1], [1], [1], []]);
+  assert.deepEqual(passes.at(-1).confirmed, [pre.id]);
+  const decided = data(dir).findings.find(({ id }) => id === pre.id);
+  assert.deepEqual([decided.tag, decided.votes.decided, decided.votes.list.length], ['important', 'confirmed', 3]);
+  // The three passes after the first stage are the preset's voter count.
+  assert.equal(passes.length - 1, decided.votes.needed);
 });

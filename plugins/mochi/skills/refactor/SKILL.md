@@ -123,8 +123,9 @@ verifiers that vote on each finding before the user sees it.
    Its `next` lists each finding that the votes leave open: create
    `voters` more verifier requests for each entry, one on each of its
    `models`, launch them in one message, and run `vote` again, while
-   `next` is not empty, at most 2 more times. Before you launch them, add
-   them to the agents of this audit: when the total is above the budget
+   `next` is not empty, at most as many more times as the vote has voters
+   (`voters.per-important` of `select-reviewers`: 3 at standard and
+   deep). Before you launch them, add them to the agents of this audit: when the total is above the budget
    (or above the count the user said yes to, when they said yes to more),
    ask, also in autonomous mode.
 

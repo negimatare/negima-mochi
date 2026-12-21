@@ -268,11 +268,13 @@ a lost vote, a tag the next vote could change, or a pre-existing proposal
 that its one voter tagged Important (`widened`). For each entry, create
 `voters` more verifier requests, one on each of its `models`, with the
 same `params`, launch them in one message, and run `vote` again. Repeat
-while `next` is not empty, at most 2 more times; a finding still open
-after that awaits its vote and blocks: name it in the report. Before you
-launch the verifiers of `next`, add them to the round's agents: when the
-total is above `agents.budget` (or above the count the user said yes to,
-when they said yes to more), ask, also in autonomous mode.
+while `next` is not empty, at most as many more times as the vote has
+voters (`voters.per-important` of `select-reviewers`: 3 at standard and
+deep); a finding still open after that awaits its vote and blocks: name
+it in the report. Before you launch the verifiers of `next`, add them to
+the round's agents: when the total is above `agents.budget` (or above the
+count the user said yes to, when they said yes to more), ask, also in
+autonomous mode.
 
 ## 6. Report and record
 
