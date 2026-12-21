@@ -337,8 +337,10 @@ scripts and of git status.
    switch to the base, unless the user already agreed. Run items 4 to 6 on
    the base with "no push", then switch back and call the stacker with
    `command: "restack"` and `merged: false`. On `ESCALATE` (a conflict),
-   show its reason and stop. Give `/mochi:pr` as the next step: it asks one
-   time, then pushes the base and the restacked branches.
+   show its reason and stop. From the restack on, each commit request on
+   this branch adds "; no pull" and never "; push": a pull would undo the
+   restack. Give `/mochi:pr` as the next step: it asks one time, then
+   pushes the base and the restacked branches.
 4. **The builder.** Run `findings-file.mjs picked --id <id> --ids <the picked IDs>`.
    For the paths of its findings, run
    `node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs <paths>` and

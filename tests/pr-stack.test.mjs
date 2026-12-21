@@ -495,3 +495,14 @@ test('a failed gh stack rebase is always aborted, also with no rebase in this wo
   assert.ok(result.calls.includes('stack rebase --abort'));
   assert.equal(tip(dir, P2), before, 'the branch that moved is back');
 });
+
+// A pull after a restack replays the branch onto its old upstream and undoes
+// the restack, so the commit requests after one carry pull: false.
+test('a commit after a restack asks the committer not to pull', () => {
+  const read = (path) => readFileSync(fileURLToPath(new URL(`../plugins/mochi/${path}`, import.meta.url)), 'utf8');
+  const review = read('skills/review/SKILL.md');
+  const owning = review.slice(review.indexOf('3. **The owning part.**'), review.indexOf('4. **The builder.**'));
+  assert.match(owning, /command: "restack"[\s\S]*From the restack on, each commit request on\s+this branch adds "; no pull" and never "; push"/);
+  assert.match(read('skills/commit/SKILL.md'), /`pull`: `false` when the caller says "no pull"/);
+  assert.match(read('skills/committer/SKILL.md'), /## 2\. Pull, unless `pull` is false/);
+});
