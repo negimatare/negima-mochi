@@ -49,6 +49,9 @@ only coordinates, and a role does each heavy step.
   A plan without the line makes the build ask you once, unless the plan
   already needs a split. A part that also waits for an event, for example
   a client upgrade, makes the build ask you once whether it happened.
+- **A plan splits above about 650 lines, not 400.** Build and plan suggest
+  `/mochi:split` when the slices' estimates add up to more than 650 lines.
+  The limit of six slices and the Ships line stay as they were.
 - **Review fixes run through the roles.** On your own change, the findings
   that you pick go to the builder in fix mode, which judges and fixes each
   one; the tidier and the committer follow, as for a slice. A script records

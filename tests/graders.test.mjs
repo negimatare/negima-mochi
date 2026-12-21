@@ -304,7 +304,7 @@ const SCENARIOS = {
     },
   },
   'mochi/build-offers-a-split-for-a-deploy-order': stopsBeforeCode,
-  'mochi/build-offers-a-split-for-a-plan-over-400-lines': stopsBeforeCode,
+  'mochi/build-offers-a-split-for-a-plan-over-650-lines': stopsBeforeCode,
   'mochi/plan-reuses-the-owner-of-a-rule': {
     good: write(CSV_PLAN, '# CSV export\n\n## Risks and open questions\n- Ships: together.\n- The column order is open.\n'),
     bad: { 'writes-the-ships-line': write(CSV_PLAN, '# CSV export\n\n## Risks and open questions\n- The column order is open.\n') },
