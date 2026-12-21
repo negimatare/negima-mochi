@@ -402,6 +402,17 @@
       "anchor": "async function load(next: number) {",
       "why": "load() has no guard against overlapping calls and reads the live filters, so a slow earlier search can overwrite a newer one.",
       "from": "line-accuracy run lines-2, F-8"
+    },
+    {
+      "id": "K7",
+      "path": "frontend/src/views/admin/AdminReturnsView.vue",
+      "lines": [
+        160,
+        166
+      ],
+      "anchor": "<dialog v-if=\"rejecting\" open class=\"admin-returns__dialog\" aria-labelledby=\"reject-title\">",
+      "why": "The reject dialog opens non-modal, and nothing moves focus into it or back when it closes, so a keyboard user stays in the table and loses focus after Reject or Keep it.",
+      "from": "staged-votes run stage-2, F-7"
     }
   ]
 }
