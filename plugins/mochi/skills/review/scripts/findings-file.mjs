@@ -93,7 +93,6 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addedLines } from './diff-lines.mjs';
 import { agentsSince, byRole } from '../../../scripts/cost-line.mjs';
-import { personas } from '../../../scripts/persona.mjs';
 import { ensureState, hostileState } from '../../../scripts/state-dirs.mjs';
 import { mapSpec, readSetting } from './review-settings.mjs';
 
@@ -299,12 +298,22 @@ const capNits = (data, n, fresh) => {
   return over.map((finding) => finding.id);
 };
 
+// Persona names are for display only: a persona.mjs that fails to load
+// must not stop a review command, so it loads here, guarded.
+let personas = null;
+try {
+  ({ personas } = await import('../../../scripts/persona.mjs'));
+} catch {
+  // No names: the render leaves out the Reviewed by line.
+}
+
 // The "Reviewed by" line of a review's Markdown: the roles of its rounds'
 // step folders (.mochi/runs/<id>-r<n>/), with their persona names. Only the
 // Markdown, which a person reads, gets the names: the JSON, which the roles
 // get as `prior`, keeps role IDs. An audit gets none, as a refactor plan
 // names its Markdown. Nothing here fails a render.
 const reviewedBy = (data, context) => {
+  if (!personas) return [];
   try {
     const dir = join(context.root, '.mochi/runs');
     const ofRound = new RegExp(`^${data.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-r\\d+$`);

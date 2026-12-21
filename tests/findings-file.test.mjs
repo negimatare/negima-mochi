@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -1125,4 +1125,25 @@ test('a review with no round steps, and an audit, get no Reviewed by line', () =
   const audit = readFileSync(rendered(dir, 'sekiro', '--kind', 'audit', '--id', 'src-checkout'), 'utf8');
   assert.match(audit, /src\/checkout/);
   assert.doesNotMatch(audit, /Reviewed by|Ashina/);
+});
+
+test('a persona.mjs that fails to load stops no review command, and the render leaves out the names', () => {
+  const kit = tempDir('findings-kit-');
+  cpSync(fileURLToPath(new URL('../plugins/mochi', import.meta.url)), kit, { recursive: true, filter: (from) => !from.includes('/evals') });
+  writeFileSync(join(kit, 'scripts/persona.mjs'), "throw new Error('the pack code broke');\n");
+  const broken = (dir, ...args) => {
+    const result = spawnSync(process.execPath, [join(kit, 'skills/review/scripts/findings-file.mjs'), ...args], { cwd: dir, encoding: 'utf8', env: ENV });
+    assert.equal(result.status, 0, `${args[0]}: ${result.stderr}`);
+    return result.stdout.trim();
+  };
+  const dir = repo();
+  const init = JSON.parse(broken(dir, 'init', '--id', '42', '--base', 'origin/main', '--title', 'PR #42'));
+  assert.match(init.file, /\.json$/);
+  broken(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
+  assert.equal(data(dir).findings.length, 1);
+  roundStep(dir, '42-r1', '01-finder', 'finder', 'sonnet/high');
+  const markdown = readFileSync(broken(dir, 'render', '--id', '42'), 'utf8');
+  assert.match(markdown, /^# Review: PR #42\nBase: /);
+  assert.match(markdown, /S-1 Important/);
+  assert.doesNotMatch(markdown, /Reviewed by/);
 });
