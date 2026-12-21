@@ -497,10 +497,10 @@ test('a widened finding keeps its full vote when a resume raises the depth', () 
   assert.deepEqual([waiting.votes.needed, waiting.votes.threshold, waiting.votes.widened, waiting.votes.decided], [3, 2, true, null]);
 });
 
-test('review step 5 asks again before widened and pending verifiers pass the count the user said yes to', () => {
+test('review step 5 asks before widened or pending verifiers take the round over the budget, or over the count the user said yes to', () => {
   const skill = readFileSync(fileURLToPath(new URL('../plugins/mochi/skills/review/SKILL.md', import.meta.url)), 'utf8');
   const step = skill.split('## 5. Run the round')[1].split('## 6.')[0];
-  assert.match(step.replace(/\s+/g, ' '), /When the widened and pending verifiers would pass the count the user said yes to, ask again before you launch them, also in autonomous mode\./);
+  assert.match(step.replace(/\s+/g, ' '), /Before you launch widened or pending verifiers, add them to the round's agents: when the total is above `agents\.budget` \(or above the count the user said yes to, when they said yes to more\), ask, also in autonomous mode\./);
   assert.doesNotMatch(step, /flood/);
 });
 

@@ -264,9 +264,10 @@ A finding still `pending` (a vote was lost or unclear) gets one more
 verifier, on the last model of `models`, and one more `vote`. A finding in
 `widened` was proposed pre-existing, and its one voter tagged it
 Important: it gets its `voters` more verifiers, one on each of its
-`models`, with the same `params`, and one more `vote`. When the widened
-and pending verifiers would pass the count the user said yes to, ask again
-before you launch them, also in autonomous mode.
+`models`, with the same `params`, and one more `vote`. Before you launch
+widened or pending verifiers, add them to the round's agents: when the total
+is above `agents.budget` (or above the count the user said yes to, when
+they said yes to more), ask, also in autonomous mode.
 
 ## 6. Report and record
 
