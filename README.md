@@ -233,7 +233,7 @@ role of each agent next to its name.
 | `finder` | Bugs in one area: logic, error paths, async state, copied flaws, false claims | `mochi` |
 | `verifier` | One finding: confirms or refutes it against the code | `mochi` |
 | `security-reviewer` | Trust boundaries: input, owner checks, secrets, paths, URLs and queries built from input | `mochi` |
-| `05-032-mendicant-bias` | The plan, before Claude writes code | `mochi` |
+| `bar-raiser` | The plan, before Claude writes code | `mochi` |
 
 A review gives its finders the checklist items that the diff triggers,
 from `checklist/items.json` in `mochi` and in each stack plugin: tests,

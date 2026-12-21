@@ -58,7 +58,7 @@ test('a roles.json that breaks its schema or names no runnable role is named', (
   };
   assert.deepEqual(roles((role) => delete role.effort), ['plugins/mochi/roles.json $.roles.committer: needs "effort"']);
   assert.deepEqual(roles((role) => (role['runs-as'] = { skill: 'committer' })), ['plugins/mochi/roles.json committer: a skill role runs with context fork, or its model does not apply.']);
-  assert.deepEqual(roles((role) => (role['runs-as'] = { skill: 'committer', agent: '05-032-mendicant-bias', context: 'fork' })), ['plugins/mochi/roles.json committer: runs-as names exactly one of agent and skill.']);
+  assert.deepEqual(roles((role) => (role['runs-as'] = { skill: 'committer', agent: 'bar-raiser', context: 'fork' })), ['plugins/mochi/roles.json committer: runs-as names exactly one of agent and skill.']);
   assert.deepEqual(roles((role) => (role.ladder = ['sonnet/high'])), ['plugins/mochi/roles.json committer: a fixed role has a fallback, not a ladder.']);
   assert.deepEqual(roles((role) => (role['runs-as'].skill = 'comitter')), ['plugins/mochi/roles.json committer: no skill comitter in mochi.']);
   const reviewer = { title: 'Second finder', 'runs-as': { agent: 'finder' }, kind: 'routed', model: 'sonnet', effort: 'high', ladder: ['opus/high'], access: 'read-only', writes: [], inputs: [], verdicts: ['FINDINGS'], evals: ['review-*'] };
@@ -113,15 +113,51 @@ test('an agent without a name is named', () => {
   assert.deepEqual(checks.frontmatter(dir), ['plugins/mochi/agents/bar-raiser.md: no name in the frontmatter.']);
 });
 
-test('an agent id that resolves to no agent is named, in skill text and in graders', () => {
+test('an agent whose name is not its file name is named', () => {
   const dir = copy();
-  edit(dir, 'plugins/mochi/skills/plan/SKILL.md', (text) => text.replace('mochi:05-032-mendicant-bias', 'mochi:05-032-mendicant-bais'));
+  edit(dir, 'plugins/mochi/agents/bar-raiser.md', (text) => text.replace(/^name: .*$/m, 'name: plan-challenger'));
+  assert.deepEqual(checks.frontmatter(dir), ['plugins/mochi/agents/bar-raiser.md: name is plan-challenger, not its file name bar-raiser.']);
+});
+
+test('a plugin reference that resolves to no agent or skill is named, in skill text and in graders', () => {
+  const dir = copy();
+  const plan = 'plugins/mochi/skills/plan/SKILL.md';
+  assert.match(readFileSync(join(dir, plan), 'utf8'), /`mochi:bar-raiser`/);
+  edit(dir, plan, (text) => text.replace('mochi:bar-raiser', 'mochi:bar-raisr').replace('## 4. Challenge it once', '## 4. Challenge it once\n\nThen run `/mochi:review` and `/mochi:reveiw`.'));
   const grader = 'plugins/mochi/evals/plan-reuses-the-owner-of-a-rule/graders/ran-bar-raiser.md';
-  edit(dir, grader, (text) => text.replace('05-032-mendicant-bias', '05-032-mendicant-bais'));
+  edit(dir, grader, (text) => text.replace('mochi:bar-raiser', 'mochi:review'));
   assert.deepEqual(checks.agentRefs(dir), [
-    `${grader}: 05-032-mendicant-bais is no agent's name.`,
-    'plugins/mochi/skills/plan/SKILL.md: mochi:05-032-mendicant-bais is no agent of mochi.',
+    `${grader}: mochi:review is no agent of mochi.`,
+    `${plan}: mochi:bar-raisr is no agent or skill of mochi.`,
+    `${plan}: mochi:reveiw is no agent or skill of mochi.`,
   ]);
+});
+
+test('a pack that misses a default name, names an unknown role or has another format is named', () => {
+  const dir = copy();
+  const packs = 'plugins/mochi/personas';
+  const pack = (file, change) => edit(dir, `${packs}/${file}`, (text) => `${JSON.stringify(change(JSON.parse(text)), null, 2)}\n`);
+  assert.deepEqual(checks.personas(dir), []);
+  pack('sekiro.json', (sekiro) => {
+    delete sekiro.roles.verifier;
+    delete sekiro.roles['bar-raiser'];
+    return sekiro;
+  });
+  pack('halo.json', (halo) => ({ ...halo, roles: { ...halo.roles, 'quick-reviewer': { name: '001 Shamed Instrument' } } }));
+  pack('sao-alicization.json', (sao) => ({ ...sao, format: 2 }));
+  assert.deepEqual(checks.personas(dir), [
+    `${packs}/halo.json: quick-reviewer is no role of roles.json, no agent and not in reserved-roles.json.`,
+    `${packs}/sao-alicization.json: format is 2; a pack has format 1.`,
+    `${packs}/sekiro.json: the default pack has no name for bar-raiser.`,
+    `${packs}/sekiro.json: the default pack has no name for verifier.`,
+  ]);
+});
+
+test('a reserved role that roles.json also has is no problem', () => {
+  const dir = copy();
+  edit(dir, 'plugins/mochi/personas/reserved-roles.json', (text) => text.replace('"stacker"', '"stacker", "finder"'));
+  assert.match(readFileSync(join(dir, 'plugins/mochi/personas/reserved-roles.json'), 'utf8'), /"finder"/);
+  assert.deepEqual(checks.personas(dir), []);
 });
 
 test('an eval case off the layout is named', () => {
