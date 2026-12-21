@@ -314,12 +314,13 @@ for a reason in the repository. The run cannot read the key.
   fail. The line gives the bugs raised, at any state, and the bugs that the
   vote confirmed, the traps held, the other confirmed Important findings
   (false positives), how the run ended, the agents by role, the cost and
-  whether the flood stop fired.
+  whether the flood stop fired (only runs from before the review dropped it
+  can show one).
 - **Compare like with like.** Compare a before and an after on raised
   recall every time, and on confirmed recall and the traps held only when
-  both runs reached the vote: a flood stop leaves every finding awaiting
-  the vote, and a trap with a finding awaiting it is neither held nor
-  failed.
+  both runs reached the vote: a run cut off (or an old run's flood stop)
+  leaves its findings awaiting the vote, and a trap with a finding
+  awaiting it is neither held nor failed.
 - **What counts.** A bug counts at its range or at one of its `also` sites
   in the key: the fix site, the docs it breaks, a caller, a test that hides
   it. A finding just beside a site is a near miss, listed apart. The key's

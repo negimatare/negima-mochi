@@ -101,9 +101,9 @@ verifiers that vote on each finding before the user sees it.
    `findings-file.mjs merge --kind audit --id <area-slug> --round 1 <step folder>...`.
    Name each folder that failed its check in the report.
 6. **The vote.** Run `findings-file.mjs candidates --kind audit --id <area-slug> --round 1`.
-   An audit has no flood stop: its `agents` gives the verifiers that the
-   vote starts (`voters`) and the budget. Add `voters` to the agents that
-   this audit already ran (`agents.planned` of 2.). When that is above the
+   Its `agents` gives the verifiers that the vote starts (`voters`) and
+   the budget. Add `voters` to the agents that this audit already ran
+   (`agents.planned` of 2.). When that is above the
    budget, ask one time before you launch the verifiers, also in autonomous
    mode: give the count and the budget, and offer to vote on all of them or
    on as many as the budget leaves, Important first. A finding that is not

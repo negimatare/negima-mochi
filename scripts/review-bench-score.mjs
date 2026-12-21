@@ -21,7 +21,8 @@
 // For each key entry, the best state of a finding whose `line` is in the
 // entry's range, or in one of its `also` sites (the fix site, the docs it
 // breaks, a caller, a test that hides it): confirmed (the vote confirmed it, or a tool raised it),
-// awaiting (no decided vote: a flood stop or a run cut off), refuted (dropped
+// awaiting (no decided vote: a run cut off, a widened vote left unfinished,
+// or a flood stop in a run from before the review dropped it), refuted (dropped
 // by the vote), dropped (merged or capped), or raised (a finding there that is
 // not Important). Raised recall counts any of these; confirmed recall counts
 // confirmed Important findings only. A trap fails on a confirmed Important
@@ -72,6 +73,8 @@ const readJsonLines = (path) =>
 // The state of one finding, as the vote left it.
 export const stateOf = (finding) => {
   if (finding.state === 'dropped') return String(finding.dropped ?? '').startsWith('refuted by the vote') ? 'refuted' : 'dropped';
+  // A widened vote may still make it Important: it is not decided yet.
+  if (finding.state === 'open' && finding.votes?.widened && !finding.votes.decided) return 'awaiting';
   if (finding.tag !== 'important') return 'raised';
   if (finding.source === 'tool' || finding.votes?.decided === 'confirmed') return 'confirmed';
   return 'awaiting';
