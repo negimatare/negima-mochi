@@ -72,8 +72,11 @@ The kit uses the Claude Code plugin layout and the
   gives each role's model and effort, and kit-rules checks that the
   frontmatter matches. A fixed role, on one model, is a forked skill: the
   `committer`, which the `commit` skill coordinates, the `pr-writer`, which
-  the `pr` skill coordinates, and the `tidier`, which the `tidy` skill
-  coordinates. A routed role is an agent, because a coordinator can set
+  the `pr` skill coordinates, the `tidier`, which the `tidy` skill
+  coordinates, and the `stacker`, which the `pr`, `review` and `build`
+  skills coordinate: it runs `scripts/pr-stack.mjs`, which does the git work
+  of a stacked pull request. A forked role lists its coordinators in
+  `roles.json`, and kit-rules checks the list. A routed role is an agent, because a coordinator can set
   its model and effort on each call: the `builder`, which the `build` skill
   coordinates. Build gives none, so the builder runs on the session's
   model.

@@ -4,6 +4,7 @@
     "committer": {
       "title": "Committer",
       "runs-as": { "skill": "committer", "context": "fork" },
+      "coordinators": ["commit"],
       "kind": "fixed",
       "model": "haiku",
       "effort": "low",
@@ -17,6 +18,7 @@
     "pr-writer": {
       "title": "PR writer",
       "runs-as": { "skill": "pr-writer", "context": "fork" },
+      "coordinators": ["pr"],
       "kind": "fixed",
       "model": "haiku",
       "effort": "medium",
@@ -26,6 +28,28 @@
       "inputs": ["template"],
       "verdicts": ["WRITTEN"],
       "evals": ["pr-*"]
+    },
+    "stacker": {
+      "title": "Stacker",
+      "runs-as": { "skill": "stacker", "context": "fork" },
+      "coordinators": ["build", "pr", "review"],
+      "kind": "fixed",
+      "model": "haiku",
+      "effort": "low",
+      "fallback": { "model": "sonnet", "effort": "medium" },
+      "access": "git",
+      "writes": ["local branches", "the local gh stack", "the stack of pull requests on GitHub (link)", "its step folder"],
+      "inputs": ["command"],
+      "verdicts": ["STATUS", "RESTACKED", "UP-TO-DATE", "OWNED", "CREATED", "LINKED"],
+      "outputs": {
+        "STATUS": ["merged"],
+        "RESTACKED": ["rebased", "push", "skipped"],
+        "UP-TO-DATE": ["restack"],
+        "OWNED": ["owners"],
+        "CREATED": ["branches", "local"],
+        "LINKED": ["urls", "linked"]
+      },
+      "evals": ["pr-restacks-*", "pr-keeps-commits-*", "pr-pushes-a-review-fix-*", "review-*-part*", "build-stacks-*", "build-waits-*"]
     },
     "finder": {
       "title": "Finder",
@@ -86,6 +110,7 @@
     "tidier": {
       "title": "Tidier",
       "runs-as": { "skill": "tidier", "context": "fork" },
+      "coordinators": ["tidy"],
       "kind": "fixed",
       "model": "sonnet",
       "effort": "medium",

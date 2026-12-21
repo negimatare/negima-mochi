@@ -1,10 +1,11 @@
 // PreToolUse on Skill: a forked role skill (roles.json `runs-as.context:
-// fork`: the committer, the PR writer, the tidier) runs only on a request
-// that its coordinator wrote. The call is let through when the role has an
+// fork`: the committer, the PR writer, the tidier, the stacker) runs only on
+// a request that one of its coordinators wrote. The call is let through when the role has an
 // open step folder in .mochi/runs/<run>/<nn>-<role>/: its request.json names
 // the role, it has no result.json, and its spawn.json was created in the
-// last hour. Otherwise it exits 2, and the reason names the coordinator: the
-// one skill whose SKILL.md runs `role-step.mjs <role>`.
+// last hour. Otherwise it exits 2, and the reason names the coordinators:
+// the role's `coordinators` in roles.json, which kit-rules checks against
+// the skills whose SKILL.md runs `role-step.mjs <role>`.
 //
 // It stops a call with no request. A session that writes the request itself
 // and then calls the role passes, as the coordinator does. A skill name is
@@ -23,11 +24,11 @@ export const WINDOW_MS = 60 * 60 * 1000;
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
-// The forked roles of roles.json: [{ role, skill }].
+// The forked roles of roles.json: [{ role, skill, coordinators }].
 export const forkedRoles = (root = ROOT) =>
   Object.entries(readJson(join(root, 'roles.json')).roles)
     .filter(([, entry]) => entry['runs-as']?.context === 'fork')
-    .map(([role, entry]) => ({ role, skill: entry['runs-as'].skill }));
+    .map(([role, entry]) => ({ role, skill: entry['runs-as'].skill, coordinators: entry.coordinators ?? [] }));
 
 // The skills whose SKILL.md runs `role-step.mjs <role>`: its coordinators.
 export const coordinatorsOf = (role, root = ROOT) => {
@@ -61,8 +62,16 @@ export const openRequest = (repo, role, now = Date.now()) => {
   return null;
 };
 
-export const reasonFor = (role, coordinator) =>
-  `mochi: the ${role} runs only on a request that the \`${coordinator}\` skill writes, and no request of the ${role} is open in .mochi/runs/. Run the \`${coordinator}\` skill instead: it writes the request and calls the ${role}.`;
+// "the `commit` skill", or "the `build`, `pr` or `review` skill".
+const skills = (names) => {
+  const quoted = names.map((name) => `\`${name}\``);
+  return `the ${quoted.length > 1 ? `${quoted.slice(0, -1).join(', ')} or ${quoted.at(-1)}` : quoted[0]} skill`;
+};
+
+export const reasonFor = (role, coordinators) => {
+  const names = skills([].concat(coordinators));
+  return `mochi: the ${role} runs only on a request that ${names} writes, and no request of the ${role} is open in .mochi/runs/. Run ${names} instead: it writes the request and calls the ${role}.`;
+};
 
 // The reason this call is blocked, or null.
 export const decide = (input, { root = ROOT, now = Date.now(), repoOf = (cwd) => execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } = {}) => {
@@ -73,8 +82,8 @@ export const decide = (input, { root = ROOT, now = Date.now(), repoOf = (cwd) =>
   const forked = forkedRoles(root).find(({ skill }) => skill === bare);
   if (!forked) return null;
   if (openRequest(repoOf(input.cwd ?? process.cwd()), forked.role, now)) return null;
-  const [coordinator] = coordinatorsOf(forked.role, root);
-  return reasonFor(forked.role, coordinator ?? 'its coordinator');
+  const coordinators = forked.coordinators.length ? forked.coordinators : coordinatorsOf(forked.role, root);
+  return reasonFor(forked.role, coordinators.length ? coordinators : ['its coordinator']);
 };
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

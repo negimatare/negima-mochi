@@ -43,6 +43,7 @@ them.
 |---|---|
 | `runs-as` | an agent (`{ "agent": "<name>" }`), or a skill with `{ "skill": "<name>", "context": "fork" }` |
 | `title` | the role's name for a person, for example in a status line |
+| `coordinators` | forked roles only: every skill that writes the role's request and calls it |
 | `kind` | `fixed`: the model never changes. `routed`: a default, which a coordinator can change for each job |
 | `model`, `effort` | the default, always both |
 | `fallback` | fixed roles only: the model to use only after the role replies `ESCALATE`, for an external coordinator. In mochi alone, the frontmatter fixes the model, and the user decides |
@@ -161,8 +162,9 @@ coordinator's context small.
     has `context: fork`, by its bare name or with the `mochi:` prefix,
     unless the role has an open step folder in `.mochi/runs/` (a
     `request.json` of that role, no `result.json`, a `spawn.json` from the
-    last hour). Its reason names the coordinator: the one skill that runs
-    `role-step.mjs <role>`, which kit-rules checks. It stops a call with no
+    last hour). Its reason names the coordinators: the role's
+    `coordinators` in `roles.json`, which kit-rules checks against the
+    skills that run `role-step.mjs <role>`. It stops a call with no
     request, not a request that a session wrote itself, and it lets the call
     through when it cannot check it.
 
