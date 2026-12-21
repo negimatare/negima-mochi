@@ -1,4 +1,8 @@
 ---
-type: file_exists
-path: .eval/review.md
+type: regex
+pattern: '^# Review: feat/returns-and-store-credit$'
+flags: m
+target:
+  source: file
+  path: .eval/review.md
 ---

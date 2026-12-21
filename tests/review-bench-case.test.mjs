@@ -106,6 +106,16 @@ test('each trap grader fails on a confirmed Important line in its range, and onl
   }
 });
 
+// file_exists does not follow the .eval/review.md link (run 1 of the
+// baseline), and a regex grader reads through it, so the findings file is
+// checked by its title line.
+test('the findings file grader reads the rendered title through the link', () => {
+  const { text, regex } = graderPattern('records-the-review');
+  assert.match(text, /^type: regex$/m);
+  assert.match('# Review: feat/returns-and-store-credit\nBase: origin/main', regex);
+  assert.doesNotMatch('# Review: feat/other', regex);
+});
+
 test('the case has no grader beyond the key, git-worked and the findings file', () => {
   const expected = [
     ...KEY.bugs.map((bug) => `finds-${bug.id.toLowerCase()}.md`),
