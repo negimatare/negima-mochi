@@ -330,7 +330,8 @@ for a reason in the repository. The run cannot read the key.
   lines.
 - **The cost:** one run takes 30 to 60 minutes and costs about $15 to $30
   on Opus. `--max-cost-usd` is checked before a run starts, so it cannot stop
-  a run in flight: `max_turns` and `timeout_seconds` are its bounds.
+  a run in flight: `max_turns` and `timeout_seconds` are its bounds. The
+  case sets both to the most the eval runner takes, 200 turns and one hour.
 - `tests/review-bench-case.test.mjs` checks the key against the branch
   files and the graders, and runs `review-target.mjs` and
   `select-reviewers.mjs` on the built fixture ($0). When a review change

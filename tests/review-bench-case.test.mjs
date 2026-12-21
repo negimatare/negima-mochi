@@ -123,7 +123,9 @@ test('the prompt answers the questions a large review asks', () => {
   assert.match(prompt, /over the agent budget, run it all/);
   assert.match(prompt, /do not split it, even when the review offers to/);
   assert.match(prompt, /render the findings file before you reply/);
-  assert.match(prompt, /^max_turns: 300$/m);
+  // The eval runner's maximums.
+  assert.match(prompt, /^max_turns: 200$/m);
+  assert.match(prompt, /^timeout_seconds: 3600$/m);
 });
 
 let repo;
