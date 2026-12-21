@@ -391,6 +391,17 @@
       "anchor": "if (store.page === 0) store.loadNextPage();",
       "why": "the order list now shows return links from the cached orders store, and nothing reloads an order after a return is sent or cancelled.",
       "from": "baseline nofl-2, F-7"
+    },
+    {
+      "id": "K6",
+      "path": "frontend/src/views/admin/AdminReturnsView.vue",
+      "lines": [
+        28,
+        32
+      ],
+      "anchor": "async function load(next: number) {",
+      "why": "load() has no guard against overlapping calls and reads the live filters, so a slow earlier search can overwrite a newer one.",
+      "from": "line-accuracy run lines-2, F-8"
     }
   ]
 }
