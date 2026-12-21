@@ -12,8 +12,9 @@ import { coordinatorsOf } from '../plugins/mochi/scripts/gate-forked-roles.mjs';
 import { validate } from '../plugins/mochi/scripts/json-schema.mjs';
 
 const PLUGINS = ['mochi', 'mochi-react', 'mochi-python'];
-// An agent's name, for example 05-032-mendicant-bias.
-const AGENT_ID = String.raw`\d+(?:-\d+)?-[a-z]+-[a-z]+`;
+// A plugin's agent or skill by name, for example mochi:bar-raiser or
+// /mochi:review. A name is a role ID or a skill's folder.
+const PLUGIN_REF = String.raw`\b(mochi(?:-react|-python)?):([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\b`;
 // CONTRIBUTING's Tags section: the subject tags of each suite, then the
 // tags that any case can have.
 const SUBJECT_TAGS = {
@@ -121,27 +122,29 @@ export const checks = {
       for (const key of ['name', 'description']) if (!fields[key]) problems.push(`${path}: no ${key} in the frontmatter.`);
       const folder = path.match(/skills\/([^/]+)\/SKILL\.md$/)?.[1];
       if (folder && fields.name && fields.name !== folder) problems.push(`${path}: name is ${fields.name}, not its folder ${folder}.`);
+      const file = path.match(/agents\/([^/]+)\.md$/)?.[1];
+      if (file && fields.name && fields.name !== file) problems.push(`${path}: name is ${fields.name}, not its file name ${file}.`);
     }
     return problems.sort();
   },
 
   agentRefs(root) {
-    const names = agentNames(root);
-    const all = new Set([...names.values()].flatMap((set) => [...set]));
+    const agents = agentNames(root);
+    const skills = new Map(PLUGINS.map((plugin) => [plugin, new Set(list(root, `plugins/${plugin}/skills`))]));
     const problems = [];
     for (const plugin of PLUGINS)
       for (const path of markdownFiles(root, `plugins/${plugin}`))
-        for (const [ref, owner, id] of read(root, path).matchAll(new RegExp(String.raw`\b(mochi(?:-react|-python)?):(${AGENT_ID})\b`, 'g')))
-          if (!names.get(owner)?.has(id)) problems.push(`${path}: ${ref} is no agent of ${owner}.`);
-    // A grader that checks which agent ran names it without the plugin.
+        for (const [ref, owner, id] of read(root, path).matchAll(new RegExp(PLUGIN_REF, 'g')))
+          if (!agents.get(owner)?.has(id) && !skills.get(owner)?.has(id)) problems.push(`${path}: ${ref} is no agent or skill of ${owner}.`);
+    // A grader that checks which agent ran names it with its plugin.
     for (const path of graderFiles(root)) {
       const text = read(root, path);
       if (!/^tool: Agent$/m.test(text)) continue;
       const match = text.match(/^input_match: (.*)$/m)?.[1] ?? '';
-      for (const [id] of match.matchAll(new RegExp(AGENT_ID, 'g')))
-        if (!all.has(id) && !text.includes(`mochi:${id}`)) problems.push(`${path}: ${id} is no agent's name.`);
+      for (const [ref, owner, id] of match.matchAll(new RegExp(PLUGIN_REF, 'g')))
+        if (!agents.get(owner)?.has(id)) problems.push(`${path}: ${ref} is no agent of ${owner}.`);
     }
-    return problems.sort();
+    return [...new Set(problems)].sort();
   },
 
   evalLayout(root) {
@@ -321,6 +324,49 @@ export const checks = {
         }
       }
     }
+    return problems.sort();
+  },
+
+  // The persona packs: display names only, so each must name roles that
+  // exist (or are reserved for a later plugin), and the default pack, the
+  // face of the kit, names every role and agent of mochi.
+  personas(root) {
+    const dir = 'plugins/mochi/personas';
+    const problems = [];
+    const json = (path) => {
+      try {
+        return JSON.parse(read(root, path));
+      } catch (error) {
+        problems.push(`${path}: not valid JSON (${error.message}).`);
+        return undefined;
+      }
+    };
+    const schema = json(`${dir}/pack.schema.json`);
+    const roles = Object.keys(json('plugins/mochi/roles.json')?.roles ?? {});
+    const agents = [...(agentNames(root).get('mochi') ?? [])];
+    const reserved = json(`${dir}/reserved-roles.json`)?.roles ?? [];
+    if (!schema) return problems;
+    const known = new Set([...roles, ...agents, ...reserved]);
+    const packs = list(root, dir).filter((name) => name.endsWith('.json') && !['pack.schema.json', 'reserved-roles.json'].includes(name));
+    for (const file of packs) {
+      const path = `${dir}/${file}`;
+      const pack = json(path);
+      if (!pack) continue;
+      if (pack.format !== 1) {
+        problems.push(`${path}: format is ${JSON.stringify(pack.format)}; a pack has format 1.`);
+        continue;
+      }
+      const invalid = validate(pack, schema);
+      if (invalid.length) {
+        problems.push(...invalid.map((problem) => `${path} ${problem}`));
+        continue;
+      }
+      if (`${pack.id}.json` !== file) problems.push(`${path}: id is ${pack.id}, not its file name.`);
+      for (const role of Object.keys(pack.roles)) if (!known.has(role)) problems.push(`${path}: ${role} is no role of roles.json, no agent and not in reserved-roles.json.`);
+      if (pack.id === 'sekiro')
+        for (const role of [...new Set([...roles, ...agents])]) if (!pack.roles[role]) problems.push(`${path}: the default pack has no name for ${role}.`);
+    }
+    if (!packs.includes('sekiro.json')) problems.push(`${dir}: no sekiro.json, the default pack.`);
     return problems.sort();
   },
 

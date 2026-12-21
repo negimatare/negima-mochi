@@ -172,7 +172,8 @@ coordinator's context small.
    --stdin`, with `inputs`, `params` and `quoted` as JSON on standard input.
    It refuses a request that breaks the schema or lacks the role's
    `inputs`.
-2. Start the role with the step folder.
+2. Start the role with the step folder; an agent's description starts with
+   the `label:` line that role-step printed (`workflow.md`, Launch labels).
 3. Run `scripts/role-result-check.mjs <step folder>`. It checks both files
    against the schemas, then the same `contract`, `role`, `step` and `head`
    as the request, a verdict from the role's `verdicts`, evidence and the

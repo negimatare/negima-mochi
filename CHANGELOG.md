@@ -16,7 +16,20 @@ plugins.
 `/mochi:build` now runs a whole change in one session: the main session
 only coordinates, and a role does each heavy step.
 
+### Update
+
+- **The bar-raiser agent is now `mochi:bar-raiser`.** A `CLAUDE.md`, a
+  prompt or a setting that names `mochi:05-032-mendicant-bias` must use the
+  new name.
+
 ### mochi plugin
+
+- **Persona packs name the roles.** Each agent launch, the findings file
+  and the last line of a flow show a name next to each role, for example
+  `Ashina no Tengu · finder`. The new `persona_pack` option picks the pack:
+  `sekiro` (the default), `halo`, `sao-alicization`, or `none` for bare
+  role IDs. Your own packs go in `~/.config/negimatare/personas/`. A name
+  is for display only, so a role works the same in every pack.
 
 - **No `/clear` offers in a build.** The build goes on after you approve the
   plan, and after the last slice it reviews in the same session. It gives
