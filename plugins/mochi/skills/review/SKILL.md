@@ -119,8 +119,9 @@ scope.
 
 ## 4. Run the project's checks
 
-In the `## Verification` block of each `CLAUDE.md` that owns an area (the
-nearest one above its files), take the typecheck and lint lines only: not
+In the `## Verification` block of each `CLAUDE.md` that owns a file of an
+area (the nearest one above each file, each one once: a small-change area
+can span several), take the typecheck and lint lines only: not
 tests, builds or services. Run each from that file's folder, one time for
 each `CLAUDE.md`, and write the command, its exit code and its output to
 `$TMPDIR/review-<area slug>-tools.txt`. A `CLAUDE.md` with no typecheck or
@@ -201,7 +202,7 @@ JSON
   paths of the area's `items` from `select-reviewers`: the checklist items
   that its diff triggers, at every depth), `gate` (the tools file, when
   there is one), `standards` (`${CLAUDE_PLUGIN_ROOT}/principles/core.md`,
-  `${CLAUDE_PLUGIN_ROOT}/principles/code.md`, the owning `CLAUDE.md`),
+  `${CLAUDE_PLUGIN_ROOT}/principles/code.md`, the owning `CLAUDE.md` of each of the area's files (the nearest one above each file, each one once)),
   `intent` (the plan path, or `$TMPDIR/review-<n>-description.md` with the
   pull request's title and body), `prior` (the findings file's path from
   round 2 on), `review-md` (when select-reviewers gives `review-md: true`:
@@ -248,7 +249,7 @@ candidate, create `voters` `verifier` requests, the first one on the
 first model of `models`, the next on the next, with
 `params`: `finding` (its ID), `claim` (the candidate's `finding` object, as
 it is), `diff` (its area's whole-change file), `standards`
-(`${CLAUDE_PLUGIN_ROOT}/principles/core.md` and the owning `CLAUDE.md`),
+(`${CLAUDE_PLUGIN_ROOT}/principles/core.md` and the owning `CLAUDE.md` of each of the area's files (the nearest one above each file, each one once)),
 and `may-run-tests`: always `true` on your own change (`own: true`, a
 branch or a build), and on another person's pull request only when the
 user said yes at the lint question of step 4 (a test command runs their

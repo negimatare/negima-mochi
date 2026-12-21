@@ -114,7 +114,7 @@ verifiers that vote on each finding before the user sees it.
    first on the first model of `models`, the next on the next, with
    `params`: `finding` (its ID), `claim` (the candidate's `finding` object
    as it is), `standards` (`${CLAUDE_PLUGIN_ROOT}/principles/core.md` and
-   the owning `CLAUDE.md`) and `may-run-tests: true`. An audit has no diff:
+   the owning `CLAUDE.md` of each of the area's files (the nearest one above each file, each one once)) and `may-run-tests: true`. An audit has no diff:
    give none. Never give a verifier the finder's result or another vote.
    Launch every verifier in one message as `mochi:verifier`, run
    `role-result-check.mjs` on each, and record the folders that passed:

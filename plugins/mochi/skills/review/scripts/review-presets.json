@@ -4,5 +4,6 @@
   "standard": { "finders": ["sonnet/high", "opus/medium"], "voters": ["sonnet/medium", "sonnet/medium", "opus/medium"], "threshold": 2 },
   "deep": { "finders": ["sonnet/high", "opus/high", "opus/xhigh"], "voters": ["sonnet/high", "opus/high", "opus/high"], "threshold": 2, "security": "always" },
   "nit-cap": 3,
-  "round-cap": 3
+  "round-cap": 3,
+  "small-area": { "lines": 200, "group": 400 }
 }

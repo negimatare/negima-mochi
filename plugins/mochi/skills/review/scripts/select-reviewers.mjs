@@ -17,7 +17,11 @@
 // of the presets and roles.json go through the tier. The round's agents
 // (each area's finders and its security reviewer) are counted, and the
 // smallest mergeable areas merge while they are above the budget minus one
-// Important finding's voters.
+// Important finding's voters. Then each whole area under
+// review-presets.json small-area.lines changed lines merges into a
+// small-change area (at most small-area.group lines and 12 important items),
+// with the union of its parts' own items and boundaries, when the change
+// also has a larger area.
 //
 // An item also matches by trigger.removed, regexes on the removed lines.
 // An area over 12 important finder items is split by its files; one file
@@ -629,6 +633,62 @@ const selectReviewers = async (options) => {
       break;
     }
     if (!done) break;
+  }
+
+  // Small areas, after the budget merge has joined each family: each
+  // whole area under small-area.lines changed lines merges, smallest
+  // first, into a small-change area of at most
+  // small-area.group lines and ITEM_CAP important items, when the change
+  // also has a larger area. Its items are the union of each part's own, so
+  // one part's `replaces` never drops another part's item; its boundary is
+  // every part's, so it keeps every security reason.
+  const sizes = presets['small-area'];
+  const small = expanded
+    .filter((area) => !area.part && area.lines < sizes.lines)
+    .sort((a, b) => a.lines - b.lines || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  if (small.length >= 2 && small.length < expanded.length) {
+    const unionOf = (list) => [...new Map(list.flatMap((area) => area.found).map((item) => [item.id, item])).values()];
+    const groups = [];
+    for (const area of small) {
+      const group = groups.at(-1);
+      const fits = group && group.reduce((sum, entry) => sum + entry.lines, 0) + area.lines <= sizes.group && importantItems(unionOf([...group, area])).length <= ITEM_CAP;
+      if (fits) group.push(area);
+      else groups.push([area]);
+    }
+    for (const group of groups.filter((entry) => entry.length > 1)) {
+      const labels = new Set(group.flatMap((area) => [...area.labels]));
+      const folders = new Set(group.flatMap((area) => [...area.folders]));
+      const from = group.map((area) => area.name).sort();
+      const area = {
+        name: mergedName(labels, folders),
+        files: group.flatMap((entry) => entry.files).sort(),
+        lines: group.reduce((sum, entry) => sum + entry.lines, 0),
+        boundary: group.flatMap((entry) => entry.boundary),
+        found: unionOf(group),
+        labels,
+        folders,
+        part: false,
+        from,
+      };
+      const at = expanded.indexOf(group[0]);
+      for (const entry of group) expanded.splice(expanded.indexOf(entry), 1);
+      expanded.splice(Math.min(at, expanded.length), 0, area);
+      merged.push({ name: area.name, from });
+    }
+  }
+
+  // Two merged areas can get the same name from the same labels and
+  // folders: each gets a (group k of n) suffix, so their diff files and
+  // states stay apart.
+  const named = new Map();
+  for (const area of expanded) named.set(area.name, [...(named.get(area.name) ?? []), area]);
+  for (const [name, same] of named) {
+    if (same.length < 2) continue;
+    same.forEach((area, index) => {
+      area.name = `${name} (group ${index + 1} of ${same.length})`;
+      const entry = merged.find((candidate) => candidate.name === name && candidate.from.join('\n') === (area.from ?? []).join('\n'));
+      if (entry) entry.name = area.name;
+    });
   }
 
   const security = mapSpec(`${securityRole.model}/${securityRole.effort}`, 'security-reviewer', tier);

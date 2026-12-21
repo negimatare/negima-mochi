@@ -504,6 +504,17 @@ test('review step 5 asks before widened or pending verifiers take the round over
   assert.doesNotMatch(step, /flood/);
 });
 
+const skillText = (name) => readFileSync(fileURLToPath(new URL(`../plugins/mochi/skills/${name}/SKILL.md`, import.meta.url)), 'utf8').replace(/\s+/g, ' ');
+
+test('review steps 4 and 5 and refactor give the owning CLAUDE.md of each file of an area, each one once', () => {
+  const review = skillText('review');
+  assert.match(review.split('## 4.')[1].split('## 5.')[0], /each `CLAUDE\.md` that owns a file of an area \(the nearest one above each file, each one once/);
+  const each = /the owning `CLAUDE\.md` of each of the area's files \(the nearest one above each file, each one once\)/g;
+  assert.equal(review.split('## 5.')[1].split('## 6.')[0].match(each)?.length, 2);
+  assert.equal(skillText('refactor').match(each)?.length, 1);
+  assert.doesNotMatch(review + skillText('refactor'), /the owning `CLAUDE\.md`\)/);
+});
+
 test('a round over the round cap exits 1', () => {
   const dir = started();
   assert.match(run(dir, 'merge', '--id', '42', '--round', '4', finder(dir, [])).stderr, /over the round cap of 3/);
