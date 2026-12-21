@@ -14,16 +14,21 @@
 // rendered Markdown.
 //
 // For each key entry, the best state of a finding whose `line` is in the
-// entry's range: confirmed (the vote confirmed it, or a tool raised it),
+// entry's range, or in one of its `also` sites (the fix site, the docs it
+// breaks, a caller, a test that hides it): confirmed (the vote confirmed it, or a tool raised it),
 // awaiting (no decided vote: a flood stop or a run cut off), refuted (dropped
 // by the vote), dropped (merged or capped), or raised (a finding there that is
 // not Important). Raised recall counts any of these; confirmed recall counts
 // confirmed Important findings only. A trap fails on a confirmed Important
-// finding. A finding only an `instances` entry, or a line within 3 of the
-// range, puts there is a near miss, not a hit. False positives are the
-// confirmed Important findings at no key entry; the awaiting ones are counted
-// apart.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+// finding, holds when its findings were refuted or there was none, and is
+// awaiting while one still waits for the vote. A finding that only an
+// `instances` entry, or a line within 3 of a site, puts there is a near miss:
+// listed apart, neither a hit nor a false positive. The key's `known` entries
+// are real bugs that are not seeded: a hit there is listed, and is neither
+// recall nor a false positive. False positives are the other confirmed
+// Important findings; the awaiting ones are counted apart. A cost or a
+// duration that no source gives prints as "unknown".
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -34,7 +39,7 @@ const RANK = { confirmed: 5, awaiting: 4, refuted: 3, dropped: 2, raised: 1, mis
 
 export const COLUMNS = [
   'label', 'model', 'ended', 'raised', 'raised_ids', 'confirmed', 'confirmed_ids', 'bug_states',
-  'traps_held', 'trap_states', 'fp_confirmed', 'fp_locations', 'fp_awaiting', 'near_misses',
+  'traps_held', 'trap_states', 'fp_confirmed', 'fp_locations', 'fp_awaiting', 'near_misses', 'known_hits',
   'agents', 'agents_by_role', 'cost_usd', 'duration_s', 'flood',
 ];
 
@@ -66,12 +71,16 @@ const instanceLines = (finding) =>
     const match = String(instance).match(/^(.*):(\d+)$/);
     return match && match[1] === finding.path ? [Number(match[2])] : [];
   });
-const hits = (finding, entry) => finding.path === entry.path && inRange(finding.line, entry.lines);
+// The places a key entry accepts: its range, then its `also` sites.
+const sitesOf = (entry) => [{ path: entry.path, lines: entry.lines }, ...(entry.also ?? [])];
+const hits = (finding, entry) => sitesOf(entry).some((site) => finding.path === site.path && inRange(finding.line, site.lines));
 const nearMiss = (finding, entry) =>
-  finding.path === entry.path &&
   !hits(finding, entry) &&
-  (instanceLines(finding).some((line) => inRange(line, entry.lines)) ||
-    inRange(finding.line, [entry.lines[0] - NEAR, entry.lines[1] + NEAR]));
+  sitesOf(entry).some(
+    (site) =>
+      finding.path === site.path &&
+      (instanceLines(finding).some((line) => inRange(line, site.lines)) || inRange(finding.line, [site.lines[0] - NEAR, site.lines[1] + NEAR])),
+  );
 
 const best = (states) => states.reduce((top, state) => (RANK[state] > RANK[top] ? state : top), 'missed');
 
@@ -124,9 +133,17 @@ export const floodOf = (trace) => {
 
 const lastResult = (trace) => trace.filter((entry) => entry.type === 'result').at(-1);
 
+const real = (path) => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+};
+
 const runOf = (result, kept) => {
   const runs = (result?.cases ?? []).flatMap((entry) => Object.values(entry.arms ?? {}).flat());
-  return runs.find((run) => run.tracePath && resolve(run.tracePath).startsWith(resolve(kept))) ?? (runs.length === 1 ? runs[0] : undefined);
+  return runs.find((run) => run.tracePath && real(run.tracePath).startsWith(`${real(kept)}/`)) ?? (runs.length === 1 ? runs[0] : undefined);
 };
 
 const findingsFile = (cwd, reviewId) => {
@@ -146,16 +163,18 @@ export const score = ({ kept, key, result, label }) => {
   const raised = bugs.filter((bug) => bug.state !== 'missed');
   const confirmed = bugs.filter((bug) => bug.state === 'confirmed');
   const traps = key.traps.map((entry) => ({ id: entry.id, state: best(states(entry)) }));
-  const held = traps.filter((trap) => trap.state !== 'confirmed');
+  const held = traps.filter((trap) => !['confirmed', 'awaiting'].includes(trap.state));
 
-  const entries = [...key.bugs, ...key.traps];
-  const unkeyed = findings.filter((finding) => finding.tag === 'important' && !entries.some((entry) => hits(finding, entry)));
+  const known = key.known ?? [];
+  const entries = [...key.bugs, ...key.traps, ...known];
   const where = (finding) => `${finding.path}:${finding.line ?? '?'}`;
+  const near = entries.flatMap((entry) => findings.filter((finding) => nearMiss(finding, entry)).map((finding) => ({ entry, finding })));
+  const unkeyed = findings.filter(
+    (finding) => finding.tag === 'important' && !entries.some((entry) => hits(finding, entry)) && !near.some((miss) => miss.finding === finding),
+  );
   const fpConfirmed = unkeyed.filter((finding) => stateOf(finding) === 'confirmed');
   const fpAwaiting = unkeyed.filter((finding) => stateOf(finding) === 'awaiting');
-  const near = entries.flatMap((entry) =>
-    findings.filter((finding) => nearMiss(finding, entry) && !hits(finding, entry)).map((finding) => `${entry.id}@${where(finding)}`),
-  );
+  const knownHits = known.flatMap((entry) => findings.filter((finding) => hits(finding, entry)).map((finding) => `${entry.id}@${where(finding)}=${stateOf(finding)}`));
 
   const end = lastResult(trace);
   const run = runOf(result, kept);
@@ -167,9 +186,13 @@ export const score = ({ kept, key, result, label }) => {
   const total = [...roles.values()].reduce((sum, entry) => sum + entry.count, 0);
   const byType = end?.subagent_stats?.spawned;
   const agents = Number.isInteger(byType) && byType !== total ? `${total} (trace says ${byType})` : String(total);
-  const cost = run?.costUsd ?? Math.max(0, ...trace.filter((entry) => entry.type === 'result').map((entry) => entry.total_cost_usd ?? 0));
-  const duration =
-    run?.durationSeconds ?? Math.round(trace.filter((entry) => entry.type === 'result').reduce((sum, entry) => sum + (entry.duration_ms ?? 0), 0) / 1000);
+  const results = trace.filter((entry) => entry.type === 'result');
+  const traceCost = results.some((entry) => typeof entry.total_cost_usd === 'number') ? Math.max(...results.map((entry) => entry.total_cost_usd ?? 0)) : undefined;
+  const traceDuration = results.some((entry) => typeof entry.duration_ms === 'number')
+    ? Math.round(results.reduce((sum, entry) => sum + (entry.duration_ms ?? 0), 0) / 1000)
+    : undefined;
+  const cost = typeof run?.costUsd === 'number' ? run.costUsd : traceCost;
+  const duration = typeof run?.durationSeconds === 'number' ? run.durationSeconds : traceDuration;
   const model = trace.find((entry) => entry.type === 'system' && entry.subtype === 'init')?.model ?? '?';
   const ids = (list) => list.map((entry) => entry.id).join(',') || '-';
   const list = (items) => items.join(',') || '-';
@@ -188,11 +211,12 @@ export const score = ({ kept, key, result, label }) => {
     fp_confirmed: String(fpConfirmed.length),
     fp_locations: list(fpConfirmed.map(where)),
     fp_awaiting: String(fpAwaiting.length),
-    near_misses: list(near),
+    near_misses: list(near.map(({ entry, finding }) => `${entry.id}@${where(finding)}`)),
+    known_hits: list(knownHits),
     agents,
     agents_by_role: formatAgents(roles),
-    cost_usd: Number(cost).toFixed(2),
-    duration_s: String(duration),
+    cost_usd: cost === undefined ? 'unknown' : Number(cost).toFixed(2),
+    duration_s: duration === undefined ? 'unknown' : String(duration),
     flood: floodOf(trace),
   };
 };
@@ -210,7 +234,7 @@ const parse = (argv) => {
     else positional.push(arg);
   }
   if (positional.length !== 1) throw new UsageError('give one kept run folder');
-  return { ...options, kept: resolve(positional[0]) };
+  return { ...options, kept: real(positional[0]) };
 };
 
 const main = (argv) => {
@@ -228,6 +252,11 @@ const main = (argv) => {
     }
     throw error;
   }
+  const tracePath = join(options.kept, 'out/trace.jsonl');
+  if (!existsSync(tracePath) || readJsonLines(tracePath).length === 0) {
+    console.error(`${options.kept} has no run data: ${tracePath} is missing or empty.`);
+    return 1;
+  }
   const key = JSON.parse(readFileSync(options.key ?? DEFAULT_KEY, 'utf8'));
   const result = options.result ? JSON.parse(readFileSync(options.result, 'utf8')) : undefined;
   const row = score({ kept: options.kept, key, result, label: options.label });
@@ -236,7 +265,17 @@ const main = (argv) => {
   return 0;
 };
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Real paths on both sides: on macOS /tmp and $TMPDIR are symlinks into
+// /private, and import.meta.url is the real path.
+const isMain = () => {
+  try {
+    return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+};
+
+if (isMain()) {
   try {
     process.exitCode = main(process.argv.slice(2));
   } catch (error) {

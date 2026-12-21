@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '^- \[[ x]\] \S+ Important(?: \(security\))?  frontend/src/stores/returns\.ts:(?:20|21|22|23|24|25|26|27)\b(?!.*\(awaiting the vote\))'
+pattern: '^- \[[ x]\] \S+ Important(?: \(security\))?  (?:frontend/src/stores/returns\.ts:(?:41)|frontend/src/stores/returns\.ts:(?:9)|frontend/src/stores/returns\.ts:(?:32)|frontend/tests/returnsStore\.spec\.ts:(?:38))\b(?!.*\(awaiting the vote\))'
 flags: m
 target:
   source: file

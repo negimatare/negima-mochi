@@ -2,7 +2,7 @@ class OrdersController < ApplicationController
   include Paginated
 
   def index
-    orders = current_customer.orders.recent_first.includes(items: :product)
+    orders = current_customer.orders.recent_first.includes(*OrderSerializer::PRELOAD)
     render json: { orders: paginate(orders).map { |order| OrderSerializer.new(order).as_json },
                    meta: page_meta(orders) }
   end
@@ -29,13 +29,19 @@ class OrdersController < ApplicationController
     end
   end
 
+  # Under the order's lock, the same as applying store credit, so the total
+  # charged is the total at the moment it is paid.
   def pay
     order = current_customer.orders.find(params[:id])
-    return render json: { error: "not_pending" }, status: :conflict unless order.pending?
+    paid = order.with_lock do
+      next false unless order.pending?
 
-    # Store credit can pay for the whole order; then there is no card charge.
-    charge_id = order.total_cents.zero? ? nil : PaymentGateway.client.charge(order: order, token: params.require(:token))
-    order.update!(status: "paid", charge_id: charge_id, paid_at: Time.current)
+      # Store credit can pay for the whole order; then there is no card charge.
+      charge_id = order.total_cents.zero? ? nil : PaymentGateway.client.charge(order: order, token: params.require(:token))
+      order.update!(status: "paid", charge_id: charge_id, paid_at: Time.current)
+    end
+    return render json: { error: "not_pending" }, status: :conflict unless paid
+
     render json: OrderSerializer.new(order).as_json
   rescue PaymentGateway::Error
     render json: { error: "payment_failed" }, status: :payment_required

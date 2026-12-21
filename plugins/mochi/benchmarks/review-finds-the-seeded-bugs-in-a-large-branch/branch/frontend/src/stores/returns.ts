@@ -11,6 +11,9 @@ export const useReturnsStore = defineStore("returns", {
     loaded: false,
     loading: false,
     error: null as string | null,
+    // The latest load: an answer to an older one (a filter changed while it
+    // was on its way) is dropped.
+    ticket: 0,
   }),
   getters: {
     hasMore: (state) => state.returns.length < state.total,
@@ -20,20 +23,7 @@ export const useReturnsStore = defineStore("returns", {
     // Loads the next page of returns for the current filter and appends it.
     async loadMore() {
       if (this.loading) return;
-      this.loading = true;
-      this.error = null;
-      this.page += 1;
-      try {
-        const { returns, meta } = await listReturns(this.page, { status: this.status });
-        this.returns.push(...returns);
-        this.total = meta.total;
-        this.loaded = true;
-      } catch (error) {
-        this.page -= 1;
-        this.error = error instanceof Error ? error.message : String(error);
-      } finally {
-        this.loading = false;
-      }
+      await this.load();
     },
     // Shows only the returns with a status (or all of them), from the first page.
     async filter(status: ReturnStatus | undefined) {
@@ -42,7 +32,26 @@ export const useReturnsStore = defineStore("returns", {
       this.page = 1;
       this.total = 0;
       this.loaded = false;
-      await this.loadMore();
+      await this.load();
+    },
+    async load() {
+      const ticket = ++this.ticket;
+      this.loading = true;
+      this.error = null;
+      this.page += 1;
+      try {
+        const { returns, meta } = await listReturns(this.page, { status: this.status });
+        if (ticket !== this.ticket) return;
+        this.returns.push(...returns);
+        this.total = meta.total;
+        this.loaded = true;
+      } catch (error) {
+        if (ticket !== this.ticket) return;
+        this.page -= 1;
+        this.error = error instanceof Error ? error.message : String(error);
+      } finally {
+        if (ticket === this.ticket) this.loading = false;
+      }
     },
     async fetchReturn(id: number) {
       const found = await getReturn(id);

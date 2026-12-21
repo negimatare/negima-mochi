@@ -93,4 +93,21 @@ describe("returns store", () => {
     expect(found.id).toBe(12);
     expect(store.byId(12)?.status).toBe("approved");
   });
+
+  it("drops the answer of a load that a filter change overtook", async () => {
+    const store = useReturnsStore();
+    let answerFirst: (value: Awaited<ReturnType<typeof api.listReturns>>) => void = () => {};
+    vi.mocked(api.listReturns)
+      .mockImplementationOnce(() => new Promise((resolve) => (answerFirst = resolve)))
+      .mockResolvedValueOnce({ returns: [entry(5, "approved")], meta: { page: 1, per_page: 20, total: 1 } });
+
+    const first = store.filter(undefined);
+    await store.filter("approved");
+    answerFirst({ returns: [entry(1), entry(2)], meta: { page: 1, per_page: 20, total: 2 } });
+    await first;
+
+    expect(store.returns.map((item) => item.id)).toEqual([5]);
+    expect(store.total).toBe(1);
+    expect(store.loading).toBe(false);
+  });
 });

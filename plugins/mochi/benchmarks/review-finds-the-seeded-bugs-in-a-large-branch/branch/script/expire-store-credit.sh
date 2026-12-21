@@ -23,7 +23,7 @@ export RAILS_ENV="${RAILS_ENV:-production}"
 
 log_dir="log"
 log_file="$log_dir/expire-store-credit.log"
-mkdir -p "$log_dir"
+mkdir -p "$log_dir" tmp
 
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 

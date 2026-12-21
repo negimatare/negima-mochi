@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { COLUMNS } from '../scripts/review-bench-score.mjs';
@@ -13,10 +13,11 @@ const SCRIPT = fileURLToPath(new URL('../scripts/review-bench-score.mjs', import
 const KEY = {
   'review-id': 'gift-cards',
   bugs: [
-    { id: 'B1', path: 'app/cards.rb', lines: [10, 14] },
+    { id: 'B1', path: 'app/cards.rb', lines: [10, 14], also: [{ path: 'docs/cards.md', lines: [3, 4] }] },
     { id: 'B2', path: 'web/Card.vue', lines: [30, 32] },
   ],
   traps: [{ id: 'T1', path: 'app/admin.rb', lines: [5, 7] }],
+  known: [{ id: 'K1', path: 'app/mailer.rb', lines: [20, 22] }],
 };
 
 const finding = (id, path, line, fields = {}) => ({
@@ -90,7 +91,7 @@ test('a flood stop: bugs are raised and awaiting, none confirmed, and the flood 
   assert.equal(row.raised_ids, 'B1');
   assert.equal(row.confirmed, '0/2');
   assert.equal(row.bug_states, 'B1=awaiting,B2=missed');
-  assert.equal(row.traps_held, '1/1');
+  assert.equal(row.traps_held, '0/1');
   assert.equal(row.trap_states, 'T1=awaiting');
   assert.equal(row.fp_confirmed, '0');
   assert.equal(row.fp_awaiting, '1');
@@ -138,7 +139,8 @@ test('a hit only through instances, or just outside the range, is a near miss', 
 
   assert.equal(row.raised, '0/2');
   assert.equal(row.near_misses, 'B1@app/cards.rb:40,B2@web/Card.vue:34');
-  assert.equal(row.fp_confirmed, '2');
+  assert.equal(row.fp_confirmed, '0');
+  assert.equal(row.fp_locations, '-');
 });
 
 test('agents by role and model, from the started tasks', () => {
@@ -201,7 +203,7 @@ test('--header prints the column names first', () => {
 });
 
 test('a kept folder that is still sealed exits 1 with the chmod line', { skip: process.getuid?.() === 0 }, () => {
-  const kept = keptRun({ findings: [], trace: [result()] });
+  const kept = realpathSync(keptRun({ findings: [], trace: [result()] }));
   chmodSync(join(kept, 'sealed'), 0o000);
 
   const run = spawnSync(process.execPath, [SCRIPT, kept, '--key', join(kept, 'key.json')], { encoding: 'utf8' });
@@ -210,4 +212,54 @@ test('a kept folder that is still sealed exits 1 with the chmod line', { skip: p
   assert.equal(run.status, 1);
   assert.match(run.stderr, new RegExp(`chmod 700 ${kept} ${kept}/sealed`));
   assert.equal(run.stdout, '');
+});
+
+test('a bug found at one of its other sites counts for it, and a known bug is neither recall nor a false positive', () => {
+  const kept = keptRun({
+    findings: [finding('A-1', 'docs/cards.md', 4), finding('A-2', 'app/mailer.rb', 21), finding('A-3', 'app/mailer.rb', 60)],
+    trace: [result()],
+  });
+
+  const row = score(kept);
+
+  assert.equal(row.confirmed_ids, 'B1');
+  assert.equal(row.known_hits, 'K1@app/mailer.rb:21=confirmed');
+  assert.equal(row.fp_confirmed, '1');
+  assert.equal(row.fp_locations, 'app/mailer.rb:60');
+});
+
+test('a run with no result entry prints unknown cost and duration, not zero', () => {
+  const kept = keptRun({ findings: [], trace: [task('finder', 'sonnet/high')] });
+
+  const row = score(kept);
+
+  assert.deepEqual([row.cost_usd, row.duration_s], ['unknown', 'unknown']);
+  assert.equal(row.ended, 'no result; awaiting=0');
+});
+
+test('a kept folder with no trace exits 1 and prints no line', () => {
+  const kept = keptRun({ findings: [], trace: [] });
+  writeFileSync(join(kept, 'out/trace.jsonl'), '');
+
+  const run = spawnSync(process.execPath, [SCRIPT, kept, '--key', join(kept, 'key.json')], { encoding: 'utf8' });
+
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /has no run data/);
+  assert.equal(run.stdout, '');
+});
+
+test('the script runs through a symlinked folder, as /tmp and $TMPDIR are on macOS', () => {
+  const kept = keptRun({ findings: [finding('A-1', 'app/cards.rb', 12)], trace: [result()] });
+  const links = mkdtempSync(join(tmpdir(), 'bench-links-'));
+  symlinkSync(dirname(SCRIPT), join(links, 'scripts'));
+  symlinkSync(kept, join(links, 'kept'));
+  const aggregate = join(kept, 'aggregate.json');
+  writeFileSync(aggregate, JSON.stringify({ cases: [{ arms: { with: [{ costUsd: 3, durationSeconds: 60, tracePath: join(kept, 'out/trace.jsonl') }, { costUsd: 9, tracePath: '/elsewhere/out/trace.jsonl' }] } }] }));
+
+  const run = spawnSync(process.execPath, [join(links, 'scripts/review-bench-score.mjs'), join(links, 'kept'), '--key', join(kept, 'key.json'), '--result', aggregate], { encoding: 'utf8' });
+
+  assert.equal(run.status, 0, run.stderr);
+  const row = Object.fromEntries(COLUMNS.map((column, at) => [column, run.stdout.trim().split('\t')[at]]));
+  assert.equal(row.confirmed_ids, 'B1');
+  assert.equal(row.cost_usd, '3.00');
 });

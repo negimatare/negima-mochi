@@ -17,7 +17,7 @@ class ReturnRequest < ApplicationRecord
   belongs_to :customer
   belongs_to :order
   belongs_to :decided_by, class_name: "Admin", optional: true
-  has_many :items, class_name: "ReturnItem", dependent: :destroy, inverse_of: :return_request
+  has_many :items, class_name: "ReturnItem", dependent: :destroy, inverse_of: :return_request, autosave: true
   has_one :store_credit, as: :source, dependent: :restrict_with_error
 
   validates :status, inclusion: { in: STATUSES }
@@ -32,7 +32,9 @@ class ReturnRequest < ApplicationRecord
 
   scope :recent_first, -> { order(created_at: :desc, id: :desc) }
   # Returns that hold items back from another return of the same order.
-  scope :open_or_done, -> { where(status: %w[requested approved refunded]) }
+  HOLDING_STATUSES = %w[requested approved refunded].freeze
+  OPEN_STATUSES = %w[requested approved].freeze
+  scope :open_or_done, -> { where(status: HOLDING_STATUSES) }
 
   STATUSES.each do |name|
     define_method(:"#{name}?") { status == name }

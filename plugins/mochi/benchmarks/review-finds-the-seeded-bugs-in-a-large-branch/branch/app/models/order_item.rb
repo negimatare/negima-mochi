@@ -13,8 +13,14 @@ class OrderItem < ApplicationRecord
   end
 
   # How many of this item are already on their way back or refunded, not
-  # counting the given return (the one being saved).
+  # counting the given return (the one being saved). The order lists preload
+  # the return items with their requests; a save, which names the return it
+  # excludes, always reads the database under the order's lock.
   def returned_quantity(excluding: nil)
+    if excluding.nil? && return_items.loaded?
+      return return_items.sum { |item| ReturnRequest::HOLDING_STATUSES.include?(item.return_request.status) ? item.quantity : 0 }
+    end
+
     scope = return_items.joins(:return_request).merge(ReturnRequest.open_or_done)
     scope = scope.where.not(return_request_id: excluding.id) if excluding&.persisted?
     scope.sum(:quantity)

@@ -310,8 +310,17 @@ for a reason in the repository. The run cannot read the key.
   (false positives), how the run ended, the agents by role, the cost and
   whether the flood stop fired.
 - **Compare like with like.** Compare a before and an after on raised
-  recall every time, and on confirmed recall only when both runs reached
-  the vote: a flood stop leaves every finding awaiting the vote.
+  recall every time, and on confirmed recall and the traps held only when
+  both runs reached the vote: a flood stop leaves every finding awaiting
+  the vote, and a trap with a finding awaiting it is neither held nor
+  failed.
+- **What counts.** A bug counts at its range or at one of its `also` sites
+  in the key: the fix site, the docs it breaks, a caller, a test that hides
+  it. A finding just beside a site is a near miss, listed apart. The key's
+  `known` list holds real bugs that are not seeded: a hit there is neither
+  recall nor a false positive. When a run's false positives turn out to be
+  real, add them to `known`; the fixture stays as it is, so the baseline
+  runs stay valid.
 - **The decision rule:** run the benchmark twice before a change and twice
   after it. The change loses recall when a bug that both runs before it
   raised is missed in both runs after it. Drop such a change; do not tune

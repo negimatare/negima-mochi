@@ -38,23 +38,42 @@ test('the key has 7 bugs, one of them security, and 3 traps, each with a reason 
   }
 });
 
+// Every place a key entry accepts: its own range, then its `also` sites.
+const sites = (entry) => [{ path: entry.path, lines: entry.lines, anchor: entry.anchor }, ...(entry.also ?? [])].map((site) => ({ ...site, id: entry.id }));
+const SITES = [...ENTRIES, ...(KEY.known ?? [])].flatMap(sites);
+const rangeText = (site) => readFileSync(treeFile(site.path), 'utf8').split('\n').slice(site.lines[0] - 1, site.lines[1]).join('\n');
+
 test('each key range holds its anchor, and each piece of evidence is on its line', () => {
-  for (const entry of ENTRIES) {
-    const [from, to] = entry.lines;
-    const lines = readFileSync(treeFile(entry.path), 'utf8').split('\n').slice(from - 1, to);
-    assert.ok(lines.some((line) => line.includes(entry.anchor)), `${entry.id}: "${entry.anchor}" is not in ${entry.path}:${from}-${to}`);
+  for (const site of SITES) assert.ok(rangeText(site).includes(site.anchor), `${site.id}: "${site.anchor}" is not in ${site.path}:${site.lines.join('-')}`);
+  for (const entry of ENTRIES)
     for (const evidence of entry.evidence)
       assert.ok(lineOf(evidence.path, evidence.line).includes(evidence.anchor), `${entry.id}: "${evidence.anchor}" is not at ${evidence.path}:${evidence.line}`);
-  }
 });
 
 test('the seeded files are part of the branch, and two ranges in one file stay apart', () => {
-  for (const entry of ENTRIES) assert.ok(existsSync(join(CASE, 'branch', entry.path)), `${entry.id}: ${entry.path} is not changed by the branch`);
-  for (const [at, one] of ENTRIES.entries())
-    for (const two of ENTRIES.slice(at + 1)) {
+  for (const site of SITES) assert.ok(existsSync(join(CASE, 'branch', site.path)), `${site.id}: ${site.path} is not changed by the branch`);
+  for (const [at, one] of SITES.entries())
+    for (const two of SITES.slice(at + 1)) {
       if (one.path !== two.path) continue;
       const gap = Math.max(one.lines[0], two.lines[0]) - Math.min(one.lines[1], two.lines[1]);
       assert.ok(gap > MERGE_NEAR, `${one.id} and ${two.id} are ${gap} lines apart in ${one.path}`);
+    }
+});
+
+// A range that calls into another entry's file can catch that entry's
+// claim, as a report at the call site.
+test('no key range calls the code of another key entry', () => {
+  const nameOf = (path) => {
+    const base = path.split('/').pop();
+    if (base.endsWith('.rb') && !base.endsWith('_spec.rb')) return base.slice(0, -3).split('_').map((word) => word[0].toUpperCase() + word.slice(1)).join('');
+    if (base.endsWith('.vue')) return base.slice(0, -4);
+    return null;
+  };
+  for (const site of SITES)
+    for (const other of ENTRIES) {
+      const name = nameOf(other.path);
+      if (other.id === site.id || !name) continue;
+      assert.ok(!rangeText(site).includes(name), `${site.id}'s range ${site.path}:${site.lines.join('-')} calls ${name}, the code of ${other.id}`);
     }
 });
 
@@ -64,6 +83,10 @@ test('each bug grader passes on a confirmed Important line in its range, and on 
     assert.doesNotMatch(text, /^match:/m);
     const [from, to] = bug.lines;
     for (let line = from; line <= to; line++) assert.match(rendered(bug.path, line), regex);
+    for (const also of bug.also ?? []) {
+      assert.match(rendered(also.path, also.lines[0]), regex, `${bug.id} misses ${also.path}:${also.lines[0]}`);
+      assert.doesNotMatch(rendered(also.path, also.lines[1] + 1), regex);
+    }
     assert.match(rendered(bug.path, from).replace('Important', 'Important (security)'), regex);
     assert.doesNotMatch(rendered(bug.path, from - 1), regex);
     assert.doesNotMatch(rendered(bug.path, to + 1), regex);

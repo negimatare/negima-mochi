@@ -46,6 +46,15 @@ RSpec.describe Order do
       expect(create(:order, status: "shipped").returnable?).to be(false)
     end
 
+    it "reads the same from preloaded returns as from the database" do
+      order = create(:order, :delivered, quantity: 2)
+      create(:return_request, order: order)
+      preloaded = Order.includes(*OrderSerializer::PRELOAD).find(order.id)
+
+      expect(preloaded.items.first.returnable_quantity).to eq(1)
+      expect(order.reload.items.first.returnable_quantity).to eq(1)
+    end
+
     it "cannot be returned once every item is on its way back" do
       order = create(:order, :delivered, quantity: 1)
       create(:return_request, order: order)

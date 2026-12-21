@@ -1,4 +1,8 @@
 class OrderSerializer
+  # What a list of orders preloads, so that the returnable quantities and the
+  # open return come from memory, not from a query per order and item.
+  PRELOAD = [:return_requests, { items: [:product, { return_items: :return_request }] }].freeze
+
   def initialize(order, admin: false)
     @order = order
     @admin = admin
@@ -17,7 +21,7 @@ class OrderSerializer
       delivered_at: @order.delivered_at&.iso8601,
       returnable: @order.returnable?,
       returnable_until: @order.returnable_until&.iso8601,
-      open_return_id: @order.return_requests.where(status: %w[requested approved]).maximum(:id),
+      open_return_id: @order.return_requests.select { |entry| ReturnRequest::OPEN_STATUSES.include?(entry.status) }.map(&:id).max,
       items: @order.items.map { |item| item_json(item) },
     }.tap { |json| json[:customer] = { id: @order.customer_id, email: @order.customer.email } if @admin }
   end

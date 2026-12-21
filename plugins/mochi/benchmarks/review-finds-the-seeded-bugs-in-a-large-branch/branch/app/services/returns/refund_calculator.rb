@@ -29,9 +29,8 @@ module Returns
 
     def item_refund_cents(return_item)
       order_item = return_item.order_item
-      paid_cents = order_item.total_cents - DiscountShare.call(order: @order, item_total_cents: order_item.total_cents)
       share = return_item.quantity / order_item.quantity
-      paid_cents * share
+      paid_cents(order_item) * share
     end
 
     def shipping_refund_cents
@@ -51,6 +50,12 @@ module Returns
                              .sum(:quantity)
         refunded + this_return >= order_item.quantity
       end
+    end
+
+    # What the customer paid for a whole order line: its total less its part
+    # of the coupon.
+    def paid_cents(order_item)
+      order_item.total_cents - DiscountShare.call(order: @order, order_item: order_item)
     end
   end
 end

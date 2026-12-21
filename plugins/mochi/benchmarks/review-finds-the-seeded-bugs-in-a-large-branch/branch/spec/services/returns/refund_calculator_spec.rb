@@ -38,4 +38,13 @@ RSpec.describe Returns::RefundCalculator do
 
     expect(described_class.call(return_of(order, [order.items.second], reason: "damaged"))).to eq(3_000)
   end
+
+  it "splits the coupon so the line shares add up to it" do
+    order = order_with(prices: [1_000, 1_000, 1_000], discount_cents: 100)
+
+    refunds = order.items.map { |item| described_class.call(return_of(order, [item])) }
+
+    expect(refunds.sum).to eq(3_000 - 100)
+    expect(refunds).to contain_exactly(967, 967, 966)
+  end
 end

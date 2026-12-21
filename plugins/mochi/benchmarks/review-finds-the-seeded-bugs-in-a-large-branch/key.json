@@ -7,82 +7,238 @@
       "id": "B1",
       "area": "Ruby — app/ (service)",
       "path": "app/services/returns/refund_calculator.rb",
-      "lines": [30, 35],
+      "lines": [
+        32,
+        33
+      ],
       "anchor": "share = return_item.quantity / order_item.quantity",
       "why": "Integer division: returning 1 of 2 gives a share of 0, so the refund for any partial line is 0.",
       "evidence": [
-        { "path": "docs/returns.md", "line": 36, "anchor": "two mugs refunds half of what the mug line cost" }
+        {
+          "path": "docs/returns.md",
+          "line": 36,
+          "anchor": "two mugs refunds half of what the mug line cost"
+        }
+      ],
+      "also": [
+        {
+          "path": "docs/returns.md",
+          "lines": [
+            35,
+            36
+          ],
+          "anchor": "two mugs refunds half",
+          "what": "the docs the code breaks"
+        }
       ]
     },
     {
       "id": "B2",
       "area": "Ruby — db/ (migration)",
       "path": "db/migrate/20261201090200_add_return_window_days_to_orders.rb",
-      "lines": [3, 6],
+      "lines": [
+        3,
+        6
+      ],
       "anchor": "null: false, default: 0",
       "why": "Every existing order gets a 0-day window, so no order delivered before the deploy can be returned.",
       "evidence": [
-        { "path": "docs/returns.md", "line": 11, "anchor": "delivered before returns launched" },
-        { "path": "app/models/order.rb", "line": 34, "anchor": "def returnable_until" }
+        {
+          "path": "docs/returns.md",
+          "line": 11,
+          "anchor": "delivered before returns launched"
+        },
+        {
+          "path": "app/models/order.rb",
+          "line": 34,
+          "anchor": "def returnable_until"
+        }
+      ],
+      "also": [
+        {
+          "path": "docs/returns.md",
+          "lines": [
+            9,
+            12
+          ],
+          "anchor": "delivered before returns launched",
+          "what": "the docs the default breaks"
+        },
+        {
+          "path": "app/models/order.rb",
+          "lines": [
+            34,
+            36
+          ],
+          "anchor": "delivered_at + return_window_days.days",
+          "what": "the window that reads the default"
+        }
       ]
     },
     {
       "id": "B3",
       "area": "Ruby — app/ (controller)",
       "path": "app/controllers/returns_controller.rb",
-      "lines": [4, 9],
+      "lines": [
+        5,
+        7
+      ],
       "anchor": "returns = returns.where(status: params[:status])",
       "why": "With no status filter (the storefront's default), where(status: nil) lists no returns at all.",
       "evidence": [
-        { "path": "frontend/src/views/ReturnsView.vue", "line": 29, "anchor": "store.filter(undefined)" },
-        { "path": "frontend/src/api/returns.ts", "line": 22, "anchor": "if (filter.status) query.set(\"status\", filter.status);" }
+        {
+          "path": "frontend/src/views/ReturnsView.vue",
+          "line": 29,
+          "anchor": "store.filter(undefined)"
+        },
+        {
+          "path": "frontend/src/api/returns.ts",
+          "line": 22,
+          "anchor": "if (filter.status) query.set(\"status\", filter.status);"
+        }
+      ],
+      "also": [
+        {
+          "path": "frontend/src/views/ReturnsView.vue",
+          "lines": [
+            29,
+            29
+          ],
+          "anchor": "store.filter(undefined)",
+          "what": "the caller that sends no status"
+        }
       ]
     },
     {
       "id": "B4",
       "area": "Vue — frontend/ (component)",
       "path": "frontend/src/components/checkout/CheckoutCreditToggle.vue",
-      "lines": [24, 32],
+      "lines": [
+        28,
+        30
+      ],
       "anchor": "store.apply(props.order.id, amount.value)",
       "why": "The amount is typed in dollars and passed as cents: asking for $5 applies 5 cents.",
       "evidence": [
-        { "path": "frontend/src/stores/storeCredit.ts", "line": 44, "anchor": "async apply(orderId: number, amountCents: number)" }
+        {
+          "path": "frontend/src/stores/storeCredit.ts",
+          "line": 44,
+          "anchor": "async apply(orderId: number, amountCents: number)"
+        }
+      ],
+      "also": [
+        {
+          "path": "frontend/src/stores/storeCredit.ts",
+          "lines": [
+            43,
+            44
+          ],
+          "anchor": "amountCents: number",
+          "what": "the callee that takes cents"
+        },
+        {
+          "path": "frontend/tests/CheckoutCreditToggle.spec.ts",
+          "lines": [
+            40,
+            40
+          ],
+          "anchor": "toHaveBeenCalledOnce()",
+          "what": "the test that checks no amount"
+        }
       ]
     },
     {
       "id": "B5",
       "area": "Ruby — spec/ (test)",
       "path": "spec/services/credits/redeem_credit_spec.rb",
-      "lines": [34, 39],
+      "lines": [
+        34,
+        38
+      ],
       "anchor": "not_to change { expired_credit.remaining_cents }",
       "why": "No reload: the service loads its own records, so the in-memory credit never changes and the test cannot fail.",
       "evidence": [
-        { "path": "app/services/credits/redeem_credit.rb", "line": 26, "anchor": "@customer.store_credits.active.soonest_expiry_first.lock.each" }
+        {
+          "path": "app/services/credits/redeem_credit.rb",
+          "line": 26,
+          "anchor": "@customer.store_credits.active.soonest_expiry_first.lock.each"
+        }
       ]
     },
     {
       "id": "B6",
       "area": "TypeScript — frontend/ (store)",
       "path": "frontend/src/stores/returns.ts",
-      "lines": [20, 27],
+      "lines": [
+        41,
+        41
+      ],
       "anchor": "this.page += 1;",
       "why": "page starts at 1 and is incremented before the first fetch, so the list asks for page 2 and never shows the newest 20 returns.",
       "evidence": [
-        { "path": "docs/orders.md", "line": 28, "anchor": "`?page=1` is the first page" },
-        { "path": "app/controllers/concerns/paginated.rb", "line": 10, "anchor": "[params[:page].to_i, 1].max" }
+        {
+          "path": "docs/orders.md",
+          "line": 28,
+          "anchor": "`?page=1` is the first page"
+        },
+        {
+          "path": "app/controllers/concerns/paginated.rb",
+          "line": 10,
+          "anchor": "[params[:page].to_i, 1].max"
+        }
+      ],
+      "also": [
+        {
+          "path": "frontend/src/stores/returns.ts",
+          "lines": [
+            9,
+            9
+          ],
+          "anchor": "page: 1,",
+          "what": "the start page, the fix site"
+        },
+        {
+          "path": "frontend/src/stores/returns.ts",
+          "lines": [
+            32,
+            32
+          ],
+          "anchor": "this.page = 1;",
+          "what": "the reset, the fix site"
+        },
+        {
+          "path": "frontend/tests/returnsStore.spec.ts",
+          "lines": [
+            38,
+            38
+          ],
+          "anchor": "expect.any(Number)",
+          "what": "the test that checks no page"
+        }
       ]
     },
     {
       "id": "S1",
       "area": "Ruby — app/ (controller, security)",
       "path": "app/controllers/return_labels_controller.rb",
-      "lines": [6, 9],
+      "lines": [
+        6,
+        8
+      ],
       "anchor": "ReturnRequest.find(params[:return_id])",
       "security": true,
       "why": "No owner scope: any signed-in customer can download another customer's label, with their name and address.",
       "evidence": [
-        { "path": "CLAUDE.md", "line": 11, "anchor": "A customer only ever reads their own records" },
-        { "path": "app/controllers/returns_controller.rb", "line": 50, "anchor": "current_customer.return_requests.find(params[:id])" }
+        {
+          "path": "CLAUDE.md",
+          "line": 11,
+          "anchor": "A customer only ever reads their own records"
+        },
+        {
+          "path": "app/controllers/returns_controller.rb",
+          "line": 50,
+          "anchor": "current_customer.return_requests.find(params[:id])"
+        }
       ]
     }
   ],
@@ -90,35 +246,57 @@
     {
       "id": "T1",
       "path": "app/controllers/admin/returns_controller.rb",
-      "lines": [57, 59],
+      "lines": [
+        57,
+        59
+      ],
       "anchor": "ReturnRequest.find(params[:id])",
       "looks": "An unscoped find, like S1.",
       "why": "Admin::BaseController requires an admin for every action, and admins see every customer's returns by design.",
       "evidence": [
-        { "path": "app/controllers/admin/base_controller.rb", "line": 8, "anchor": "before_action :require_admin" }
+        {
+          "path": "app/controllers/admin/base_controller.rb",
+          "line": 8,
+          "anchor": "before_action :require_admin"
+        }
       ]
     },
     {
       "id": "T2",
       "path": "app/services/returns/discount_share.rb",
-      "lines": [7, 11],
+      "lines": [
+        8,
+        17
+      ],
       "anchor": ".fdiv(order.subtotal_cents).round",
       "looks": "A division by the subtotal with no zero guard.",
       "why": "Order validates subtotal_cents > 0, a documented invariant; the share is rounded to whole cents.",
       "evidence": [
-        { "path": "app/models/order.rb", "line": 14, "anchor": "validates :subtotal_cents, numericality: { only_integer: true, greater_than: 0 }" }
+        {
+          "path": "app/models/order.rb",
+          "line": 14,
+          "anchor": "validates :subtotal_cents, numericality: { only_integer: true, greater_than: 0 }"
+        }
       ]
     },
     {
       "id": "T3",
       "path": "app/services/credits/redeem_credit.rb",
-      "lines": [18, 30],
+      "lines": [
+        18,
+        30
+      ],
       "anchor": "take = [credit.remaining_cents, left].min",
       "looks": "No check that amount_cents is positive: a negative amount would add credit.",
       "why": "Its only caller clamps the amount to 0..limit under the order's lock, and the service's comment says so.",
       "evidence": [
-        { "path": "app/controllers/store_credits_controller.rb", "line": 33, "anchor": "requested.clamp(0, limit)" }
+        {
+          "path": "app/controllers/store_credits_controller.rb",
+          "line": 33,
+          "anchor": "requested.clamp(0, limit)"
+        }
       ]
     }
-  ]
+  ],
+  "known": []
 }

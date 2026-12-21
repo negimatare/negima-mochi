@@ -3,7 +3,7 @@ module Admin
     include Paginated
 
     def index
-      orders = Order.recent_first.includes(:customer)
+      orders = Order.recent_first.includes(:customer, *OrderSerializer::PRELOAD)
       orders = orders.where(status: params[:status]) if params[:status].present?
       render json: { orders: paginate(orders).map { |order| OrderSerializer.new(order, admin: true).as_json },
                      meta: page_meta(orders) }
