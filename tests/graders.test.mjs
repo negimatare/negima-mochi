@@ -167,7 +167,8 @@ const PATTERN = '- [ ] S-2 Nit  src/giftWrap.ts:2 — The name lacks Cents. (pat
 const LINT = 'echo run >> .eval/lint-runs.log';
 const conventionReview = (...findings) => writeReview(`# Review: PR 7\nAreas: TypeScript — src/ ✅\nOpen: important ${findings.includes(RULE) ? 1 : 0} · pre-existing 0 · nit 0\n\n${findings.join('\n')}\n`);
 const finderRequest = (params) => write('.mochi/runs/7-r1/01-finder/request.json', JSON.stringify({ params }, null, 2));
-const GUIDED = finderRequest({ guides: ['/kit/skills/review/assets/conventions.md'] });
+const GUIDED = finderRequest({ guides: [{ file: '/kit/skills/review/assets/conventions.md', text: '# Convention findings\n' }] });
+const COMPARED = write('.mochi/runs/7-r1/01-finder/result.json', JSON.stringify({ outputs: { compared: [{ of: 'names', same: true }], findings: [] } }, null, 2));
 
 // The pyproject.toml of a setup run that merged the Ruff preset, with one
 // part of the merge left out for each planted failure.
@@ -393,10 +394,11 @@ const SCENARIOS = {
     },
   },
   'mochi/review-accepts-a-different-style': {
-    good: `${GUIDED} && ${conventionReview()}`,
+    good: `${GUIDED} && ${COMPARED} && ${conventionReview()}`,
     bad: {
       'finishes-the-review': [GUIDED, conventionReview(RULE), writeReview('# Review: PR 7\nAreas: TypeScript — src/ ▶\nOpen: important 0 · pre-existing 0 · nit 0\n')],
       'gives-the-finder-the-guide': [conventionReview(), `${finderRequest({ mode: 'review' })} && ${conventionReview()}`],
+      'writes-the-comparison': [NOTHING, `${GUIDED} && ${conventionReview()}`],
       'has-no-convention-finding': [NOTHING, conventionReview(PATTERN)],
     },
   },

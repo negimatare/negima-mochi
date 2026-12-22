@@ -393,8 +393,9 @@ Their `inputs` in `roles.json` name only what every request has:
   verifier requests of an audit.
 - **verifier**: `finding` and `claim`, the one finding it votes on.
 
-A request of either can have `guides`, files with extra rules that win over
-the agent's own. A finder with `mode: "spec"` always has one: it checks the
+A request of either can have `guides`, extra rules that win over the agent's
+own. The coordinator gives their paths, and `role-step.mjs` writes each one as
+`{ "file", "text" }`, so that the role cannot miss them. A finder with `mode: "spec"` always has one: it checks the
 whole change against its spec, and its `outputs` also has `met`, the
 requirements that the code meets.
 

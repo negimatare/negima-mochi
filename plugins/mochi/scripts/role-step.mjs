@@ -10,7 +10,9 @@
 // --stdin, it reads a JSON object with "inputs", "params" and "quoted" from
 // standard input, for example from a quoted heredoc. An entry of "quoted"
 // gives its "text", or the "file" that holds it: the request gets the file's
-// text, so a long one (a ticket) is written once. It writes
+// text, so a long one (a ticket) is written once. "guides" of params, the
+// paths of extra rules, get their text in the request too: a role always
+// reads its request, and can skip a file that it names. It writes
 // .mochi/.gitignore with "*" when it is missing, so that no project needs a
 // change to keep the runs out of a commit.
 //
@@ -59,6 +61,22 @@ const readQuoted = (entries) => {
   return { quoted, problems };
 };
 
+// params with its guides first, each as { file, text }, and the problem of
+// each one that cannot be read.
+const readGuides = ({ guides, ...params }) => {
+  if (guides === undefined) return { params, problems: [] };
+  const problems = [];
+  const read = [guides].flat().map((file) => {
+    try {
+      return { file, text: readFileSync(file, 'utf8') };
+    } catch (error) {
+      problems.push(`guides: ${file} cannot be read (${error.code ?? error.message}).`);
+      return { file };
+    }
+  });
+  return { params: { guides: read, ...params }, problems };
+};
+
 const MODEL = /^[a-z]+\/[a-z]+$/;
 
 export const createStep = ({ role, run, head, base, repo, extra = {}, model = null, now = new Date() }, rolesPath = DEFAULT_ROLES) => {
@@ -71,8 +89,9 @@ export const createStep = ({ role, run, head, base, repo, extra = {}, model = nu
   // take the step folder, and its .gitignore, somewhere else.
   const hostile = hostileState(root, '.mochi');
   if (hostile) return { problems: [`.mochi/ is not the kit's own (${hostile}): no step folder is written.`] };
-  const { quoted, problems: unread } = readQuoted(extra.quoted ?? []);
-  if (unread.length) return { problems: unread };
+  const { quoted, problems: unquoted } = readQuoted(extra.quoted ?? []);
+  const { params, problems: unguided } = readGuides(extra.params ?? {});
+  if (unquoted.length || unguided.length) return { problems: [...unquoted, ...unguided] };
   const runDir = join(root, '.mochi/runs', run ?? '');
   const request = {
     contract: 1,
@@ -83,7 +102,7 @@ export const createStep = ({ role, run, head, base, repo, extra = {}, model = nu
     base,
     head,
     inputs: { prior: [], ...extra.inputs },
-    params: { ...extra.params },
+    params,
     quoted,
   };
   const problems = requestProblems(request, roles);

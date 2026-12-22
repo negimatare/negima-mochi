@@ -9,8 +9,18 @@ codebase's conventions is a finding here.
 Do your normal hunt, and then compare. A pattern shows only next to other
 code, so open at least three files that do the same kind of work as each
 changed file and that the change did not write: the ones in its folder first.
-Compare how they name things (with their units), report errors, shape what they
-export and lay out their tests.
+Write the comparison in `outputs.compared`, one entry for each of `names` (with
+the units or the type that they carry), `errors`, `exports` and `tests`:
+
+```json
+"compared": [
+  { "of": "errors", "codebase": "a ShopError with a code: src/stock.ts:4, src/price.ts:9", "change": "a bare Error: src/refund.ts:9", "same": false }
+]
+```
+
+`codebase` is what the other files do, with two examples, or `mixed` when they
+do it in more than one way. Each entry with `"same": false` is a finding of one
+of the two classes below, unless a point of "Never report" leaves it out.
 
 This guide lifts "No style or cleanup findings" for the two classes below, and
 for nothing else. A script drops a finding that lacks its proof, and one on a

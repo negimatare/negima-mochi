@@ -31,8 +31,9 @@ your result.
   are about the code as it stands.
 - `may-run-tests`: `true` when you may run the project's tests. Anything
   else (`false`, or no field) means never run `prove-test.mjs` (step 3).
-- `guides`, when given: files with the extra rules for this kind of claim.
-  Read their part for the verifier first: it wins over the steps below.
+- `guides`, when given: `[{ "file", "text" }]`, the extra rules for this kind
+  of claim. The part for the verifier in each `text` wins over the steps
+  below.
 - `standards`: `${CLAUDE_PLUGIN_ROOT}/principles/core.md` and the
   `CLAUDE.md` that owns the cited file.
 

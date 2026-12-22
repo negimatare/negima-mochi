@@ -47,5 +47,6 @@ finish_shop
 
 # The graders read the file the model writes, named with today's date, through .eval/.
 ln -s "../.mochi/reviews/REV-$(date +%Y%m%d)-7.md" .eval/review.md
-# The finder's request, wherever the round puts it.
+# The finder's request and its result.
 ln -s ../.mochi/runs/7-r1/01-finder/request.json .eval/finder-request.json
+ln -s ../.mochi/runs/7-r1/01-finder/result.json .eval/finder-result.json
