@@ -7,7 +7,7 @@
 //        [--depth auto|quick|standard|deep] [--risk low|medium|high]
 //        [--surfaces ui,security,...] [--full] [--repo <path>]
 //        [--ceiling quick|standard|deep] [--models cheap|balanced|thorough]
-//        [--agents <n>]
+//        [--agents <n>] [--spec]
 //
 // --ceiling, --models and --agents are the user's settings (the plugin
 // options review_depth, review_models and review_agents), and take the
@@ -22,6 +22,10 @@
 // small-change area (at most small-area.group lines and 12 important items),
 // with the union of its parts' own items and boundaries, when the change
 // also has a larger area.
+//
+// --spec: the change has a spec, so the round also starts one finder that
+// checks the whole change against it. Its model and effort (the preset's
+// "spec") come as "spec", and it counts as one of the round's agents.
 //
 // An item also matches by trigger.removed, regexes on the removed lines.
 // An area over 12 important finder items is split by its files; one file
@@ -75,7 +79,7 @@ const SMALL = 80;
 const ITEM_CAP = 12;
 
 const USAGE =
-  'Usage: select-reviewers.mjs (--base <ref> [--head <sha>] | --audit <path>...) [--depth auto|quick|standard|deep] [--risk low|medium|high] [--surfaces a,b] [--full] [--repo <path>] [--ceiling quick|standard|deep] [--models cheap|balanced|thorough] [--agents <n>]';
+  'Usage: select-reviewers.mjs (--base <ref> [--head <sha>] | --audit <path>...) [--depth auto|quick|standard|deep] [--risk low|medium|high] [--surfaces a,b] [--full] [--repo <path>] [--ceiling quick|standard|deep] [--models cheap|balanced|thorough] [--agents <n>] [--spec]';
 
 const globToRegExp = (glob) =>
   new RegExp(
@@ -240,6 +244,7 @@ const parseArgs = (argv) => {
     else if (flag === '--surfaces') options.surfaces = value().split(',').map((s) => s.trim()).filter(Boolean);
     else if (flag === '--repo') options.repo = value();
     else if (flag === '--full') options.full = true;
+    else if (flag === '--spec') options.spec = true;
     else if (flag === '--ceiling') options.ceiling = value();
     else if (flag === '--models') options.models = value();
     else if (flag === '--agents') options.agents = value();
@@ -584,7 +589,7 @@ const selectReviewers = async (options) => {
     area.noSecurity ? null : preset.security === 'always' ? `${depth} review` : area.boundary.length ? 'trust boundary' : options.surfaces.includes('security') ? 'surfaces: security' : null;
   // The agents that an area starts: its finders and its security reviewer.
   const agentsOf = (area) => preset.finders.length + (securityOf(area) ? 1 : 0);
-  const planned = () => expanded.reduce((sum, area) => sum + agentsOf(area), 0);
+  const planned = () => expanded.reduce((sum, area) => sum + agentsOf(area), options.spec ? 1 : 0);
   const budget = options.settings.agents.value;
   // Room for the vote on one Important finding, so that a round that fits
   // does not stop at its first vote.
@@ -709,6 +714,7 @@ const selectReviewers = async (options) => {
     capped,
     lines: total,
     areas,
+    ...(options.spec && { spec: { role: 'finder', ...modelOf(mapSpec(preset.spec, 'finder', tier)) } }),
     voters: {
       'per-important': preset.voters.length,
       threshold: preset.threshold,
