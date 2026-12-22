@@ -3,6 +3,8 @@
 //
 //   addedLines(diffText)   → Map<path, Map<line number, text>>
 //   removedLines(diffText) → Map<path, Map<old line number, text>>
+//   shownLines(diffText)   → Map<path, Set<line number>>: the added and the
+//                            context lines, by their number in the new file
 //   numbered(diffText)     → the diff with each body line's number in the
 //                            new file in front of it
 //   newLineAt(diffText, position, path) → the new-file line of the diff's
@@ -133,6 +135,15 @@ const parse = (diff) => {
 
 export const addedLines = (diff) => parse(diff).files;
 export const removedLines = (diff) => parse(diff).removed;
+export const shownLines = (diff) => {
+  const shown = new Map();
+  for (const { path, new: line } of walk(diff).body) {
+    if (!path || line === null) continue;
+    if (!shown.has(path)) shown.set(path, new Set());
+    shown.get(path).add(line);
+  }
+  return shown;
+};
 
 // The diff with each body line's new-file number in front: a plain diff is
 // numbered, a numbered one is printed again as it is.

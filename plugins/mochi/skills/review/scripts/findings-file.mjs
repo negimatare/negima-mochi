@@ -29,7 +29,10 @@
 //   area <name> --state pending|current|done|out
 //   merge --round <n> <step folder>...
 //        merges the findings of finder and security-reviewer results
-//        (result.json, with the area and the diff from request.json)
+//        (result.json, with the area and the diff from request.json). A
+//        finder with params.mode "spec" also gives the requirements that are
+//        met, kept in the file: now-met names each open spec finding whose
+//        requirement is one of them
 //   tool --round <n> --area <name> --path <p> [--line <n>] --claim <text>
 //        --evidence <command and exit code> [--class <c>]
 //        a lint or typecheck failure on a line the change adds: one
@@ -77,15 +80,21 @@
 //        verdict needs a changed path, and every changed path committed
 //   open [--tag important|pre-existing|nit] [--area <name>]
 //   render
-//   comments --pr <n> [--ids <id,id>]
-//        the inline comments, one per finding, as JSON; the coordinator
-//        posts them after approval
+//   comments --pr <n> [--ids <id,id>] [--head <sha>]
+//        one comment per finding, as JSON; the coordinator posts them after
+//        approval. comments can go inline: their line is in the diff of the
+//        pull request, whose last pushed commit is --head (HEAD without it).
+//        body has the others (no file, no line, or a line outside the diff):
+//        GitHub refuses a whole review for one such inline comment
 //   posted <finding id>... --comment <url>
 //
 // Each command prints JSON (render prints the Markdown path). A command that
 // breaks a rule exits 1 with the reason and changes nothing; wrong arguments
 // exit 2. The rules:
 // - IDs are the area's initial plus a number, and never change.
+// - A spec finding (class spec.*) may have no path. It is the same finding as
+//   another only by its requirement, never pre-existing, and outside the nit
+//   cap.
 // - A finding is never deleted: a refuted one becomes "dropped".
 // - A finding awaiting its vote counts as open, and blocks.
 // - A .mochi/ or .mochi/reviews/ that git tracks anything in (in any
@@ -102,7 +111,7 @@ import { closeSync, copyFileSync, existsSync, mkdtempSync, openSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addedLines, newLineAt } from './diff-lines.mjs';
+import { addedLines, newLineAt, shownLines } from './diff-lines.mjs';
 import { agentsSince, byRole } from '../../../scripts/cost-line.mjs';
 import { ensureState, hostileState } from '../../../scripts/state-dirs.mjs';
 import { mapSpec, readSetting } from './review-settings.mjs';
@@ -238,22 +247,33 @@ const citedLines = (finding) => {
   return [...lines];
 };
 const near = (a, b) => citedLines(a).some((line) => citedLines(b).some((other) => Math.abs(line - other) <= NEAR));
-const same = (a, b) => a.path === b.path && a.class === b.class;
+const plainText = (value) => {
+  let text = String(value ?? '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+  while (text.endsWith('.') || text.endsWith('!')) text = text.slice(0, -1).trimEnd();
+  return text;
+};
+const isSpec = (finding) => String(finding.class).startsWith('spec.');
+// What a finding is about, for a class where the path and the line do not
+// say it; null for every other class.
+const identityOf = (finding) => (isSpec(finding) ? `spec: ${plainText(finding.requirement ?? finding.claim)}` : null);
+const same = (a, b) => {
+  const [one, two] = [identityOf(a), identityOf(b)];
+  if (one !== null || two !== null) return one === two;
+  return a.path === b.path && a.class === b.class;
+};
+// Whether two findings that are the same also point at the same place: an
+// identity stands for the place.
+const samePlace = (a, b) => identityOf(a) !== null || near(a, b);
 // Two reports in one merge become one finding only when the class says what
 // the bug is: two `other` findings are two. Across rounds, `same` still
 // matches an `other` finding with its earlier self (a repeat, a skip).
 const mergeable = (a, b) => same(a, b) && a.class !== 'other';
 // An earlier `other` finding is the same one only at a near line with the
 // same claim: its class says nothing, so a skip of one never hides another.
-const claimText = (finding) => {
-  let text = String(finding.claim ?? '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
-  while (text.endsWith('.') || text.endsWith('!')) text = text.slice(0, -1).trimEnd();
-  return text;
-};
 // Two `other` findings that both cite no line are near each other.
 const nearOrLineless = (a, b) => near(a, b) || (!citedLines(a).length && !citedLines(b).length);
 const sameEarlier = (earlier, finding) =>
-  same(earlier, finding) && (finding.class !== 'other' || (nearOrLineless(earlier, finding) && claimText(earlier) === claimText(finding)));
+  same(earlier, finding) && (finding.class !== 'other' || (nearOrLineless(earlier, finding) && plainText(earlier.claim) === plainText(finding.claim)));
 
 // The initial of the area's folder ("TypeScript — server/" gives S), else of
 // its name.
@@ -311,7 +331,8 @@ const nextOf = (data, finding, preset) => {
   return { voters, models: verifierModels(data, preset.voters.slice(cast, cast + voters)) };
 };
 const awaitingVote = (finding) => finding.state === 'open' && needsVote(finding) && finding.votes?.decided !== 'confirmed';
-const summary = (finding) => `${finding.path}:${finding.line ?? '?'} ${finding.class}: ${finding.claim}`;
+const summary = (finding) => `${finding.path ?? 'no file'}:${finding.line ?? '?'} ${finding.class}: ${finding.claim}`;
+const whereOf = (finding) => (finding.path ? `${finding.path}${finding.line ? `:${finding.line}` : ''}` : 'no file');
 
 // The line count of a file in the reviewed tree: the head's copy when the
 // review has one, else the working tree. Null for a path that is not there,
@@ -374,7 +395,7 @@ const stepFiles = (given) => {
 // can be dropped, by found-by then order: a nit already handed out stays.
 const capNits = (data, n, fresh) => {
   const cap = PRESETS['nit-cap'];
-  const nits = data.findings.filter((finding) => finding.round === n && finding.tag === 'nit' && finding.state === 'open');
+  const nits = data.findings.filter((finding) => finding.round === n && finding.tag === 'nit' && finding.state === 'open' && !isSpec(finding));
   const kept = nits.filter((finding) => !fresh.includes(finding.id));
   const ordered = nits.filter((finding) => fresh.includes(finding.id)).sort((a, b) => b['found-by'] - a['found-by'] || data.findings.indexOf(a) - data.findings.indexOf(b));
   const over = ordered.slice(Math.max(0, cap - kept.length));
@@ -383,6 +404,30 @@ const capNits = (data, n, fresh) => {
     finding.dropped = `over the nit cap of ${cap} for round ${n}`;
   }
   return over.map((finding) => finding.id);
+};
+
+// The result of a round's spec check: the requirements that are met, each
+// with its evidence, and the sources that they come from.
+const specOf = (n, request, result) => ({
+  round: n,
+  sources: request.params.sources ?? [],
+  met: (result.outputs?.met ?? []).map((entry) => (typeof entry === 'string' ? { requirement: entry, evidence: null } : { requirement: entry.requirement, evidence: entry.evidence ?? null })),
+});
+const isMet = (data, finding) => data.spec.met.some((entry) => plainText(entry.requirement) === plainText(finding.requirement ?? finding.claim));
+
+// The "Spec:" line: how many requirements are met, and the findings of the
+// others. A requirement counts once, by its last finding. One that the vote
+// refuted is "not confirmed": the vote did not say that it is met.
+const specLine = (data) => {
+  const last = new Map(data.findings.filter((finding) => isSpec(finding) && !isMet(data, finding)).map((finding) => [identityOf(finding), finding]));
+  const stateOf = (finding) => {
+    if (finding.state === 'open') return finding.class.slice('spec.'.length);
+    return finding.state === 'dropped' ? 'not confirmed' : finding.state;
+  };
+  const groups = new Map();
+  for (const finding of last.values()) groups.set(stateOf(finding), [...(groups.get(stateOf(finding)) ?? []), finding.id]);
+  const counts = [`${data.spec.met.length} met`, ...[...groups].map(([state, ids]) => `${ids.length} ${state} (${ids.join(', ')})`)];
+  return `Spec: ${data.spec.sources.join(', ') || 'given'} — ${counts.join(', ')}`;
 };
 
 // Persona names are for display only: a persona.mjs that fails to load
@@ -484,6 +529,7 @@ const commands = {
     const diffTexts = new Map();
     const countOf = audit ? () => null : lineCountIn(context.root, data.head ?? null);
     const lines = [];
+    let spec = null;
     positional.forEach((given, source) => {
       const { folder, request, result } = stepFiles(given);
       if (!['finder', 'security-reviewer'].includes(request.role)) throw new RuleError(`${folder}: role ${request.role} is not a finder or the security reviewer`);
@@ -493,6 +539,7 @@ const commands = {
       }
       const area = typeof request.params?.area === 'string' ? request.params.area : request.params?.area?.name;
       if (!area) throw new RuleError(`${folder}: the request names no area`);
+      if (request.params?.mode === 'spec') spec = specOf(n, request, result);
       const diffPath = request.params?.diff ? (isAbsolute(request.params.diff) ? request.params.diff : resolve(request.repo ?? '.', request.params.diff)) : null;
       if (!audit && diffPath && !diffs.has(diffPath)) {
         const text = existsSync(diffPath) ? readFileSync(diffPath, 'utf8') : null;
@@ -500,7 +547,7 @@ const commands = {
         diffs.set(diffPath, text === null ? null : addedLines(text));
       }
       for (const given of result.outputs?.findings ?? []) {
-        if (!given.path || !given.class || !given.claim) throw new RuleError(`${folder}: a finding needs path, class and claim`);
+        if ((!given.path && !isSpec(given)) || !given.class || !given.claim) throw new RuleError(`${folder}: a finding needs path, class and claim`);
         const { finding, change: moved } = audit ? { finding: given, change: null } : guardLine(given, diffPath ? diffTexts.get(diffPath) : null, countOf);
         if (moved) lines.push({ folder, finding: summary(finding), cited: moved.from, line: moved.to });
         incoming.push({ ...finding, area, source, security: request.role === 'security-reviewer', added: audit ? null : (change ?? (diffPath ? diffs.get(diffPath) : null)) });
@@ -512,7 +559,7 @@ const commands = {
     for (const finding of incoming) {
       // Two findings of one role are two findings: only another role's
       // report of the same bug merges into it.
-      const group = groups.find((entry) => mergeable(entry.first, finding) && near(entry.first, finding) && !entry.sources.has(finding.source));
+      const group = groups.find((entry) => mergeable(entry.first, finding) && samePlace(entry.first, finding) && !entry.sources.has(finding.source));
       if (group) {
         group.sources.add(finding.source);
         if (finding.claim !== group.first.claim) group.merged.push(finding);
@@ -522,18 +569,24 @@ const commands = {
       } else groups.push({ first: { ...finding }, sources: new Set([finding.source]), merged: [] });
     }
 
+    let nowMet = [];
+    if (spec) {
+      data.spec = spec;
+      nowMet = data.findings.filter((finding) => finding.state === 'open' && isSpec(finding) && isMet(data, finding)).map((finding) => finding.id);
+    }
+
     const added = [];
     const dropped = [];
     const merged = [];
     for (const { first, sources, merged: others } of groups) {
       const cited = first.added?.get(first.path);
       const tag =
-        first.hint === 'nit' ? 'nit' : first.added && first.line && !(cited && cited.has(first.line)) ? 'pre-existing' : 'important';
+        first.hint === 'nit' ? 'nit' : !isSpec(first) && first.added && first.line && !(cited && cited.has(first.line)) ? 'pre-existing' : 'important';
       // Only findings that came before this merge: one finder's two findings
       // are not repeats of each other.
       const earlier = data.findings.filter((finding) => sameEarlier(finding, first) && !added.includes(finding.id));
       const skipped = earlier.find((finding) => finding.state === 'skipped' && RANK[tag] <= RANK[finding.tag]);
-      const open = earlier.find((finding) => finding.state === 'open' && near(finding, first));
+      const open = earlier.find((finding) => finding.state === 'open' && samePlace(finding, first));
       const reason = skipped
         ? `matches skipped ${skipped.id}`
         : open
@@ -556,8 +609,9 @@ const commands = {
         id: nextId(data, first.area),
         area: first.area,
         class: first.class,
-        path: first.path,
+        path: first.path ?? null,
         line: first.line ?? null,
+        ...(isSpec(first) && { requirement: first.requirement ?? first.claim }),
         ...(first['line-from'] !== undefined && { 'line-from': first['line-from'] }),
         ...(first['line-note'] !== undefined && { 'line-note': first['line-note'] }),
         instances: first.instances ?? [],
@@ -591,7 +645,7 @@ const commands = {
       const finding = data.findings.find((entry) => entry.id === id);
       dropped.push({ finding: summary(finding), reason: finding.dropped });
     }
-    return { data, output: { round: n, added, dropped, merged, lines, 'results-not-done': notDone } };
+    return { data, output: { round: n, added, dropped, merged, lines, 'results-not-done': notDone, ...(spec && { 'now-met': nowMet }) } };
   },
 
   tool(data, { flags }) {
@@ -655,7 +709,7 @@ const commands = {
           // file from before review_models has no tier: cheap.
           ...nextOf(data, finding, preset),
           threshold: finding.votes.threshold,
-          finding: { id: finding.id, path: finding.path, line: finding.line, ...(finding['line-note'] && { 'line-note': finding['line-note'] }), claim: finding.claim, evidence: finding.evidence },
+          finding: { id: finding.id, path: finding.path, line: finding.line, ...(finding['line-note'] && { 'line-note': finding['line-note'] }), claim: finding.claim, evidence: finding.evidence, ...(finding.requirement && { class: finding.class, requirement: finding.requirement }) },
         })),
       },
     };
@@ -689,7 +743,8 @@ const commands = {
       const verdict = clear ? result.verdict : 'REFUTED';
       let tag = TAGS.includes(result.outputs?.tag) ? result.outputs.tag : finding.tag;
       // An audit reads the code as it stands: every finding was there before.
-      if (data.kind === 'audit' && tag === 'pre-existing') tag = 'important';
+      // So was the code of an unmet requirement: the change should have met it.
+      if ((data.kind === 'audit' || isSpec(finding)) && tag === 'pre-existing') tag = 'important';
       finding.votes.list.push({ step: folder, verdict, tag, reason: clear ? (result.outputs?.reason ?? result.summary ?? null) : `unclear (${result.status}), counted as refuted` });
       finding.votes[verdict === 'CONFIRMED' ? 'confirmed' : 'refuted']++;
       touched.add(finding);
@@ -810,9 +865,9 @@ const commands = {
       if (!finding) throw new RuleError(`no finding ${id}`);
       if (finding.state !== 'open') throw new RuleError(`${id} is ${finding.state}${finding.dropped ? ` (${finding.dropped})` : ''}`);
       if (awaitingVote(finding)) throw new RuleError(`${id} awaits its vote`);
-      const { class: cls, tag, security, path, line, claim, consequence, evidence, fix, instances } = finding;
+      const { class: cls, tag, security, path, line, requirement, claim, consequence, evidence, fix, instances } = finding;
       const votes = (finding.votes?.list ?? []).map(({ verdict, reason }) => ({ verdict, reason }));
-      return { id, class: cls, tag, security, path, line, claim, consequence, evidence, fix, instances, votes };
+      return { id, class: cls, tag, security, path, line, ...(requirement && { requirement }), claim, consequence, evidence, fix, instances, votes };
     });
     return { output: { file: context.file, findings } };
   },
@@ -890,8 +945,8 @@ const commands = {
     const label = (finding) => `${finding.tag[0].toUpperCase()}${finding.tag.slice(1)}${finding.security ? ' (security)' : ''}`;
     const line = (finding) => {
       const box = finding.state === 'fixed' ? '[x]' : finding.state === 'open' ? '[ ]' : '[~]';
-      const where = `${finding.path}${finding.line ? `:${finding.line}` : ''}`;
-      let text = `- ${box} ${finding.id} ${label(finding)}  ${where} — ${finding.claim}${finding.fix ? ` Fix: ${finding.fix}` : ''}`;
+      let text = `- ${box} ${finding.id} ${label(finding)}  ${whereOf(finding)} — ${finding.claim}${finding.fix ? ` Fix: ${finding.fix}` : ''}`;
+      if (finding.requirement) text += ` (requirement: "${finding.requirement}")`;
       if (finding['line-from'] !== undefined) text += ` (cited :${finding['line-from']}, a position in the diff)`;
       if (finding['line-note']) text += ` (${finding['line-note']})`;
       if (finding.state === 'open' && awaitingVote(finding)) text += ' (awaiting the vote)';
@@ -911,31 +966,36 @@ const commands = {
       ...reviewedBy(data, context),
       `Base: ${data.base} · Depth: ${data.depth} · Areas: ${areaNames.map((name) => `${name}${stateOf(name)}`).join(', ') || 'none yet'}`,
       `Open: important ${count('important')} · pre-existing ${count('pre-existing')} · nit ${count('nit')}`,
+      ...(data.spec ? [specLine(data)] : []),
     ];
     for (const name of areaNames) {
       const findings = data.findings.filter((finding) => finding.area === name);
       if (findings.length) parts.push('', `## ${name}`, ...findings.map(line));
     }
+    if (data.spec?.met.length) parts.push('', '## Requirements met', ...data.spec.met.map(({ requirement, evidence }) => `- ${requirement}${evidence ? ` (${evidence})` : ''}`));
     const target = context.file.replace(/\.json$/, '.md');
     writeFileSync(target, `${parts.join('\n')}\n`);
     return { output: target, plain: true };
   },
 
-  comments(data, { flags }) {
+  comments(data, { flags }, context) {
     if (data.kind === 'audit') throw new RuleError('comments is for a review, not an audit');
-    if (!flags.pr) throw new UsageError('comments --pr <n> [--ids <id,id>]');
+    if (!flags.pr) throw new UsageError('comments --pr <n> [--ids <id,id>] [--head <sha>]');
     const ids = flags.ids ? flags.ids.split(',').map((id) => id.trim()) : null;
     const unknown = (ids ?? []).filter((id) => !data.findings.some((finding) => finding.id === id));
     if (unknown.length) throw new RuleError(`no finding ${unknown.join(', ')}`);
     const chosen = data.findings.filter((finding) =>
       ids ? ids.includes(finding.id) && finding.state === 'open' : finding.state === 'open' && !awaitingVote(finding) && !finding.posted,
     );
-    const comments = chosen.map((finding) => ({
+    const head = flags.head ? commitOf(context.root, flags.head, '--head') : (data.head ?? 'HEAD');
+    const shown = context.shownIn(data.base, head);
+    const entries = chosen.map((finding) => ({
       id: finding.id,
       path: finding.path,
       line: finding.line,
       body: [
         `**${finding.tag[0].toUpperCase()}${finding.tag.slice(1)}${finding.security ? ' (security)' : ''}**: ${finding.claim}`,
+        finding.requirement && `Requirement: "${finding.requirement}"`,
         finding.consequence,
         finding.evidence && `Evidence: ${finding.evidence}`,
         finding.fix && `Fix: ${finding.fix}`,
@@ -944,7 +1004,8 @@ const commands = {
         .filter(Boolean)
         .join('\n\n'),
     }));
-    return { output: { pr: Number(flags.pr), comments } };
+    const inline = ({ path, line }) => Boolean(shown?.get(path)?.has(line));
+    return { output: { pr: Number(flags.pr), comments: entries.filter(inline), body: entries.filter((entry) => !inline(entry)) } };
   },
 
   posted(data, { flags, positional }) {
@@ -1058,6 +1119,17 @@ const changeLines = (root) => (base, head) => {
   }
 };
 
+// The lines that a pull request's diff shows on its new side, from the merge
+// base to its head, with the three context lines that GitHub shows. Null
+// when git cannot tell.
+const shownIn = (root) => (base, head) => {
+  try {
+    return shownLines(gitRaw(root, 'diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=3', '--end-of-options', `${commitOf(root, base, 'the base')}...${commitOf(root, head, 'the head')}`));
+  } catch {
+    return null;
+  }
+};
+
 const run = (argv, cwd = process.cwd()) => {
   const parsed = parse(argv);
   const handler = commands[parsed.command];
@@ -1110,7 +1182,7 @@ const run = (argv, cwd = process.cwd()) => {
   if (unsafe) throw new RuleError(`.mochi/ is not the kit's own (${unsafe}): no findings file is written`);
   return locked(target, () => {
     const data = file ? readJson(file) : null;
-    const context = { root, file: target, old, ignored: parsed.command === 'init' ? ignored() : undefined, changeLines: changeLines(root) };
+    const context = { root, file: target, old, ignored: parsed.command === 'init' ? ignored() : undefined, changeLines: changeLines(root), shownIn: shownIn(root) };
     const { data: changed, output, plain } = handler(data, parsed, context);
     if (changed) save(target, changed);
     if (moved && output && typeof output === 'object') output.moved = moved;
