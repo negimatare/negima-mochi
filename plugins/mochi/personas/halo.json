@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "halo",
+  "title": "Halo: Forerunner monitors and AIs",
+  "credit": "Halo is a trademark of Microsoft. No affiliation.",
+  "roles": {
+    "bar-raiser": { "name": "05-032 Mendicant Bias" },
+    "builder": { "name": "343 Guilty Spark" },
+    "finder": { "name": "117649 Despondent Pyre" },
+    "verifier": { "name": "031 Exuberant Witness" },
+    "security-reviewer": { "name": "000 Tragic Solitude" },
+    "tidier": { "name": "2401 Penitent Tangent" },
+    "committer": { "name": "859 Static Carillon" },
+    "pr-writer": { "name": "049 Abject Testament" },
+    "stacker": { "name": "686 Ebullient Prism" },
+    "intake": { "name": "Offensive Bias" },
+    "test-author": { "name": "Constructor" },
+    "approver": { "name": "the Didact" },
+    "scout": { "name": "Sentinel" },
+    "synthesizer": { "name": "the Librarian" },
+    "spec-writer": { "name": "the Master Builder" }
+  }
+}

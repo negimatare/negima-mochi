@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A persona pack: display names for role IDs, never part of a role's prompt",
+  "type": "object",
+  "required": ["format", "id", "title", "credit", "roles"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$" },
+    "title": { "$ref": "#/$defs/text" },
+    "credit": { "type": "string", "pattern": "^[^\\p{Cc}]{0,200}$" },
+    "roles": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["name"],
+        "additionalProperties": false,
+        "properties": { "name": { "$ref": "#/$defs/text" } }
+      }
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "pattern": "^[^\\p{Cc}]{1,60}$" }
+  }
+}

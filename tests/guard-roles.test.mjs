@@ -67,7 +67,7 @@ test("a read-only role never writes its request.json, also by a case variant", (
 });
 
 test('an agent with no step folder writes no file', () => {
-  const barRaiser = agent(DIR, 'mochi:05-032-mendicant-bias', 'Challenge .mochi/plans/x.md');
+  const barRaiser = agent(DIR, 'mochi:bar-raiser', 'Challenge .mochi/plans/x.md');
   blocks(write(barRaiser, join(DIR, '.mochi/plans/x.md')), /no step folder.*Put what you found in your reply/);
   blocks(write(barRaiser, join(FINDER, 'result.json')), /no step folder/, "even into a finder's folder");
 });
@@ -303,7 +303,7 @@ test('prove-test runs only with may-run-tests and a test line of the base CLAUDE
 });
 
 test('a read-only agent with no step folder still reads', () => {
-  const barRaiser = agent(SHOP, 'mochi:05-032-mendicant-bias', 'Challenge .mochi/plans/x.md');
+  const barRaiser = agent(SHOP, 'mochi:bar-raiser', 'Challenge .mochi/plans/x.md');
   passes(bash(barRaiser, 'git log --oneline -5 && cat CLAUDE.md'));
   blocks(bash(barRaiser, 'echo x > /tmp/plan-notes.md'), /no step folder/);
 });

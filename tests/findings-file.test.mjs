@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -1271,4 +1271,78 @@ test('judged records wrong on a confirmed finding as a disagreement, and refuses
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /is a security finding: only the user can close it as not-worth-it/);
   assert.equal(data(other.dir).findings[0].state, 'open');
+});
+
+// The step folders of a review round, as role-step writes them for the
+// findings file's run (<id>-r<n>).
+const roundStep = (dir, run, name, role, model) => {
+  const folder = join(dir, '.mochi/runs', run, name);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'request.json'), JSON.stringify({ contract: 1, role }));
+  writeFileSync(join(folder, 'spawn.json'), JSON.stringify({ created: '2026-12-21T10:00:00.000Z', model }));
+};
+const rendered = (dir, pack, ...args) => {
+  const result = spawnSync(process.execPath, [SCRIPT, 'render', ...args], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...ENV, HOME: tempDir('findings-home-'), MOCHI_PERSONA_PACK: pack },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+};
+const PACK_NAMES = ['sekiro', 'halo', 'sao-alicization'].flatMap((id) =>
+  Object.values(JSON.parse(readFileSync(fileURLToPath(new URL(`../plugins/mochi/personas/${id}.json`, import.meta.url)), 'utf8')).roles).map((role) => role.name),
+);
+
+test("a review's Markdown names its reviewers through the pack, and its JSON and the files that roles get keep role IDs", () => {
+  const { dir, id } = confirmed();
+  roundStep(dir, '42-r1', '01-finder', 'finder', 'sonnet/high');
+  roundStep(dir, '42-r1', '02-security-reviewer', 'security-reviewer', 'opus/high');
+  roundStep(dir, '42-r1', '03-verifier', 'verifier', 'sonnet/medium');
+  roundStep(dir, '42-r2', '01-finder', 'finder', 'sonnet/high');
+  // Not a review round: the fix round's builder and another review's finder.
+  roundStep(dir, '42-r1-fix', '01-builder', 'builder', 'sonnet/high');
+  roundStep(dir, '421-r1', '01-finder', 'finder', 'opus/medium');
+  const markdown = readFileSync(rendered(dir, 'sekiro', '--id', '42'), 'utf8');
+  assert.match(markdown, /^# Review: PR #42\nReviewed by: Ashina no Tengu · finder 2 \(sonnet\/high 2\), Ashina Gen'ichirō · security-reviewer 1 \(opus\/high\), Shinazu Hanbei · verifier 1 \(sonnet\/medium\)\nBase: /);
+  assert.match(readFileSync(rendered(dir, 'none', '--id', '42'), 'utf8'), /^Reviewed by: finder 2 \(sonnet\/high 2\), security-reviewer 1/m);
+  const json = readFileSync(fileOf(dir), 'utf8');
+  assert.match(json, /"findings"/);
+  assert.deepEqual(PACK_NAMES.filter((name) => json.includes(name)), []);
+  const init = ok(dir, 'init', '--id', '42', '--base', 'origin/main');
+  assert.match(init.file, /\.json$/);
+  assert.match(ok(dir, 'picked', '--id', '42', '--ids', id).file, /\.json$/);
+});
+
+test('a review with no round steps, and an audit, get no Reviewed by line', () => {
+  const dir = started();
+  assert.match(readFileSync(rendered(dir, 'sekiro', '--id', '42'), 'utf8'), /^# Review: PR #42\nBase: /);
+  sh(dir, 'git -c user.name=shop -c user.email=shop@example.invalid commit -q --allow-empty -m init');
+  ok(dir, 'init', '--kind', 'audit', '--id', 'src-checkout', '--title', 'src/checkout');
+  roundStep(dir, 'src-checkout-audit', '01-finder', 'finder', 'sonnet/high');
+  roundStep(dir, 'src-checkout-r1', '01-finder', 'finder', 'sonnet/high');
+  const audit = readFileSync(rendered(dir, 'sekiro', '--kind', 'audit', '--id', 'src-checkout'), 'utf8');
+  assert.match(audit, /src\/checkout/);
+  assert.doesNotMatch(audit, /Reviewed by|Ashina/);
+});
+
+test('a persona.mjs that fails to load stops no review command, and the render leaves out the names', () => {
+  const kit = tempDir('findings-kit-');
+  cpSync(fileURLToPath(new URL('../plugins/mochi', import.meta.url)), kit, { recursive: true, filter: (from) => !from.includes('/evals') });
+  writeFileSync(join(kit, 'scripts/persona.mjs'), "throw new Error('the pack code broke');\n");
+  const broken = (dir, ...args) => {
+    const result = spawnSync(process.execPath, [join(kit, 'skills/review/scripts/findings-file.mjs'), ...args], { cwd: dir, encoding: 'utf8', env: ENV });
+    assert.equal(result.status, 0, `${args[0]}: ${result.stderr}`);
+    return result.stdout.trim();
+  };
+  const dir = repo();
+  const init = JSON.parse(broken(dir, 'init', '--id', '42', '--base', 'origin/main', '--title', 'PR #42'));
+  assert.match(init.file, /\.json$/);
+  broken(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
+  assert.equal(data(dir).findings.length, 1);
+  roundStep(dir, '42-r1', '01-finder', 'finder', 'sonnet/high');
+  const markdown = readFileSync(broken(dir, 'render', '--id', '42'), 'utf8');
+  assert.match(markdown, /^# Review: PR #42\nBase: /);
+  assert.match(markdown, /S-1 Important/);
+  assert.doesNotMatch(markdown, /Reviewed by/);
 });

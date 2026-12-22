@@ -16,7 +16,20 @@ plugins.
 `/mochi:build` now runs a whole change in one session: the main session
 only coordinates, and a role does each heavy step.
 
+### Update
+
+- **The bar-raiser agent is now `mochi:bar-raiser`.** A `CLAUDE.md`, a
+  prompt or a setting that names `mochi:05-032-mendicant-bias` must use the
+  new name.
+
 ### mochi plugin
+
+- **Persona packs name the roles.** Each agent launch, the findings file
+  and the last line of a flow show a name next to each role, for example
+  `Ashina no Tengu · finder`. The new `persona_pack` option picks the pack:
+  `sekiro` (the default), `halo`, `sao-alicization`, or `none` for bare
+  role IDs. Your own packs go in `~/.config/negimatare/personas/`. A name
+  is for display only, so a role works the same in every pack.
 
 - **No `/clear` offers in a build.** The build goes on after you approve the
   plan, and after the last slice it reviews in the same session. It gives
@@ -36,6 +49,9 @@ only coordinates, and a role does each heavy step.
   A plan without the line makes the build ask you once, unless the plan
   already needs a split. A part that also waits for an event, for example
   a client upgrade, makes the build ask you once whether it happened.
+- **A plan splits above about 650 lines, not 400.** Build and plan suggest
+  `/mochi:split` when the slices' estimates add up to more than 650 lines.
+  The limit of six slices and the Ships line stay as they were.
 - **Review fixes run through the roles.** On your own change, the findings
   that you pick go to the builder in fix mode, which judges and fixes each
   one; the tidier and the committer follow, as for a slice. A script records

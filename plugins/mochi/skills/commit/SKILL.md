@@ -83,6 +83,9 @@ JSON
   - `guideline`: the path of the project's commit guideline, when its
     `CLAUDE.md` names one.
   - `push`: `true` only when the caller asks to push.
+  - `pull`: `false` when the caller says "no pull": a branch that was just
+    restacked has diverged from its upstream, and a pull would replay it
+    onto the old one.
   - `pr-open`: `true` when the caller or the user says that the branch has
     an open pull request.
   - `verified`: the builder step folder, when the caller names one

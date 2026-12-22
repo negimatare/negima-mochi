@@ -57,6 +57,12 @@
       "min": 3,
       "max": 40,
       "default": 12
+    },
+    "persona_pack": {
+      "type": "string",
+      "title": "Persona pack",
+      "description": "The names that the flows show next to each role, for display only: sekiro, halo, sao-alicization, none for bare role IDs, or the ID of your own pack in ~/.config/negimatare/personas/. A role behaves the same in every pack.",
+      "default": "sekiro"
     }
   }
 }
