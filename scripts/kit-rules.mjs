@@ -22,7 +22,7 @@ const SUBJECT_TAGS = {
   'mochi-react': 'architecture components forms i18n performance state testing conventions a11y',
   'mochi-python': 'architecture domain service-layer api-design openapi persistence testing conventions api-contract',
 };
-const SHARED_TAGS = ['core', 'smoke'];
+const SHARED_TAGS = ['core', 'smoke', 'opus'];
 // CONTRIBUTING gives the smoke tag to one case in these suites.
 const ONE_SMOKE = ['mochi', 'mochi-python'];
 // The case folders of each plugin: the eval suite, and the benchmarks that
