@@ -249,7 +249,7 @@ const latestRelease = async () => {
 };
 
 const isOlder = (installed, latest) => {
-  const [a, b] = [installed, latest].map((version) => version.split('.').map((part) => parseInt(part, 10) || 0));
+  const [a, b] = [installed, latest].map((version) => String(version).split('.').map((part) => parseInt(part, 10) || 0));
   const index = [0, 1, 2].find((i) => a[i] !== b[i]);
   return index !== undefined && a[index] < b[index];
 };

@@ -285,5 +285,9 @@ test('the version that ran is remembered, and only a newer one after it is an up
   writeFileSync(seen, JSON.stringify({ version: '1.1.0' }));
   assert.equal(mouth(), '⠐⠤⠤⠂');
   assert.equal(mouth(), '⠢⠔');
+  writeFileSync(seen, '{ "version": 7 }');
+  assert.equal(mouth(), '⠢⠔');
+  writeFileSync(seen, 'broken');
+  assert.equal(mouth(), '⠢⠔');
   assert.equal(JSON.parse(readFileSync(seen, 'utf8')).version, '1.2.0');
 });

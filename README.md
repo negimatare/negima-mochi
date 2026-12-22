@@ -140,14 +140,18 @@ The page also shows all links in a table.
 ## Automatic behaviour
 
 - Each session starts with the working principles in its context. A new
-  session, and one after `/clear`, shows a banner from one of the reviewer
-  monitors. To hide the banner, set `MOCHI_BANNER=0`.
-- The banner shows the version of each mochi plugin that is installed for the
-  project, on one line. When a newer release is on GitHub, a bold orange `↑`
-  follows each older plugin, and the end of the line shows the version of
-  that release, for example `↑ 1.x.y latest`. To get the latest release, the
-  banner sends one request to the GitHub API each 12 hours at most. To stop
-  this request, set `MOCHI_UPDATE_CHECK=0`.
+  session, and one after `/clear`, shows a banner with a random persona of
+  your `persona_pack` and its tagline. To hide the banner, set
+  `MOCHI_BANNER=0`.
+- Below the persona, the banner shows the branch. When the branch has a plan
+  in `.mochi/plans/`, it also shows the plan and the slice that the build
+  is at. In a terminal with fewer than 80 columns, the banner has no box and
+  leaves these lines and the update notice out.
+- The top border of the banner shows the version of each mochi plugin that is
+  installed for the project. When a newer release is on GitHub, the bottom
+  border shows it, for example `↑ 1.x.y is out`. To get the latest release,
+  the banner sends one request to the GitHub API each 12 hours at most. To
+  stop this request, set `MOCHI_UPDATE_CHECK=0`.
 - The principles set how Claude writes. The text that mochi owns, for
   example plans, commit messages and pull requests, is in
   [STE](https://www.asd-ste100.org/), in a UK English tone. A code comment is the
@@ -212,13 +216,16 @@ The page also shows all links in a table.
     Sonnet at high effort, `balanced` on Opus at medium, `thorough` on Opus
     at high. After an escalation, a retry can go one step up.
 - The `persona_pack` option (default `sekiro`) picks the names that the
-  flows show next to each role: `sekiro`, `halo`, `sao-alicization`, or
-  `none` for bare role IDs. Set it as you set the review options. A name is
+  banner and the flows show next to each role: `sekiro`, `halo`,
+  `sao-alicization`, or `none` for bare role IDs. Set it as you set the
+  review options. A name is
   for display only and never goes into a role's prompt, so a role works the
   same in every pack. To make your own pack, copy
   `plugins/mochi/personas/sekiro.json` to
   `~/.config/negimatare/personas/<id>.json`, then change its `id` and its
-  names. A role that it leaves out shows its role ID.
+  names. A role that it leaves out shows its role ID. The `tagline` of a role
+  and the `accent` colour of the pack (`#rrggbb`) are optional: the banner
+  shows them.
 - Each flow (build, review, refactor, fix-bug, pr) ends with one line: the
   agents it ran, by persona name, role and model, and the review depth.
 - Mochi keeps its plans, findings files and role steps in `.mochi/`, which
