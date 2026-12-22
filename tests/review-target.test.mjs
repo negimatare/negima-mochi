@@ -98,7 +98,10 @@ test('a pull request by another person names its base and its author', () => {
   gh['api user --jq .login'] = 'ana';
   assert.equal(target(dir, ['7'], gh).json.own, true);
   delete gh['api user --jq .login'];
-  assert.equal(target(dir, ['7'], gh).json.own, true, "gh api user fails: the pull request is the user's own");
+  assert.equal(target(dir, ['7'], gh).json.own, 'unknown', 'gh api user fails');
+  gh['api user --jq .login'] = 'ana';
+  gh[`pr view 7 --json ${FIELDS}`] = { ...gh[`pr view 7 --json ${FIELDS}`], author: null };
+  assert.equal(target(dir, ['7'], gh).json.own, 'unknown', 'gh gives no author');
   const merged = { [`pr view 7 --json ${FIELDS}`]: pr(7, 'release', 'recent-export', 'ana', 'MERGED') };
   assert.equal(target(dir, ['7'], merged).json.pr?.number, 7, 'a pull request named by number is the target, merged or not');
 });
