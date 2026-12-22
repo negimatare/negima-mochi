@@ -18,5 +18,6 @@ Step 7 of the review skill, with three differences:
   settings: for such a fork they can name the base repository, where the push
   makes a stray branch.
 - **With no push** (a no, a refusal or a fork that cannot take it), say that
-  the commits are only local, and offer the comments of step 8 for the
-  findings of this round, with `--ids`: the colleague's branch still has them.
+  the commits are only local, and offer the comments of step 8, with `--ids`,
+  for every finding that a fix round of this review fixed and that is not
+  pushed, from all its rounds: the colleague's branch still has them.

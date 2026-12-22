@@ -820,15 +820,47 @@ test('a convention finding without its proof is dropped with the reason, and the
   assert.match(markdown(dir), / \(pattern: src\/old\.ts:1, src\/old\.ts:5\)$/m);
 });
 
-test('one pattern from two finders is one finding when they share an example, and another pattern stays', () => {
+test('one pattern from two finders is one finding when both say what it is about, and a shared example alone joins nothing', () => {
   const dir = conventions();
-  const merged = merge(dir, 1, finder(dir, [pattern(4)]), finder(dir, [pattern(5, { cites: ['src/old.ts:8', 'src/old.ts:9'] }), pattern(4, { claim: 'Other words.', cites: ['src/old.ts:5', 'src/old.ts:7'] })]));
-  assert.deepEqual(data(dir).findings.map((entry) => [entry.line, entry['found-by']]), [[4, 2], [5, 1]]);
-  assert.equal(merged.merged.length, 1);
+  const names = pattern(4, { of: 'names' });
+  const exported = pattern(5, { of: 'exports', claim: 'A default export.' });
+  const merged = merge(dir, 1, finder(dir, [names]), finder(dir, [exported, { ...names, claim: 'Other words.', cites: ['src/old.ts:7', 'src/old.ts:8'] }]));
+  assert.deepEqual(data(dir).findings.map((entry) => [entry.of, entry['found-by']]), [['names', 2], ['exports', 1]]);
 
   ok(dir, 'answer', '--id', '42', merged.added[0], '--verdict', 'intentional', '--reason', 'on purpose', '--by', 'user');
-  const second = merge(dir, 2, finder(dir, [pattern(4), pattern(3, { claim: 'A third one.', cites: ['src/old.ts:2', 'src/old.ts:3'] })]));
+  ok(dir, 'answer', '--id', '42', merged.added[1], '--verdict', 'fixed', '--reason', 'named it');
+  const second = merge(dir, 2, finder(dir, [names, exported]));
   assert.deepEqual([second.dropped.map(({ reason }) => reason), second.added.length], [[`matches skipped ${merged.added[0]}`], 1]);
+});
+
+test('without what it is about, a pattern is the same only with the same claim', () => {
+  const dir = conventions();
+  merge(dir, 1, finder(dir, [pattern(4)]), finder(dir, [pattern(5, { claim: 'Other words.' }), pattern(4)]));
+  assert.deepEqual(data(dir).findings.map((entry) => [entry.line, entry['found-by']]), [[4, 2], [5, 1]]);
+});
+
+test('an open rule that is broken again takes the new place, and a posted one gets a new finding for it', () => {
+  const dir = conventions();
+  const inB = (line) => rule(line, ERRORS, { path: 'src/b.ts' });
+  const [id] = merge(dir, 1, finder(dir, [rule(2, ERRORS, { hint: 'nit' })])).added;
+
+  const second = merge(dir, 2, finder(dir, [inB(3), rule(3, ERRORS)]));
+  assert.deepEqual([second.added, second['new-places']], [[], [{ id, places: ['src/b.ts:3'] }]]);
+  assert.match(markdown(dir), /src\/a\.ts:2 — .* \(also at src\/b\.ts:3\) \(rule: CLAUDE\.md:2\)/);
+  assert.match(ok(dir, 'comments', '--id', '42', '--pr', '42').comments[0].body, /^Also at: src\/b\.ts:3$/m);
+
+  ok(dir, 'posted', '--id', '42', id, '--comment', 'https://example.com/shop/pull/42#c1');
+  const third = merge(dir, 3, finder(dir, [inB(9), inB(4)]));
+  const fresh = data(dir).findings.at(-1);
+  assert.deepEqual([third.added, third['new-places'], fresh.path, fresh.line], [[fresh.id], undefined, 'src/b.ts', 9]);
+});
+
+test("a rule is found in the base's REVIEW.md, by an absolute path, and from any line of its list item or paragraph", () => {
+  const dir = conventions();
+  sh(dir, 'git switch -q main && printf "# Review\\n\\nNever log an address,\\nnot even in a test.\\n\\n- Test each guard,\\n  with one case.\\n" > REVIEW.md && git add -A && git commit -qm rules && git switch -q feat/x');
+  const cited = (cite, line) => rule(line, cite, { path: 'src/b.ts' });
+  merge(dir, 1, finder(dir, [cited('REVIEW.md:4', 2), cited(`${realpathSync(dir)}/CLAUDE.md:3`, 5)]), finder(dir, [cited('REVIEW.md:3', 2), cited('REVIEW.md:7', 8)]));
+  assert.deepEqual(data(dir).findings.map((entry) => [entry.cites, entry['found-by']]), [[['REVIEW.md:3'], 2], [[MONEY], 1], [['REVIEW.md:6'], 1]]);
 });
 
 test('convention nits have a cap of their own: 4 nits and 3 convention nits keep 3 and 2', () => {

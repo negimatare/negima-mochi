@@ -9,12 +9,12 @@ codebase's conventions is a finding here.
 Do your normal hunt, and then compare. A pattern shows only next to other
 code, so open at least three files that do the same kind of work as each
 changed file and that the change did not write: the ones in its folder first.
-Write the comparison in `outputs.compared`, one entry for each of `names` (with
-the units or the type that they carry), `errors`, `exports` and `tests`:
+Write the comparison in `outputs.compared`, one entry for each of `names`,
+`errors`, `exports` and `tests`:
 
 ```json
 "compared": [
-  { "of": "errors", "codebase": "a ShopError with a code: src/stock.ts:4, src/price.ts:9", "change": "a bare Error: src/refund.ts:9", "same": false }
+  { "of": "exports", "codebase": "one default export: src/routes/login.ts:12, src/routes/search.ts:8", "change": "three named exports: src/routes/profile.ts:3", "same": false }
 ]
 ```
 
@@ -35,7 +35,8 @@ line that the change does not add.
   has a cost that you name in `consequence`; else `nit`.
 - **`convention.pattern`**: the change does something in another way than the
   codebase clearly does it. `cites` has two or more examples as `path:line`,
-  from code that this change did not write. Its `hint` is always `nit`.
+  from code that this change did not write, and `of` is the entry of the
+  comparison that it comes from. Its `hint` is always `nit`.
   Search for code that does it the other way before you report it: when you
   find some, the codebase has no pattern, and there is no finding.
 
@@ -53,15 +54,15 @@ the change does and what the rule or the pattern asks.
 ```json
 {
   "class": "convention.rule",
-  "path": "src/refund.ts",
-  "line": 9,
-  "cites": ["CLAUDE.md:14"],
-  "claim": "The refund throws a bare Error; the rule asks for a ShopError with a code.",
-  "consequence": "The API answers 500 in place of the error's own code.",
-  "evidence": "src/refund.ts:9 throws new Error; CLAUDE.md:14 has the rule",
-  "fix": "Throw a ShopError with the code refund-too-large.",
+  "path": "src/import/users.ts",
+  "line": 31,
+  "cites": ["docs/logging.md:14"],
+  "claim": "The import writes the e-mail address to the log; the rule says never to log personal data.",
+  "consequence": "Addresses stay in the log archive, which nobody can clean.",
+  "evidence": "src/import/users.ts:31 logs user.email; docs/logging.md:14 has the rule",
+  "fix": "Log the user's ID.",
   "hint": "important",
-  "instances": ["src/refund.ts:9"]
+  "instances": ["src/import/users.ts:31"]
 }
 ```
 

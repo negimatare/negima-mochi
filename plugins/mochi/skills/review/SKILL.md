@@ -155,8 +155,8 @@ tidier's and the gate's.
 
 Run them on a colleague's pull request as on the user's own, with no question.
 A command that fails because a package is not installed, for example one that
-the change adds, is one line in the report, not a finding. Ask before you
-install anything.
+the change adds, is one line in the report, not a finding. Any other error in
+the same output still counts as below. Ask before you install anything.
 
 A typecheck or lint command that fails on a line that the change adds or
 changes is one Important finding from the tool:
@@ -278,6 +278,8 @@ whose requirement the code now meets: record each one with
 `findings-file.mjs answer --id <id> <finding id> --verdict fixed --reason "met since round <n>"`.
 Its `not-mentioned` names the open and skipped ones whose requirement the
 check did not have at all: they stay as they are, and the report says so.
+Its `new-places` names each open rule finding that now also has a new place:
+name the place in the report.
 
 **The vote.** Run `findings-file.mjs candidates --id <id> --round <n> --agents '${user_config.review_agents}'`.
 Add its `agents.voters` (the most verifiers the vote can start: every
@@ -472,7 +474,10 @@ the open findings on it as inline comments, or the ones that the user
 picks. In autonomous mode too, post nothing without a yes. Get them with
 `findings-file.mjs comments --id <id> --pr <n> --head <sha> [--ids <id,id>]`,
 with the pull request's last pushed commit
-(`gh pr view <n> --json headRefOid --jq .headRefOid`). Open the
+(`gh pr view <n> --json headRefOid --jq .headRefOid`). First run
+`git fetch <the base repository's remote> refs/pull/<n>/head`: the author can
+have pushed since the review started, also from a fork. When the fetch fails,
+go on with a commit that is already here. Open the
 code of each nit it includes and confirm it, as nits get no vote, and leave
 out one that does not hold. Show the user every comment, and post them only after they
 approve, even when they asked for the comments themselves. Post them as one
