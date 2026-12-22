@@ -299,9 +299,9 @@ a `requirement` also gets `guides: ["${CLAUDE_SKILL_DIR}/assets/spec-check.md"]`
 and `spec` (the saved files of step 1), and its `diff` is the spec check's. A
 claim of class `convention.rule` gets
 `guides: ["${CLAUDE_SKILL_DIR}/assets/conventions.md"]`. Launch
-every verifier in one message, as `mochi:verifier`,
-each on its own `model` and `effort`, and run `role-result-check.mjs` on
-each. Record the folders whose check passed, and only those, with
+every verifier in one message, as `mochi:verifier`, with the label that
+`role-step.mjs` printed, each on its own `model` and `effort`, and run
+`role-result-check.mjs` on each. Record the folders whose check passed, and only those, with
 `--lost` naming the findings of the folders that failed it:
 
 `node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs vote --id <id> --round <n> [--lost <id,id>] <step folder>...`

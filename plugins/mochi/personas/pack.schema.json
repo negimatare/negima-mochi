@@ -9,13 +9,14 @@
     "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$" },
     "title": { "$ref": "#/$defs/text" },
     "credit": { "type": "string", "pattern": "^[^\\p{Cc}]{0,200}$" },
+    "accent": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
     "roles": {
       "type": "object",
       "additionalProperties": {
         "type": "object",
         "required": ["name"],
         "additionalProperties": false,
-        "properties": { "name": { "$ref": "#/$defs/text" } }
+        "properties": { "name": { "$ref": "#/$defs/text" }, "tagline": { "$ref": "#/$defs/text" } }
       }
     }
   },

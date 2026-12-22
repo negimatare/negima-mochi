@@ -5,18 +5,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { columnsOf, drawBanner, faceOf, kitRoles, pickPersona } from '../plugins/mochi/scripts/banner.mjs';
+import { resolvePack } from '../plugins/mochi/scripts/persona.mjs';
 
 const BANNER = fileURLToPath(new URL('../plugins/mochi/scripts/banner.mjs', import.meta.url));
 const FETCH_STUB = new URL('./fetch-stub.mjs', import.meta.url).href;
-const ARROW = '↑';
 const CACHE = 'negima-mochi-latest-release.json';
 
-// A temp plugin root at 1.2.0, project, config and data folder, so that no
-// test reads the machine's own state. A test that sets no STUB_TAG seeds a
+// A temp plugin root at 1.2.0, project, config, data and home folder, so that
+// no test reads the machine's own state. A test that sets no STUB_TAG seeds a
 // fresh cache, so it makes no request.
 const setUp = ({ cache, installed } = {}) => {
   const root = mkdtempSync(join(tmpdir(), 'banner-test-'));
-  const dirs = Object.fromEntries(['plugin', 'project', 'config', 'data'].map((name) => [name, join(root, name)]));
+  const dirs = Object.fromEntries(['plugin', 'project', 'config', 'data', 'home'].map((name) => [name, join(root, name)]));
   Object.values(dirs).forEach((dir) => mkdirSync(dir));
   mkdirSync(join(dirs.plugin, '.claude-plugin'));
   writeFileSync(join(dirs.plugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ version: '1.2.0' }));
@@ -28,12 +29,13 @@ const setUp = ({ cache, installed } = {}) => {
   return dirs;
 };
 
-const run = (dirs, { env = {}, source = 'startup' } = {}) => {
+const run = (dirs, { env = {}, source = 'startup', cwd = dirs.project } = {}) => {
   const result = spawnSync(process.execPath, ['--import', FETCH_STUB, BANNER], {
-    input: JSON.stringify({ source, cwd: dirs.project }),
+    input: JSON.stringify({ source, cwd }),
     encoding: 'utf8',
     env: {
       PATH: process.env.PATH,
+      HOME: dirs.home,
       NO_COLOR: '1',
       CLAUDE_PLUGIN_ROOT: dirs.plugin,
       CLAUDE_PROJECT_DIR: dirs.project,
@@ -46,43 +48,43 @@ const run = (dirs, { env = {}, source = 'startup' } = {}) => {
   return result.stdout && JSON.parse(result.stdout).systemMessage;
 };
 
-const versionLine = (message) => message.split('\n').find((line) => line.includes('Mochi 1.2.0'));
+const versionsOf = (message) => message.match(/╭─.*─ (Mochi 1\.2\.0.*?) ─╮/)?.[1];
+const updateOf = (message) => message.match(/╰─+(?: ↑ (\S+) is out )?─╯/)?.[1] ?? 'none';
 const fresh = (version) => ({ checkedAt: Date.now(), version });
 const readCache = (dirs) => JSON.parse(readFileSync(join(dirs.data, CACHE), 'utf8'));
 
-test('a newer release adds the arrow, by number and not by text', () => {
-  assert.match(versionLine(run(setUp({ cache: fresh('1.10.0') }))), /Mochi 1\.2\.0 ↑.*  ↑ 1\.10\.0 latest$/);
+test('a newer release shows in the bottom border, by number and not by text', () => {
+  assert.equal(updateOf(run(setUp({ cache: fresh('1.10.0') }))), '1.10.0');
 });
 
-test('the same or an older release adds no arrow', () => {
-  for (const version of ['1.2.0', '1.1.9']) {
-    assert.ok(!versionLine(run(setUp({ cache: fresh(version) }))).includes(ARROW), version);
+test('the same, an older or an unknown release leaves the bottom border plain', () => {
+  for (const cache of [fresh('1.2.0'), fresh('1.1.9'), { checkedAt: Date.now() }]) {
+    const message = run(setUp({ cache }));
+    assert.match(message, /\n╰─{73}╯\n/, JSON.stringify(cache));
+    assert.equal(versionsOf(message), 'Mochi 1.2.0');
   }
 });
 
-test('an unknown latest release shows the version with no arrow', () => {
-  assert.ok(!versionLine(run(setUp({ cache: { checkedAt: Date.now() } }))).includes(ARROW));
-});
-
 test('MOCHI_UPDATE_CHECK=0 stops the check', () => {
-  const dirs = setUp({ cache: fresh('9.0.0') });
-  assert.ok(!versionLine(run(dirs, { env: { MOCHI_UPDATE_CHECK: '0' } })).includes(ARROW));
+  const message = run(setUp({ cache: fresh('9.0.0') }), { env: { MOCHI_UPDATE_CHECK: '0' } });
+  assert.match(message, /\n╰─{73}╯\n/);
 });
 
 test('a stale cache gets the tag of the latest release, without its v', () => {
   const dirs = setUp({ cache: { checkedAt: 0, version: '1.2.0' } });
-  assert.ok(versionLine(run(dirs, { env: { STUB_TAG: 'v1.3.0' } })).includes(ARROW));
+  assert.equal(updateOf(run(dirs, { env: { STUB_TAG: 'v1.3.0' } })), '1.3.0');
   assert.equal(readCache(dirs).version, '1.3.0');
+  assert.ok(Date.now() - Date.parse(readCache(dirs).publishedAt) < 60_000);
 });
 
 test('a cache time in the future does not stop the check', () => {
   const dirs = setUp({ cache: { checkedAt: Date.now() + 86_400_000, version: '1.2.0' } });
-  assert.ok(versionLine(run(dirs, { env: { STUB_TAG: 'v1.3.0' } })).includes(ARROW));
+  assert.equal(updateOf(run(dirs, { env: { STUB_TAG: 'v1.3.0' } })), '1.3.0');
 });
 
 test('a failed request keeps the last version and is cached', () => {
   const dirs = setUp({ cache: { checkedAt: 0, version: '1.3.0' } });
-  assert.ok(versionLine(run(dirs, { env: { STUB_TAG: 'offline' } })).includes(ARROW));
+  assert.equal(updateOf(run(dirs, { env: { STUB_TAG: 'offline' } })), '1.3.0');
   const cache = readCache(dirs);
   assert.equal(cache.version, '1.3.0');
   assert.ok(Date.now() - cache.checkedAt < 60_000);
@@ -103,10 +105,10 @@ test('a stack plugin shows only when it is installed for this project', () => {
       },
     }),
   });
-  assert.equal(versionLine(run(dirs)).match(/Mochi 1\.2\.0.*/)[0], 'Mochi 1.2.0 · Python 1.2.0');
+  assert.equal(versionsOf(run(dirs)), 'Mochi 1.2.0 · Python 1.2.0');
 });
 
-test('the arrow marks only the plugin that is older than the release', () => {
+test('a stack plugin older than the release shows the update', () => {
   const dirs = setUp({
     cache: fresh('1.2.0'),
     installed: ({ plugin }) => ({
@@ -117,7 +119,9 @@ test('the arrow marks only the plugin that is older than the release', () => {
       },
     }),
   });
-  assert.equal(versionLine(run(dirs)).match(/Mochi 1\.2\.0.*/)[0], 'Mochi 1.2.0 · React 1.1.0 ↑  ↑ 1.2.0 latest');
+  const message = run(dirs);
+  assert.equal(versionsOf(message), 'Mochi 1.2.0 · React 1.1.0');
+  assert.equal(updateOf(message), '1.2.0');
 });
 
 // A directory marketplace runs each plugin from its source folder, so no
@@ -146,7 +150,7 @@ test('a directory marketplace shows the stack plugins from their source folders'
     JSON.stringify({ m: { source: { source: 'directory', path: location }, installLocation: location } }),
   );
   const message = run(dirs, { env: { CLAUDE_PLUGIN_ROOT: join(source, 'mochi') } });
-  assert.equal(versionLine(message).match(/Mochi 1\.2\.0.*/)[0], 'Mochi 1.2.0 · React 1.2.0');
+  assert.equal(versionsOf(message), 'Mochi 1.2.0 · React 1.2.0');
 });
 
 test('an installed_plugins.json of version 1 still shows the banner', () => {
@@ -154,12 +158,188 @@ test('an installed_plugins.json of version 1 still shows the banner', () => {
     cache: fresh('1.2.0'),
     installed: ({ plugin }) => ({ version: 1, plugins: { 'mochi@m': { installPath: plugin, version: '1.2.0' } } }),
   });
-  assert.ok(versionLine(run(dirs)));
+  assert.equal(versionsOf(run(dirs)), 'Mochi 1.2.0');
 });
 
 test('a session after /clear shows the banner, and a resumed or compacted one does not', () => {
   const dirs = setUp({ cache: fresh('1.2.0') });
-  assert.ok(versionLine(run(dirs, { source: 'clear' })));
+  assert.equal(versionsOf(run(dirs, { source: 'clear' })), 'Mochi 1.2.0');
   assert.equal(run(dirs, { source: 'resume' }), '');
   assert.equal(run(dirs, { source: 'compact' }), '');
+});
+
+const PACKS = ['sekiro', 'halo', 'sao-alicization'];
+const draw = (options) => drawBanner({ persona: null, versions: 'Mochi 1.2.0', update: null, plain: true, ...options });
+const NAMELESS = { role: 'finder', name: 'Itamae' };
+
+test('each boxed line is 75 columns wide, for each role that the kit has in each shipped pack', () => {
+  const roles = kitRoles();
+  assert.ok(roles.includes('bar-raiser') && roles.includes('finder'), roles.join());
+  for (const id of PACKS) {
+    const pack = resolvePack(id, { home: '/nowhere' });
+    roles.forEach((role, index) => {
+      const persona = pickPersona(pack, roles, index / roles.length);
+      const lines = draw({ persona, versions: 'Mochi 1.2.0 · React 1.2.0 · Python 1.2.0', update: '1.3.0' });
+      assert.equal(lines.length, 8);
+      assert.deepEqual([...new Set(lines.map(columnsOf))], [75], `${id}: ${role}`);
+      assert.ok(lines.some((line) => line.includes(`${pack.roles[role].name} · ${role} `)), `${id}: ${role}`);
+      assert.ok(lines.some((line) => line.includes(`“${pack.roles[role].tagline}”`)), `${id}: ${role}`);
+    });
+  }
+});
+
+test('the title has spaces when the versions leave room, else none, and then the versions end in …', () => {
+  const border = (versions) => draw({ persona: NAMELESS, versions })[0].replace(/[\u{1d63c}-\u{1d655}]/gu, (letter) => letter.normalize('NFKC'));
+  const cases = [
+    ['Mochi 1.2.0 · React 1.2.0 · Python 1.2.0', /^╭─ N E G I M A   M O C H I ─{4} Mochi 1\.2\.0 · React 1\.2\.0 · Python 1\.2\.0 ─╮$/],
+    ['Mochi 1.10.10 · React 1.10.10 · Python 1.10.10', /^╭─ NEGIMA MOCHI ─+ Mochi 1\.10\.10 · React 1\.10\.10 · Python 1\.10\.10 ─╮$/],
+    ['Mochi 1.10.0-beta.1 · React 1.10.0-beta.1 · Python 1.10.0-beta.1', /^╭─ NEGIMA MOCHI ─ Mochi 1\.10\.0-beta\.1 · React .*… ─╮$/],
+  ];
+  for (const [versions, expected] of cases) {
+    assert.match(border(versions), expected);
+    assert.deepEqual([...new Set(draw({ persona: NAMELESS, versions }).map(columnsOf))], [75], versions);
+  }
+});
+
+test('text that is too long or has control characters keeps the box whole', () => {
+  const lines = draw({ persona: { role: 'security-reviewer', name: '板前'.repeat(15), tagline: `\u001b[31m${'x'.repeat(60)}` }, update: '9'.repeat(90), versions: 'v'.repeat(90) });
+  assert.deepEqual([...new Set(lines.map(columnsOf))], [75]);
+  assert.ok(lines.some((line) => /板前…  ?· security-reviewer|板… · security-reviewer/.test(line)), lines.join('\n'));
+  assert.ok(lines.some((line) => /“\[31mx+…/.test(line)), lines.join('\n'));
+});
+
+test('the status lines go under the persona, or alone, and a long Japanese branch ends in …', () => {
+  const status = ['Branch feat/' + '返品'.repeat(20), 'Plan   store-returns, slice 2 of 3'];
+  const both = draw({ persona: { ...NAMELESS, tagline: 'Welcome.' }, status });
+  assert.deepEqual([...new Set(both.map(columnsOf))], [75]);
+  assert.match(both.join('\n'), /Itamae · finder .*\n.*“Welcome\.” .*\n.* ─{50} .*\n.*Branch feat\/(返品)+返?… .*\n.*Plan   store-returns, slice 2 of 3 /);
+  const alone = draw({ status: [status[1]] });
+  assert.deepEqual([...new Set(alone.map(columnsOf))], [75]);
+  assert.match(alone[3], /Plan   store-returns/);
+  assert.doesNotMatch(alone.slice(1, -1).join(''), /─/);
+});
+
+test('an emoji takes 2 columns, a flag too, and a combining mark none', () => {
+  const widths = { '✨-sparkle': 10, '⚡-fast': 7, '❌✅⭐': 6, '🍡': 2, '🇯🇵': 2, 'x̄-mean': 6, 'ก่อนที่จะ': 6 };
+  for (const [name, width] of Object.entries(widths)) {
+    const line = draw({ status: [`Branch ${name}`] }).find((text) => text.includes('Branch'));
+    assert.ok(line.endsWith(` Branch ${name}${' '.repeat(50 - 'Branch '.length - width)}  │`), `${name}: ${line}`);
+  }
+});
+
+test('the box shows from 80 columns and when no width is known; below 80 the same persona shows with no box', () => {
+  for (const columns of [80, undefined]) assert.match(draw({ persona: NAMELESS, columns })[0], /^╭/, String(columns));
+  const narrow = draw({ persona: NAMELESS, columns: 79 });
+  assert.equal(narrow.length, 6);
+  assert.match(narrow.join('\n'), /Mochi 1\.2\.0\n[^]*Itamae · finder/);
+  assert.doesNotMatch(narrow.join('\n'), /[╭│╰]/);
+});
+
+test('the pack accent colours the name, and a pack with no accent and no tagline shows the name and the role only', () => {
+  const accented = draw({ persona: { ...NAMELESS, accent: '#1296a5' }, plain: false }).join('\n');
+  assert.ok(accented.includes('\u001b[1;38;2;18;150;165mItamae\u001b[0m'), JSON.stringify(accented));
+  const bare = draw({ persona: NAMELESS, plain: false }).join('\n');
+  assert.ok(bare.includes('\u001b[1mItamae\u001b[0m'), JSON.stringify(bare));
+  assert.doesNotMatch(bare, /“/);
+});
+
+test('only a role that the kit has is picked, and a pack without one has no persona', () => {
+  const pack = { roles: { scout: { name: 'Later' }, finder: { name: 'Itamae' } } };
+  for (const random of [0, 0.5, 0.99]) assert.equal(pickPersona(pack, ['builder', 'finder'], random).name, 'Itamae');
+  assert.equal(pickPersona({ roles: { scout: { name: 'Later' } } }, ['finder'], 0), null);
+  assert.equal(pickPersona({ roles: {} }, ['finder'], 0), null);
+  assert.equal(pickPersona(null, ['finder'], 0), null);
+});
+
+test('the session shows the pack of its option: a shipped one, none, or one of your own', () => {
+  const dirs = setUp({ cache: fresh('1.2.0') });
+  const packs = join(dirs.home, '.config/negimatare/personas');
+  mkdirSync(packs, { recursive: true });
+  writeFileSync(join(packs, 'izakaya.json'), JSON.stringify({ format: 1, id: 'izakaya', title: 'Izakaya', credit: '', roles: { builder: { name: 'Itamae' } } }));
+  const shown = (pack, env) => run(dirs, { env: { CLAUDE_PLUGIN_OPTION_PERSONA_PACK: pack, ...env } });
+  assert.match(shown('halo'), /[A-Z]\S* · [a-z-]+ +│\n│.*“.+”/);
+  assert.match(shown('izakaya'), /Itamae · builder/);
+  gitInit(dirs.project, 'feat/tea');
+  const none = shown('none');
+  assert.equal(versionsOf(none), 'Mochi 1.2.0');
+  assert.match(none, /Branch feat\/tea/);
+  assert.doesNotMatch(none, / · |“/);
+  assert.match(shown('izakaya', { COLUMNS: '79' }), /Mochi 1\.2\.0\n[^╭]*Itamae · builder/);
+});
+
+const gitInit = (dir, branch) => {
+  spawnSync('git', ['init', '-q', '-b', branch, dir]);
+  spawnSync('git', ['-C', dir, '-c', 'user.name=shop', '-c', 'user.email=shop@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'base']);
+};
+
+test('a session in a worktree shows the branch of the worktree, not of the project folder', () => {
+  const dirs = setUp({ cache: fresh('1.2.0') });
+  const worktree = join(dirs.home, 'worktree');
+  gitInit(dirs.project, 'main');
+  gitInit(worktree, 'feat/tea');
+  assert.match(run(dirs, { cwd: worktree }), /Branch feat\/tea /);
+  assert.match(run(dirs, { cwd: null }), /Branch main /);
+});
+
+test('a git that hangs is stopped, and the persona still shows', () => {
+  const dirs = setUp({ cache: fresh('1.2.0') });
+  const log = join(dirs.home, 'git.log');
+  writeFileSync(join(dirs.home, 'git'), `#!/bin/sh\necho "lazy fetch off: $GIT_NO_LAZY_FETCH" > '${log}'\nexec /bin/sleep 6\n`, { mode: 0o755 });
+  const start = Date.now();
+  assert.match(run(dirs, { env: { PATH: dirs.home } }), / · [a-z-]+ +│\n│.*“.+”/);
+  assert.ok(Date.now() - start < 4000, `${Date.now() - start} ms`);
+  assert.equal(readFileSync(log, 'utf8'), 'lazy fetch off: 1\n');
+});
+
+test('NO_COLOR gives the same text with no colour code', () => {
+  const options = { persona: { ...NAMELESS, accent: '#1296a5' }, status: ['Branch main'], update: '1.3.0' };
+  assert.equal(draw({ ...options, plain: false }).join('\n').replace(/\u001b\[[\d;]*m/g, ''), draw(options).join('\n'));
+  const dirs = setUp({ cache: fresh('1.3.0') });
+  const plain = run(dirs);
+  assert.equal(updateOf(plain), '1.3.0');
+  assert.doesNotMatch(plain, /\u001b/);
+  assert.match(run(dirs, { env: { NO_COLOR: undefined } }), /\u001b\[1;38;2;255;140;0m ↑ 1\.3\.0 is out /);
+});
+
+const at = (hour, minute = 0) => new Date(2026, 11, 22, hour, minute);
+
+test('the face is sleepy at night, else happy on a release day or after an update, else a wink 1 time in 10', () => {
+  const face = (now, options) => faceOf({ now, updated: false, random: 0.5, ...options });
+  assert.deepEqual([at(0), at(4, 59), at(5), at(23, 59)].map((now) => face(now)), ['sleepy', 'sleepy', 'normal', 'normal']);
+  assert.equal(face(at(9), { released: at(0, 1).toISOString() }), 'happy');
+  assert.equal(face(at(9), { released: new Date(2026, 11, 21, 23, 59).toISOString() }), 'normal');
+  assert.deepEqual([0.09, 0.1].map((random) => face(at(9), { random })), ['wink', 'normal']);
+  assert.equal(face(at(3), { updated: true, random: 0 }), 'sleepy');
+  assert.equal(face(at(9), { updated: true, random: 0 }), 'happy');
+});
+
+test('each face is drawn in its own way, and the box stays whole', () => {
+  const faces = ['normal', 'happy', 'wink', 'sleepy'].map((face) => draw({ persona: NAMELESS, face }));
+  for (const lines of faces) assert.deepEqual([...new Set(lines.map(columnsOf))], [75]);
+  assert.equal(new Set(faces.map((lines) => lines.join('\n'))).size, 4);
+  assert.match(faces[3][1], / z /);
+});
+
+// A time zone where it is noon now, so that the mochi is never asleep.
+const ahead = 12 - new Date().getUTCHours();
+const NOON = { TZ: `Etc/GMT${ahead < 0 ? '+' : '-'}${Math.abs(ahead)}` };
+const mouth = (dirs) => run(dirs, { env: NOON }).match(/⠐⠤⠤⠂|⠢⠔/)[0];
+
+test('the banner is happy on the day of the release in the cache', () => {
+  assert.equal(mouth(setUp({ cache: { ...fresh('1.2.0'), publishedAt: new Date().toISOString() } })), '⠐⠤⠤⠂');
+  assert.equal(mouth(setUp({ cache: { ...fresh('1.2.0'), publishedAt: '2026-01-05T12:00:00Z' } })), '⠢⠔');
+});
+
+test('the version that ran is remembered, and only a newer one after it is an update', () => {
+  const dirs = setUp({ cache: fresh('1.2.0') });
+  const seen = join(dirs.data, 'negima-mochi-seen-version.json');
+  assert.equal(mouth(dirs), '⠢⠔');
+  writeFileSync(seen, JSON.stringify({ version: '1.1.0' }));
+  assert.equal(mouth(dirs), '⠐⠤⠤⠂');
+  assert.equal(mouth(dirs), '⠢⠔');
+  writeFileSync(seen, '{ "version": 7 }');
+  assert.equal(mouth(dirs), '⠢⠔');
+  writeFileSync(seen, 'broken');
+  assert.equal(mouth(dirs), '⠢⠔');
+  assert.equal(JSON.parse(readFileSync(seen, 'utf8')).version, '1.2.0');
 });

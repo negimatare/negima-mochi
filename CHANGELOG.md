@@ -30,6 +30,12 @@ only coordinates, and a role does each heavy step.
   `sekiro` (the default), `halo`, `sao-alicization`, or `none` for bare
   role IDs. Your own packs go in `~/.config/negimatare/personas/`. A name
   is for display only, so a role works the same in every pack.
+- **The session banner shows a persona and where you are.** A new session
+  greets you with a random role of your pack and its tagline, then the
+  branch, and the plan and slice that a build is at. The bottom border tells
+  you when a newer release is out. Before, the banner quoted reviewers that
+  the kit no longer has. In your own pack, a `tagline` for each role and an
+  `accent` colour are optional.
 
 - **No `/clear` offers in a build.** The build goes on after you approve the
   plan, and after the last slice it reviews in the same session. It gives

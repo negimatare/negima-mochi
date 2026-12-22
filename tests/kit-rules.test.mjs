@@ -133,7 +133,7 @@ test('a plugin reference that resolves to no agent or skill is named, in skill t
   ]);
 });
 
-test('a pack that misses a default name, names an unknown role or has another format is named', () => {
+test('a pack that misses a name or a tagline, names an unknown role or has another format is named', () => {
   const dir = copy();
   const packs = 'plugins/mochi/personas';
   const pack = (file, change) => edit(dir, `${packs}/${file}`, (text) => `${JSON.stringify(change(JSON.parse(text)), null, 2)}\n`);
@@ -143,19 +143,23 @@ test('a pack that misses a default name, names an unknown role or has another fo
     delete sekiro.roles['bar-raiser'];
     return sekiro;
   });
-  pack('halo.json', (halo) => ({ ...halo, roles: { ...halo.roles, 'quick-reviewer': { name: '001 Shamed Instrument' } } }));
+  pack('halo.json', (halo) => {
+    delete halo.roles.finder.tagline;
+    return { ...halo, roles: { ...halo.roles, 'quick-reviewer': { name: '001 Shamed Instrument' } } };
+  });
   pack('sao-alicization.json', (sao) => ({ ...sao, format: 2 }));
   assert.deepEqual(checks.personas(dir), [
+    `${packs}/halo.json: no tagline for finder.`,
     `${packs}/halo.json: quick-reviewer is no role of roles.json, no agent and not in reserved-roles.json.`,
     `${packs}/sao-alicization.json: format is 2; a pack has format 1.`,
-    `${packs}/sekiro.json: the default pack has no name for bar-raiser.`,
-    `${packs}/sekiro.json: the default pack has no name for verifier.`,
+    `${packs}/sekiro.json: no name for bar-raiser.`,
+    `${packs}/sekiro.json: no name for verifier.`,
   ]);
 });
 
 test('a reserved role that roles.json also has is no problem', () => {
   const dir = copy();
-  edit(dir, 'plugins/mochi/personas/reserved-roles.json', (text) => text.replace('"stacker"', '"stacker", "finder"'));
+  edit(dir, 'plugins/mochi/personas/reserved-roles.json', (text) => text.replace('"intake"', '"intake", "finder"'));
   assert.match(readFileSync(join(dir, 'plugins/mochi/personas/reserved-roles.json'), 'utf8'), /"finder"/);
   assert.deepEqual(checks.personas(dir), []);
 });
