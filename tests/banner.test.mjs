@@ -180,7 +180,7 @@ test('each boxed line is 75 columns wide, for each role that the kit has in each
     roles.forEach((role, index) => {
       const persona = pickPersona(pack, roles, index / roles.length);
       const lines = draw({ persona, versions: 'Mochi 1.2.0 · React 1.2.0 · Python 1.2.0', update: '1.3.0' });
-      assert.equal(lines.length, 8);
+      assert.equal(lines.length, 9);
       assert.deepEqual([...new Set(lines.map(columnsOf))], [75], `${id}: ${role}`);
       assert.ok(lines.some((line) => line.includes(`${pack.roles[role].name} · ${role} `)), `${id}: ${role}`);
       assert.ok(lines.some((line) => line.includes(`“${pack.roles[role].tagline}”`)), `${id}: ${role}`);
@@ -215,7 +215,7 @@ test('the status lines go under the persona, or alone, and a long Japanese branc
   assert.match(both.join('\n'), /Itamae · finder .*\n.*“Welcome\.” .*\n.* ─{50} .*\n.*Branch feat\/(返品)+返?… .*\n.*Plan   store-returns, slice 2 of 3 /);
   const alone = draw({ status: [status[1]] });
   assert.deepEqual([...new Set(alone.map(columnsOf))], [75]);
-  assert.match(alone[3], /Plan   store-returns/);
+  assert.match(alone[4], /Plan   store-returns/);
   assert.doesNotMatch(alone.slice(1, -1).join(''), /─/);
 });
 
@@ -320,26 +320,49 @@ test('each face is drawn in its own way, and the box stays whole', () => {
   assert.match(faces[3][1], / z /);
 });
 
+// The [row, column] of each dot of the art, from its 16 Braille columns.
+const dotsOf = (lines, from) => {
+  const order = [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [3, 0], [3, 1]];
+  return lines.flatMap((line, row) =>
+    [...line].slice(from, from + 16).flatMap((glyph, column) => {
+      const bits = glyph === ' ' ? 0 : glyph.codePointAt(0) - 0x2800;
+      return order.filter((_, bit) => bits & (1 << bit)).map(([y, x]) => `${row * 4 + y},${column * 2 + x}`);
+    }),
+  ).sort();
+};
+
+test('the box keeps half a line of space above and below the art, and draws it dot for dot as the narrow layout does', () => {
+  for (const face of ['normal', 'happy', 'wink', 'sleepy']) {
+    const narrow = dotsOf(draw({ persona: NAMELESS, face, columns: 79 }), 0);
+    const boxed = dotsOf(draw({ persona: NAMELESS, face }).slice(1, -1), 3);
+    assert.ok(narrow.length > 90, `${face}: ${narrow.length} dots`);
+    assert.deepEqual(boxed, narrow.map((dot) => dot.replace(/^\d+/, (row) => Number(row) + 2)).sort(), face);
+    const rows = boxed.map((dot) => Number(dot.split(',')[0]));
+    assert.deepEqual([Math.min(...rows), Math.max(...rows)], [2, 25], 'of the 28 dot rows of 7 lines');
+  }
+});
+
 // A time zone where it is noon now, so that the mochi is never asleep.
 const ahead = 12 - new Date().getUTCHours();
 const NOON = { TZ: `Etc/GMT${ahead < 0 ? '+' : '-'}${Math.abs(ahead)}` };
-const mouth = (dirs) => run(dirs, { env: NOON }).match(/⠐⠤⠤⠂|⠢⠔/)[0];
+// The upper dots of the mouth: far apart in a grin.
+const mouth = (dirs) => run(dirs, { env: NOON }).match(/⢂ {2}⡐|⡀⢀/)[0];
 
 test('the banner is happy on the day of the release in the cache', () => {
-  assert.equal(mouth(setUp({ cache: { ...fresh('1.2.0'), publishedAt: new Date().toISOString() } })), '⠐⠤⠤⠂');
-  assert.equal(mouth(setUp({ cache: { ...fresh('1.2.0'), publishedAt: '2026-01-05T12:00:00Z' } })), '⠢⠔');
+  assert.equal(mouth(setUp({ cache: { ...fresh('1.2.0'), publishedAt: new Date().toISOString() } })), '⢂  ⡐');
+  assert.equal(mouth(setUp({ cache: { ...fresh('1.2.0'), publishedAt: '2026-01-05T12:00:00Z' } })), '⡀⢀');
 });
 
 test('the version that ran is remembered, and only a newer one after it is an update', () => {
   const dirs = setUp({ cache: fresh('1.2.0') });
   const seen = join(dirs.data, 'negima-mochi-seen-version.json');
-  assert.equal(mouth(dirs), '⠢⠔');
+  assert.equal(mouth(dirs), '⡀⢀');
   writeFileSync(seen, JSON.stringify({ version: '1.1.0' }));
-  assert.equal(mouth(dirs), '⠐⠤⠤⠂');
-  assert.equal(mouth(dirs), '⠢⠔');
+  assert.equal(mouth(dirs), '⢂  ⡐');
+  assert.equal(mouth(dirs), '⡀⢀');
   writeFileSync(seen, '{ "version": 7 }');
-  assert.equal(mouth(dirs), '⠢⠔');
+  assert.equal(mouth(dirs), '⡀⢀');
   writeFileSync(seen, 'broken');
-  assert.equal(mouth(dirs), '⠢⠔');
+  assert.equal(mouth(dirs), '⡀⢀');
   assert.equal(JSON.parse(readFileSync(seen, 'utf8')).version, '1.2.0');
 });

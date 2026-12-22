@@ -61,6 +61,8 @@ export const faceOf = ({ now, released, updated, random }) => {
   if (updated || (released && new Date(released).toDateString() === now.toDateString())) return 'happy';
   return random < 0.1 ? 'wink' : 'normal';
 };
+// The empty dot rows above and below the art in the box: half a line each.
+const BOX_PAD = 2;
 const BROWN = '38;2;179;150;115';
 const CHEEKS = '38;2;240;150;135';
 const ORANGE = '38;2;255;140;0';
@@ -75,9 +77,10 @@ const DOT_BITS = [
 // Each character holds a block of 2 by 4 dots, and takes the colour of the
 // strongest letter in it: the face in the terminal's own text colour, then
 // the cheeks, then the outline.
-const drawIcon = (face, paint) => {
-  const dots = MOCHI.map((row) => [...row]);
-  for (const [y, x] of FACES[face]) dots[y][x] = 'e';
+const drawIcon = (face, paint, pad) => {
+  const space = Array(pad).fill('.'.repeat(MOCHI[0].length));
+  const dots = [...space, ...MOCHI, ...space].map((row) => [...row]);
+  for (const [y, x] of FACES[face]) dots[y + pad][x] = 'e';
   return Array.from({ length: dots.length / 4 }, (_, row) =>
     Array.from({ length: dots[0].length / 2 }, (_, col) => {
       let bits = 0;
@@ -124,8 +127,9 @@ export const drawBanner = ({ persona, status = [], versions, update, columns, pl
   // Each reset also drops the grey that Claude Code gives hook messages, so
   // the text sets its own colours, readable on dark and light themes alike.
   const paint = (code, text) => (plain || !text ? text : `\x1b[${code}m${text}\x1b[0m`);
+  const narrow = columns < BOX_NEEDS;
   const snore = face === 'sleepy' ? [' z ', 'z  '] : [];
-  const icon = drawIcon(face, paint).map((art, i) => art + (snore[i] ? paint('2', snore[i]) : '   '));
+  const icon = drawIcon(face, paint, narrow ? 0 : BOX_PAD).map((art, i) => art + (snore[i] ? paint('2', snore[i]) : '   '));
   const iconWidth = MOCHI[0].length / 2 + 3;
   const inner = WIDTH - 6 - iconWidth;
 
@@ -135,7 +139,7 @@ export const drawBanner = ({ persona, status = [], versions, update, columns, pl
   const rows = [...(who ? [who] : []), ...(persona?.tagline ? [[['3', clip(`“${persona.tagline}”`, inner)]]] : [])];
   const show = (row) => row.map(([code, text]) => paint(code, text)).join('');
 
-  if (columns < BOX_NEEDS) {
+  if (narrow) {
     const right = [TITLE, paint('2', clean(versions)), '', ...rows.map(show)];
     return icon.map((art, i) => `${art}${right[i] ?? ''}`.trimEnd());
   }
