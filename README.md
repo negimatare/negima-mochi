@@ -208,7 +208,7 @@ The page also shows all links in a table.
     verifier on Sonnet, and only the security reviewer on Opus. `balanced`
     uses the kit's review presets. `thorough` goes one step up each role's
     model ladder.
-  - `review_agents` (default `12`): the agents that one review round may
+  - `review_agents` (default `16`): the agents that one review round may
     start, from finders to verifiers. Above it, small areas of one language
     merge. When they still do not fit, the review asks before it starts more.
   - `build_model` (default `cheap`): the model of the builder, which writes
