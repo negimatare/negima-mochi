@@ -192,24 +192,28 @@ test('review-target gives origin/main as the base of the review', () => {
 
 // The shape the baseline runs had. A change here changes what the benchmark
 // measures: new numbers go in the PR, with new baseline runs.
-test('select-reviewers gives a standard review of 7 areas, 16 agents over a budget of 12, and no split area', () => {
+test('select-reviewers gives a standard review of 4 areas, the 4 small ones merged, 10 agents in a budget of 12, and no split area', () => {
   const shape = JSON.parse(
     run(process.execPath, [join(SCRIPTS, 'select-reviewers.mjs'), '--base', 'origin/main', '--ceiling', 'standard', '--models', 'cheap', '--agents', '12']),
   );
   assert.equal(shape.depth, 'standard');
+  // Before the small-area merge: 7 areas (Docs, Shell, Config and Other
+  // apart) and 16 agents, over the budget.
   assert.deepEqual(shape.areas.map((area) => area.name), [
     'Ruby — app/ + config/ + db/ + spec/',
     'TypeScript — frontend/',
-    'Docs — docs/',
-    'Shell — script/',
-    'Config — config/',
-    'Other — ./',
     'Vue — frontend/',
+    'Config + Docs + Other + Shell — ./ + config/ + docs/ + script/',
   ]);
+  const small = shape.areas.at(-1);
+  assert.deepEqual(shape.agents.merged.find((entry) => entry.name === small.name).from, ['Config — config/', 'Docs — docs/', 'Other — ./', 'Shell — script/']);
+  assert.deepEqual(small.files, ['Gemfile', 'config/shop.yml', 'docs/orders.md', 'docs/returns.md', 'script/expire-store-credit.sh']);
+  assert.deepEqual(small.items.map((item) => item.id).sort(), ['code.looks-wired-but-dead', 'docs.claim-false', 'docs.comment-false']);
+  assert.equal(small.roles.length, 2);
   assert.ok(shape.areas.every((area) => !/\(part \d+ of \d+\)/.test(area.name)));
   assert.deepEqual(
     shape.areas.filter((area) => area.security).map((area) => area.name),
     ['Ruby — app/ + config/ + db/ + spec/', 'TypeScript — frontend/'],
   );
-  assert.deepEqual([shape.agents.planned, shape.agents.budget, shape.agents.over], [16, 12, true]);
+  assert.deepEqual([shape.agents.planned, shape.agents.budget, shape.agents.over], [10, 12, false]);
 });

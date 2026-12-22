@@ -119,8 +119,9 @@ scope.
 
 ## 4. Run the project's checks
 
-In the `## Verification` block of each `CLAUDE.md` that owns an area (the
-nearest one above its files), take the typecheck and lint lines only: not
+In the `## Verification` block of each `CLAUDE.md` that owns a file of an
+area (the nearest one above each file, each one once: a small-change area
+can span several), take the typecheck and lint lines only: not
 tests, builds or services. Run each from that file's folder, one time for
 each `CLAUDE.md`, and write the command, its exit code and its output to
 `$TMPDIR/review-<area slug>-tools.txt`. A `CLAUDE.md` with no typecheck or
@@ -201,7 +202,7 @@ JSON
   paths of the area's `items` from `select-reviewers`: the checklist items
   that its diff triggers, at every depth), `gate` (the tools file, when
   there is one), `standards` (`${CLAUDE_PLUGIN_ROOT}/principles/core.md`,
-  `${CLAUDE_PLUGIN_ROOT}/principles/code.md`, the owning `CLAUDE.md`),
+  `${CLAUDE_PLUGIN_ROOT}/principles/code.md`, the owning `CLAUDE.md` of each of the area's files (the nearest one above each file, each one once)),
   `intent` (the plan path, or `$TMPDIR/review-<n>-description.md` with the
   pull request's title and body), `prior` (the findings file's path from
   round 2 on), `review-md` (when select-reviewers gives `review-md: true`:
@@ -239,16 +240,17 @@ file: mapped to the file's line, or kept with no line and a note. Name them
 in the report, each with its note.
 
 **The vote.** Run `findings-file.mjs candidates --id <id> --round <n> --agents '${user_config.review_agents}'`.
-Add its `agents.voters` (the most verifiers the vote can start, a
-widened finding's included) to the agents that this round already ran.
+Add its `agents.voters` (the most verifiers the vote can start: every
+stage, and a widened finding's) to the agents that this round already ran.
 When that is above `agents.budget`, ask one time before you launch the
 verifiers, also in autonomous mode: give the count and the budget, and
 offer to vote on all of them or to narrow the scope. Then, for each
-candidate, create `voters` `verifier` requests, the first one on the
-first model of `models`, the next on the next, with
+candidate, create `voters` `verifier` requests (the vote's first stage:
+2 of 3 at standard and deep), the first one on the first model of
+`models`, the next on the next, with
 `params`: `finding` (its ID), `claim` (the candidate's `finding` object, as
 it is), `diff` (its area's whole-change file), `standards`
-(`${CLAUDE_PLUGIN_ROOT}/principles/core.md` and the owning `CLAUDE.md`),
+(`${CLAUDE_PLUGIN_ROOT}/principles/core.md` and the owning `CLAUDE.md` of each of the area's files (the nearest one above each file, each one once)),
 and `may-run-tests`: always `true` on your own change (`own: true`, a
 branch or a build), and on another person's pull request only when the
 user said yes at the lint question of step 4 (a test command runs their
@@ -256,18 +258,23 @@ code too); otherwise leave it out, and no verifier runs a test. Never give
 a verifier the finder's result, another vote, or your own view. Launch
 every verifier in one message, as `mochi:verifier`,
 each on its own `model` and `effort`, and run `role-result-check.mjs` on
-each. Record the folders whose check passed, and only those:
+each. Record the folders whose check passed, and only those, with
+`--lost` naming the findings of the folders that failed it:
 
-`node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs vote --id <id> --round <n> <step folder>...`
+`node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs vote --id <id> --round <n> [--lost <id,id>] <step folder>...`
 
-A finding still `pending` (a vote was lost or unclear) gets one more
-verifier, on the last model of `models`, and one more `vote`. A finding in
-`widened` was proposed pre-existing, and its one voter tagged it
-Important: it gets its `voters` more verifiers, one on each of its
-`models`, with the same `params`, and one more `vote`. Before you launch
-widened or pending verifiers, add them to the round's agents: when the total
-is above `agents.budget` (or above the count the user said yes to, when
-they said yes to more), ask, also in autonomous mode.
+Its `next` lists each finding that the votes so far leave open: a split,
+a lost vote, a tag the next vote could change, or a pre-existing proposal
+that its one voter tagged Important (`widened`). For each entry, create
+`voters` more verifier requests, one on each of its `models`, with the
+same `params`, launch them in one message, and run `vote` again. Repeat
+while `next` is not empty, at most as many more times as the vote has
+voters (`voters.per-important` of `select-reviewers`: 3 at standard and
+deep); a finding still open after that awaits its vote and blocks: name
+it in the report. Before you launch the verifiers of `next`, add them to
+the round's agents: when the total is above `agents.budget` (or above the
+count the user said yes to, when they said yes to more), ask, also in
+autonomous mode.
 
 ## 6. Report and record
 

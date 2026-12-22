@@ -433,6 +433,68 @@ test('an item that replaces another wins over it', () => {
   assert.deepEqual(own(withHead(dir).json.areas[0].items), ['a11y.fluent-name']);
 });
 
+// A change with one large area, so that its small areas merge.
+const LARGE = { 'shop/orders.py': lines(250) };
+
+test('small areas merge into one small-change area with the union of their files and items, next to a large area', () => {
+  const dir = repo({}, { ...LARGE, 'docs/a.md': lines(40), 'script/run.sh': lines(20), 'config/shop.yml': lines(5) });
+  plugin(dir, [item('docs.shop-claim', { paths: ['docs/**'] }), item('code.shop-script', { paths: ['script/**'] })]);
+  const { json } = withHead(dir, TODAY);
+  assert.deepEqual(json.areas.map(({ name }) => name), ['Python — shop/', 'Config + Docs + Shell — config/ + docs/ + script/']);
+  const small = json.areas[1];
+  assert.deepEqual(small.files, ['config/shop.yml', 'docs/a.md', 'script/run.sh']);
+  assert.equal(small.lines, 65);
+  assert.deepEqual(own(small.items).sort(), ['code.shop-script', 'docs.shop-claim']);
+  assert.deepEqual(json.agents.merged, [{ name: small.name, from: ['Config — config/', 'Docs — docs/', 'Shell — script/'] }]);
+  assert.equal(json.agents.planned, 2 * 2);
+});
+
+test("a merged area keeps each part's own items: one part's replaces never drops another part's item", () => {
+  const dir = repo({}, { ...LARGE, 'web/Cart.tsx': '<Button onClick={save} />\n', 'shop-ui/List.vue': '<button @click="save" />\n' });
+  plugin(dir, [
+    item('ui.shop-focus', { paths: ['**/*.tsx', '**/*.vue'] }),
+    item('ui.shop-fluent-focus', { paths: ['**/*.tsx'] }, { replaces: 'ui.shop-focus' }),
+  ]);
+  const { json } = withHead(dir, TODAY);
+  const small = json.areas.find(({ files }) => files.includes('web/Cart.tsx'));
+  assert.deepEqual(small.files, ['shop-ui/List.vue', 'web/Cart.tsx']);
+  assert.deepEqual(own(small.items).sort(), ['ui.shop-fluent-focus', 'ui.shop-focus']);
+});
+
+test('a small area with a trust boundary gives the merged area the security reviewer and its boundary', () => {
+  const dir = repo({}, { ...LARGE, 'server/orders.ts': "router.get('/orders/:id', load);\n", 'docs/a.md': lines(10) });
+  const { json } = withHead(dir, TODAY);
+  const small = json.areas.find(({ files }) => files.includes('server/orders.ts'));
+  assert.deepEqual(small.files, ['docs/a.md', 'server/orders.ts']);
+  assert.deepEqual(small.boundary, ['route handler: server/orders.ts']);
+  assert.equal(small.security, 'trust boundary');
+  assert.ok(small.roles.some(({ role }) => role === 'security-reviewer'));
+});
+
+test('small areas stay apart in a change of only small areas, and one small area stays as it is', () => {
+  const only = repo({}, { 'docs/a.md': lines(90), 'script/run.sh': lines(20) });
+  assert.deepEqual(withHead(only, TODAY).json.areas.map(({ name }) => name).sort(), ['Docs — docs/', 'Shell — script/']);
+  const one = repo({}, { ...LARGE, 'docs/a.md': lines(40) });
+  const { json } = withHead(one, TODAY);
+  assert.deepEqual(json.areas.map(({ name }) => name), ['Python — shop/', 'Docs — docs/']);
+  assert.deepEqual(json.agents.merged, []);
+});
+
+test('small areas past the group cap start a second group', () => {
+  const dir = repo({}, { ...LARGE, 'docs/a.md': lines(150), 'script/run.sh': lines(160), 'config/shop.yml': lines(170) });
+  const { json } = withHead(dir, TODAY);
+  // 150 + 160 fit in 400; 170 more would not.
+  assert.deepEqual(json.areas.map(({ name }) => name).sort(), ['Config — config/', 'Docs + Shell — docs/ + script/', 'Python — shop/']);
+});
+
+test('two merged areas with the same name get a group suffix', () => {
+  const dir = repo({}, { ...LARGE, 'a/x.md': lines(150), 'b/run.sh': lines(160), 'b/x.md': lines(170), 'a/run.sh': lines(180) });
+  const { json } = withHead(dir, TODAY);
+  const names = json.areas.map(({ name }) => name);
+  assert.deepEqual(names, ['Python — shop/', 'Docs + Shell — a/ + b/ (group 1 of 2)', 'Docs + Shell — a/ + b/ (group 2 of 2)']);
+  assert.deepEqual(json.agents.merged.map(({ name }) => name), names.slice(1));
+});
+
 test('security items go to an area only when the security reviewer runs there', () => {
   const dir = repo({}, { 'server/orders.ts': "router.get('/orders', list);\n", 'docs/a.md': 'a\n' });
   plugin(dir, [item('security.owner-check', { always: true }, { for: ['security'] }), item('tests.audit-only', { always: true }, { for: ['audit'] })]);

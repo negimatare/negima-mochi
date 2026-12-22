@@ -140,13 +140,17 @@ test('two finders that find the same problem give one finding, found by 2, with 
   assert.deepEqual(voted.confirmed, ['S-1']);
 });
 
-test('a finding by one finder needs three voters, and two confirmations', () => {
+test('a finding by one finder needs three voters and two confirmations, and the vote starts with two', () => {
   const dir = started();
   ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
-  const { candidates } = ok(dir, 'candidates', '--id', '42', '--round', '1');
-  assert.deepEqual(candidates.map(({ voters, threshold, models }) => [voters, threshold, models.length]), [[3, 2, 3]]);
+  const { candidates, agents } = ok(dir, 'candidates', '--id', '42', '--round', '1');
+  assert.deepEqual(candidates.map(({ voters, threshold, models }) => [voters, threshold, models.length]), [[2, 2, 2]]);
+  assert.equal(agents.voters, 3);
+  assert.deepEqual(data(dir).findings[0].votes.needed, 3);
   const first = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-1', 'REFUTED'));
   assert.deepEqual(first.pending, ['S-1']);
+  // One of the first two was lost: the next stage is that one slot.
+  assert.deepEqual(first.next, [{ id: 'S-1', voters: 1, models: [candidates[0].models[1]] }]);
   // Awaiting its vote, it is still open and blocks.
   assert.deepEqual(ok(dir, 'open', '--id', '42').findings.map(({ id, awaiting }) => [id, awaiting]), [['S-1', 'the vote']]);
   const second = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-1', 'CONFIRMED', 'nit'), verifier(dir, 'S-1', 'CONFIRMED', 'nit'));
@@ -326,7 +330,7 @@ test('a mapped line gets the full vote of an Important finding, not the pre-exis
   const { candidates } = ok(dir, 'candidates', '--id', '42', '--round', '1');
 
   assert.equal(data(dir).findings[0].tag, 'important');
-  assert.equal(candidates[0].voters, 3);
+  assert.deepEqual([candidates[0].voters, candidates[0].threshold, data(dir).findings[0].votes.needed], [2, 2, 3]);
 });
 
 test('a line past the end that the diff cannot map is left out with a note, and the folder\'s other findings are kept', () => {
@@ -425,30 +429,102 @@ test('candidates counts a pre-existing proposal at the full vote it can widen to
   const { dir, asked, pre, full } = proposed();
   assert.equal(data(dir).findings[0].tag, 'pre-existing');
   assert.equal(pre.voters, 1);
-  assert.equal(full.voters, 3);
+  assert.equal(full.voters, 2);
+  // The worst case: 3 for the proposal that can widen, 3 for the full vote.
   assert.deepEqual(asked.agents, { voters: 6, budget: 12, over: false });
 });
 
-test('a pre-existing proposal that its voter tags Important widens to the full vote, and two more important votes decide it', () => {
+test('a pre-existing proposal that its voter tags Important widens to the full vote, staged: one more important vote decides it', () => {
   const { dir, pre, full } = proposed();
   const first = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'important'));
-  assert.deepEqual(first.confirmed, []);
-  assert.deepEqual(first.widened, [{ id: pre.id, voters: 2, models: full.models.slice(1) }]);
+  assert.deepEqual([first.confirmed, first.widened], [[], [pre.id]]);
+  assert.deepEqual(first.next, [{ id: pre.id, voters: 1, models: [full.models[1]] }]);
   const waiting = data(dir).findings.find(({ id }) => id === pre.id);
   assert.deepEqual([waiting.tag, waiting.votes.needed, waiting.votes.threshold, waiting.votes.decided, waiting.votes.widened], ['pre-existing', 3, 2, null, true]);
-  const second = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'important'), verifier(dir, pre.id, 'CONFIRMED', 'important'));
-  assert.deepEqual([second.confirmed, second.widened], [[pre.id], []]);
+  const second = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'important'));
+  assert.deepEqual([second.confirmed, second.next], [[pre.id], []]);
   const decided = data(dir).findings.find(({ id }) => id === pre.id);
-  assert.deepEqual([decided.tag, decided.votes.decided, decided.votes.list.length], ['important', 'confirmed', 3]);
+  assert.deepEqual([decided.tag, decided.votes.decided, decided.votes.list.length], ['important', 'confirmed', 2]);
 });
 
-test('a widened finding with one important and one pre-existing confirm stays pre-existing', () => {
-  const { dir, pre } = proposed();
-  ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'important'));
-  const second = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'pre-existing'));
-  assert.deepEqual(second.confirmed, [pre.id]);
-  const decided = data(dir).findings.find(({ id }) => id === pre.id);
-  assert.deepEqual([decided.tag, decided.votes.decided], ['pre-existing', 'confirmed']);
+test('a widened finding with an important and a pre-existing confirm takes the third vote, as the full vote would', () => {
+  for (const [third, tag] of [['important', 'important'], ['pre-existing', 'pre-existing']]) {
+    const { dir, pre } = proposed();
+    ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'important'));
+    const second = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'pre-existing'));
+    assert.deepEqual([second.confirmed, second.pending, second.next.map(({ id, voters }) => [id, voters])], [[], [pre.id], [[pre.id, 1]]]);
+    const last = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', third));
+    assert.deepEqual([last.confirmed, last.next], [[pre.id], []]);
+    const decided = data(dir).findings.find(({ id }) => id === pre.id);
+    assert.deepEqual([decided.tag, decided.votes.decided, decided.votes.list.length], [tag, 'confirmed', 3]);
+  }
+});
+
+// One full-vote finding, voted on its first stage.
+const staged = (...first) => {
+  const dir = started();
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
+  const { candidates } = ok(dir, 'candidates', '--id', '42', '--round', '1');
+  const result = ok(dir, 'vote', '--id', '42', '--round', '1', ...first.map(([verdict, tag]) => verifier(dir, 'S-1', verdict, tag)));
+  return { dir, candidates, result };
+};
+const PRESET_MODELS = ['sonnet/medium', 'sonnet/medium', 'sonnet/medium'];
+
+test('two agreeing votes decide: confirmed with one tag, or refuted, with no third voter', () => {
+  const yes = staged(['CONFIRMED', 'important'], ['CONFIRMED', 'important']);
+  assert.deepEqual([yes.result.confirmed, yes.result.next], [['S-1'], []]);
+  assert.deepEqual([data(yes.dir).findings[0].tag, data(yes.dir).findings[0].votes.list.length], ['important', 2]);
+  const no = staged(['REFUTED'], ['REFUTED']);
+  assert.deepEqual([no.result.refuted, no.result.next], [['S-1'], []]);
+  assert.equal(data(no.dir).findings[0].state, 'dropped');
+});
+
+test('a split launches the third voter on the third model, and its vote decides', () => {
+  for (const [verdict, state] of [['CONFIRMED', 'open'], ['REFUTED', 'dropped']]) {
+    const { dir, result } = staged(['CONFIRMED', 'important'], ['REFUTED']);
+    assert.deepEqual(result.pending, ['S-1']);
+    assert.deepEqual(result.next, [{ id: 'S-1', voters: 1, models: [PRESET_MODELS[2]] }]);
+    const last = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-1', verdict, 'important'));
+    assert.deepEqual(last.next, []);
+    assert.deepEqual([data(dir).findings[0].state, data(dir).findings[0].votes.decided], [state, verdict === 'CONFIRMED' ? 'confirmed' : 'refuted']);
+  }
+});
+
+test('a nit and an important confirm take the third vote for the tag, and a second nit decides nit', () => {
+  const { dir, result } = staged(['CONFIRMED', 'nit'], ['CONFIRMED', 'important']);
+  assert.deepEqual([result.confirmed, result.pending, result.next.map(({ voters }) => voters)], [[], ['S-1'], [1]]);
+  const last = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-1', 'CONFIRMED', 'nit'));
+  assert.deepEqual(last.confirmed, ['S-1']);
+  assert.deepEqual([data(dir).findings[0].tag, data(dir).findings[0].votes.list.length], ['nit', 3]);
+});
+
+test('--lost gives a finding with every vote lost its first stage again; a finding left out of the vote gets none', () => {
+  const dir = started();
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding(), finding({ class: 'bug.logic', line: 42 })]));
+  const { candidates } = ok(dir, 'candidates', '--id', '42', '--round', '1');
+  assert.deepEqual(candidates.map(({ id }) => id), ['S-1', 'S-2']);
+  const result = ok(dir, 'vote', '--id', '42', '--round', '1', '--lost', 'S-1');
+  assert.deepEqual(result.next, [{ id: 'S-1', voters: 2, models: candidates[0].models }]);
+  assert.deepEqual(result.pending, ['S-1']);
+  assert.equal(data(dir).findings[1].votes.list.length, 0);
+});
+
+test('a resumed candidates gives a part-voted finding only the voters still to cast', () => {
+  const { dir } = staged(['CONFIRMED', 'important'], ['REFUTED']);
+  const again = ok(dir, 'candidates', '--id', '42', '--round', '1');
+  assert.deepEqual(again.candidates.map(({ id, voters, models }) => [id, voters, models]), [['S-1', 1, [PRESET_MODELS[2]]]]);
+  assert.equal(again.agents.voters, 1);
+});
+
+test('a quick review and a finding of two finders keep one voter', () => {
+  const quick = started('quick');
+  ok(quick, 'merge', '--id', '42', '--round', '1', finder(quick, [finding()]));
+  assert.deepEqual(ok(quick, 'candidates', '--id', '42', '--round', '1').candidates.map(({ voters }) => voters), [1]);
+  const two = started();
+  ok(two, 'merge', '--id', '42', '--round', '1', finder(two, [finding()]), finder(two, [finding()]));
+  const { candidates } = ok(two, 'candidates', '--id', '42', '--round', '1');
+  assert.deepEqual(candidates.map(({ voters, threshold }) => [voters, threshold]), [[1, 1]]);
+  assert.deepEqual(ok(two, 'vote', '--id', '42', '--round', '1', verifier(two, 'S-1', 'CONFIRMED')).confirmed, ['S-1']);
 });
 
 test('a widened finding that the next two voters refute is dropped', () => {
@@ -497,11 +573,29 @@ test('a widened finding keeps its full vote when a resume raises the depth', () 
   assert.deepEqual([waiting.votes.needed, waiting.votes.threshold, waiting.votes.widened, waiting.votes.decided], [3, 2, true, null]);
 });
 
-test('review step 5 asks before widened or pending verifiers take the round over the budget, or over the count the user said yes to', () => {
-  const skill = readFileSync(fileURLToPath(new URL('../plugins/mochi/skills/review/SKILL.md', import.meta.url)), 'utf8');
-  const step = skill.split('## 5. Run the round')[1].split('## 6.')[0];
-  assert.match(step.replace(/\s+/g, ' '), /Before you launch widened or pending verifiers, add them to the round's agents: when the total is above `agents\.budget` \(or above the count the user said yes to, when they said yes to more\), ask, also in autonomous mode\./);
-  assert.doesNotMatch(step, /flood/);
+const skillText = (name) => readFileSync(fileURLToPath(new URL(`../plugins/mochi/skills/${name}/SKILL.md`, import.meta.url)), 'utf8').replace(/\s+/g, ' ');
+const ASK_AGAIN = /add them to the (round's agents|agents of this audit): when the total is above (`agents\.budget`|the budget) \(or above the count the user said yes to, when they said yes to more\), ask, also in autonomous mode\./;
+
+test('review step 5 and refactor step 6 launch the next stage from vote\'s next, at most once more for each voter, and ask before it passes the budget or the yes', () => {
+  const review = skillText('review').split('## 5. Run the round')[1].split('## 6.')[0];
+  const refactor = skillText('refactor');
+  for (const text of [review, refactor]) {
+    assert.match(text, /Its `next` lists each finding that the votes( so far)? leave open/);
+    assert.match(text, /at most as many more times as the vote has voters \(`voters\.per-important` of `select-reviewers`: 3 at standard and deep\)/);
+    assert.match(text, /--lost <id,id>/);
+    assert.match(text, ASK_AGAIN);
+  }
+  assert.doesNotMatch(review, /flood|one more verifier, on the last model/);
+  assert.doesNotMatch(refactor, /one more verifier, on the last model/);
+});
+
+test('review steps 4 and 5 and refactor give the owning CLAUDE.md of each file of an area, each one once', () => {
+  const review = skillText('review');
+  assert.match(review.split('## 4.')[1].split('## 5.')[0], /each `CLAUDE\.md` that owns a file of an area \(the nearest one above each file, each one once/);
+  const each = /the owning `CLAUDE\.md` of each of the area's files \(the nearest one above each file, each one once\)/g;
+  assert.equal(review.split('## 5.')[1].split('## 6.')[0].match(each)?.length, 2);
+  assert.equal(skillText('refactor').match(each)?.length, 1);
+  assert.doesNotMatch(review + skillText('refactor'), /the owning `CLAUDE\.md`\)/);
 });
 
 test('a round over the round cap exits 1', () => {
@@ -976,7 +1070,10 @@ test('init stores the models tier, and the vote runs on its models', () => {
   assert.equal(data(dir).models, 'balanced');
   ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
   const { candidates } = ok(dir, 'candidates', '--id', '42', '--round', '1');
-  assert.deepEqual(candidates[0].models, ['sonnet/medium', 'sonnet/medium', 'opus/medium']);
+  assert.deepEqual(candidates[0].models, ['sonnet/medium', 'sonnet/medium']);
+  // The third voter, on a split, is the tier's.
+  const split = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-1', 'CONFIRMED'), verifier(dir, 'S-1', 'REFUTED'));
+  assert.deepEqual(split.next[0].models, ['opus/medium']);
 });
 
 test('with no tier, or one that was not filled in, the vote is cheap', () => {
@@ -984,7 +1081,8 @@ test('with no tier, or one that was not filled in, the vote is cheap', () => {
   ok(dir, 'init', '--id', '42', '--base', 'origin/main', '--depth', 'standard', '--models', '${user_config.review_models}');
   assert.equal(data(dir).models, 'cheap');
   ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
-  assert.deepEqual(ok(dir, 'candidates', '--id', '42', '--round', '1').candidates[0].models, ['sonnet/medium', 'sonnet/medium', 'sonnet/medium']);
+  assert.deepEqual(ok(dir, 'candidates', '--id', '42', '--round', '1').candidates[0].models, ['sonnet/medium', 'sonnet/medium']);
+  assert.deepEqual(ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-1', 'CONFIRMED'), verifier(dir, 'S-1', 'REFUTED')).next[0].models, ['sonnet/medium']);
   // A file written before review_models has no tier.
   const old = repo();
   ok(old, 'init', '--id', '7', '--base', 'origin/main', '--depth', 'standard');
@@ -993,7 +1091,8 @@ test('with no tier, or one that was not filled in, the vote is cheap', () => {
   delete file.models;
   writeFileSync(join(old, '.mochi/reviews', name), JSON.stringify(file));
   ok(old, 'merge', '--id', '7', '--round', '1', finder(old, [finding()]));
-  assert.deepEqual(ok(old, 'candidates', '--id', '7', '--round', '1').candidates[0].models, ['sonnet/medium', 'sonnet/medium', 'sonnet/medium']);
+  assert.deepEqual(ok(old, 'candidates', '--id', '7', '--round', '1').candidates[0].models, ['sonnet/medium', 'sonnet/medium']);
+  assert.deepEqual(ok(old, 'vote', '--id', '7', '--round', '1', verifier(old, 'S-1', 'CONFIRMED'), verifier(old, 'S-1', 'REFUTED')).next[0].models, ['sonnet/medium']);
 });
 
 test("a resume saves this session's tier, also when the depth stays", () => {
@@ -1004,7 +1103,8 @@ test("a resume saves this session's tier, also when the depth stays", () => {
   assert.equal(resumed.models, 'thorough');
   assert.equal(data(dir).models, 'thorough');
   ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
-  assert.deepEqual(ok(dir, 'candidates', '--id', '42', '--round', '1').candidates[0].models, ['opus/medium', 'opus/medium', 'opus/high']);
+  assert.deepEqual(ok(dir, 'candidates', '--id', '42', '--round', '1').candidates[0].models, ['opus/medium', 'opus/medium']);
+  assert.deepEqual(ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-1', 'CONFIRMED'), verifier(dir, 'S-1', 'REFUTED')).next[0].models, ['opus/high']);
 });
 
 // ---------- refactor's audit (--kind audit)
@@ -1271,6 +1371,37 @@ test('judged records wrong on a confirmed finding as a disagreement, and refuses
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /is a security finding: only the user can close it as not-worth-it/);
   assert.equal(data(other.dir).findings[0].state, 'open');
+});
+
+test('an audit stages its vote too: two voters first, the third only on a split', () => {
+  const dir = audited();
+  audit(dir, 'merge', '--round', '1', auditFinder(dir, [DUPLICATION]));
+  const asked = audit(dir, 'candidates', '--round', '1', '--agents', '12');
+  assert.deepEqual(asked.candidates.map(({ voters }) => voters), [2]);
+  assert.equal(asked.agents.voters, 3);
+  const [{ id }] = asked.candidates;
+  const split = audit(dir, 'vote', '--round', '1', verifier(dir, id, 'CONFIRMED'), verifier(dir, id, 'REFUTED'));
+  assert.deepEqual(split.next.map(({ id: next, voters }) => [next, voters]), [[id, 1]]);
+  const last = audit(dir, 'vote', '--round', '1', verifier(dir, id, 'CONFIRMED'));
+  assert.deepEqual([last.confirmed, last.next], [[id], []]);
+  assert.equal(auditData(dir).findings[0].votes.list.length, 3);
+});
+
+test('a widened finding with one lost vote still ends decided within one pass for each voter', () => {
+  const { dir, pre } = proposed();
+  const passes = [];
+  // The first stage: its one voter tags it important, and it widens.
+  passes.push(ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'important')));
+  // Pass 1: the verifier fails its check. Pass 2: pre-existing, so the tag is open. Pass 3: important.
+  passes.push(ok(dir, 'vote', '--id', '42', '--round', '1', '--lost', pre.id));
+  passes.push(ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'pre-existing')));
+  passes.push(ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'important')));
+  assert.deepEqual(passes.map(({ next }) => next.map(({ voters }) => voters)), [[1], [1], [1], []]);
+  assert.deepEqual(passes.at(-1).confirmed, [pre.id]);
+  const decided = data(dir).findings.find(({ id }) => id === pre.id);
+  assert.deepEqual([decided.tag, decided.votes.decided, decided.votes.list.length], ['important', 'confirmed', 3]);
+  // The three passes after the first stage are the preset's voter count.
+  assert.equal(passes.length - 1, decided.votes.needed);
 });
 
 // The step folders of a review round, as role-step writes them for the
