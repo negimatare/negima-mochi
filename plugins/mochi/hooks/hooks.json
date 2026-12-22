@@ -27,6 +27,14 @@
         ]
       },
       {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}\"/scripts/persona.mjs env"
+          }
+        ]
+      },
+      {
         "matcher": "startup|clear",
         "hooks": [
           {

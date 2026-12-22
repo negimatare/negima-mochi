@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "sao-alicization",
+  "title": "Sword Art Online: Alicization",
+  "credit": "Sword Art Online is a work of Reki Kawahara, published by KADOKAWA. No affiliation.",
+  "roles": {
+    "bar-raiser": { "name": "Fanatio Synthesis Two" },
+    "builder": { "name": "Sadore" },
+    "finder": { "name": "Fizel Synthesis Twenty-Nine" },
+    "verifier": { "name": "Deusolbert Synthesis Seven" },
+    "security-reviewer": { "name": "Sheyta Synthesis Twelve" },
+    "tidier": { "name": "Selka Zuberg" },
+    "committer": { "name": "Tiese Schtrinen" },
+    "pr-writer": { "name": "Ronie Arabel" },
+    "stacker": { "name": "Renly Synthesis Twenty-Seven" },
+    "intake": { "name": "Alice Synthesis Thirty" },
+    "test-author": { "name": "Sortiliena Serlut" },
+    "approver": { "name": "Bercouli Synthesis One" },
+    "scout": { "name": "Charlotte" },
+    "synthesizer": { "name": "Cardinal" },
+    "spec-writer": { "name": "Kirito" }
+  }
+}

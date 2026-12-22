@@ -3,7 +3,7 @@ name: build
 description: Take a change from request (or from an approved plan file in .mochi/plans/) to a pushed feature branch in one flow — plan (when the change needs one and has none), implement slice by slice (test first, tidy, commit, push), then review in one round over all areas and fix — stopping for the user only to approve the plan and to pick which findings to fix. Never pushes the default branch or opens the pull request. Use when the user asks to build, implement, or ship a feature or change end to end.
 argument-hint: "[what to build, or a .mochi/plans/ file path, plus anything already decided]"
 disable-model-invocation: true
-allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/builder-model.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/findings-file.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *)
+allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/builder-model.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/findings-file.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/persona.mjs *)
 ---
 
 # Build
@@ -41,23 +41,24 @@ and on a plan that the `plan` skill writes below. Its JSON decides:
 - `kind: "part"`: the checks below come first. Then go to step 2, as for a
   `kind: "plan"`.
 
-A part that says `Build after part <n>` waits for that part's pull request
-to be merged. Its branch ends in that part's file name; check with
-`gh pr view <branch> --json state`, which also sees squash merges, and ask
-the user when `gh` cannot tell. Not merged: stop and say so. When the header
-also names an event to wait for, for example `and every mobile client has
-upgraded`, ask the user once whether it holds. It does not: stop and say so.
-Merged: the code under this part has changed, so challenge it again: launch
-the bar-raiser on it as the `plan` skill's step 4 does
-(`${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md`), and wait for the user to
-approve it before step 2.
+A part with `Build after part <n>` or `Stacked on part <n>` under its title
+calls the stacker: run
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs stacker --run <plan id> --head "$(git rev-parse HEAD)" --base <default branch> --repo "$(git rev-parse --show-toplevel)" --stdin`
+with `{ "params": { "command": "status", "part": "<this plan>" } }` (and
+`"merged"` when the request says whether part n is merged) in a quoted
+heredoc, run the `stacker` skill with the folder it prints, then
+`${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <folder>`. Read
+`result.json`: `FAILED` or a failed check, show the error and stop;
+`NEEDS-INFO` or `merged: null`, ask, then write a new request.
 
-A part that says `Stacked on part <n>` is built on part n's branch, found the
-same way. Part n's pull request is merged: build this part as above, from the
-default branch. Part n's branch is not pushed: stop and say part n comes first.
-Otherwise this part's **base** is part n's branch: `git fetch`, switch to it,
-and pull. Then launch the bar-raiser on this part and wait for the user's
-approval, as above.
+- `order: "after"`, not merged: stop and say so. A `wait` event (such as
+  `every mobile client has upgraded`): ask once whether it holds. If not, stop.
+- `order: "stacked"`, merged: build from the default branch. Not `pushed`:
+  stop, part n comes first. Else the **base** is `branch`: switch, pull.
+
+The code under the part has changed: challenge it again with the bar-raiser
+as the `plan` skill's step 4 does (`${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md`),
+and wait for the user's approval before step 2.
 
 Otherwise, run the `plan` skill when the request asks for a plan or names
 one, the change touches more than one place, the design is not obvious, or
@@ -173,9 +174,8 @@ For each one:
    result's why>; verified: <step folder>". The slice becomes one commit on
    the feature branch. Do not create or switch branches yourself: on the
    default branch, the first commit creates the feature branch with the name
-   `commit` gives it. For a stacked part, add "; stacked on <base>", so that
-   the first commit creates this part's branch from the base and leaves the
-   base alone.
+   `commit` gives it. For a stacked part, add "; stacked on <base>": the
+   first commit then branches from the base and leaves it alone.
 
 Keep each builder's `drifts`, `follow-ups` and the tests it added for the
 hand-over.
@@ -187,10 +187,9 @@ After the last slice, go on in this session: run `/mochi:review` with
 Leave out the tidy phrase when the user skipped a tidy, or chose no tidy
 for a slice. When the user's request asks for a deep review, add `; deep`:
 otherwise the review stays within the user's `review_depth` setting, and
-says in one line when a sensitive path would have made it deeper. For a stacked part, add `against <base>` after the branch, so
-that the review sees only this part; with `for a build of`, a fix for code
-of the part below stays on this part. The review runs one round over all
-areas. Its report is the **second stop**: the user picks which findings to
+says in one line when a sensitive path would have made it deeper. For a
+stacked part, add `against <base>` after the branch: the review sees only
+this part. The review runs one round over all areas. Its report is the **second stop**: the user picks which findings to
 fix, and the review fixes them in its fix round, as a slice is built: the
 builder in fix mode, the tidier and the committer, which verifies, commits
 and pushes each round. Run no verification or commit of your own after

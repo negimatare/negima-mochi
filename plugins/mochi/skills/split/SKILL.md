@@ -3,7 +3,7 @@ name: split
 description: Split a plan that is too big into smaller plans, called parts, each with its own branch and pull request — cut by user-visible outcome so every part is useful on its own, account for every slice and scenario, stop for the user to accept the split and choose whether the parts are built in order or stacked, then write the parts and challenge the first. Never writes code — /mochi:build implements one part at a time. Use when the user asks to split, cut down, or break up a plan.
 argument-hint: "[.mochi/plans/ file] [how you want it split, if you know; \"stacked\" to stack the parts]"
 disable-model-invocation: true
-allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/skills/plan/scripts/plan-view.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/state-dirs.mjs *)
+allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/skills/plan/scripts/plan-view.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/state-dirs.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/persona.mjs *)
 ---
 
 # Split a plan

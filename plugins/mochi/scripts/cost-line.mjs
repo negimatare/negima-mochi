@@ -19,7 +19,8 @@
 // <repo> is --repo, else the git toplevel of the current folder, as the
 // skills give role-step: run from a subfolder, it still finds the steps.
 //
-// Prints one line and exits 0. Wrong arguments exit 2.
+// Each role shows its persona name in front (persona.mjs), for the person
+// only. Prints one line and exits 0. Wrong arguments exit 2.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -56,20 +57,25 @@ export const agentsSince = ({ since, runs, also = [] }, rolesPath = ROLES) => {
 };
 
 // "Agents: 4 — finder 2 (sonnet/high, sonnet/medium), verifier 2
-// (sonnet/medium 2) · depth standard, capped from deep"
-export const costLine = (agents, { depth = null, capped = null } = {}) => {
-  const byRole = new Map();
+// (sonnet/medium 2) · depth standard, capped from deep". `label` shows a
+// role, with its persona name in front from the command line.
+export const byRole = (agents, label = (role) => role) => {
+  const roles = new Map();
   for (const { role, model } of agents) {
-    if (!byRole.has(role)) byRole.set(role, new Map());
-    const models = byRole.get(role);
+    if (!roles.has(role)) roles.set(role, new Map());
+    const models = roles.get(role);
     models.set(model, (models.get(model) ?? 0) + 1);
   }
-  const parts = [...byRole].map(([role, models]) => {
+  const parts = [...roles].map(([role, models]) => {
     const count = [...models.values()].reduce((sum, n) => sum + n, 0);
     const list = [...models].map(([model, n]) => (n > 1 ? `${model} ${n}` : model)).join(', ');
-    return `${role} ${count} (${list})`;
+    return `${label(role)} ${count} (${list})`;
   });
-  const head = agents.length ? `Agents: ${agents.length} — ${parts.join(', ')}` : 'Agents: none';
+  return parts.join(', ');
+};
+
+export const costLine = (agents, { depth = null, capped = null, label } = {}) => {
+  const head = agents.length ? `Agents: ${agents.length} — ${byRole(agents, label)}` : 'Agents: none';
   if (!depth) return head;
   return `${head} · depth ${depth}${capped ? `, capped from ${capped}` : ''}`;
 };
@@ -122,5 +128,11 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     }
   }
   const runs = options.runs.length ? options.runs.map((run) => resolve(root, run)) : folders(join(root, '.mochi/runs'));
-  console.log(costLine(agentsSince({ since: options.since, runs, also: options.also }), options));
+  let label;
+  try {
+    label = (await import('./persona.mjs')).personas().label;
+  } catch (error) {
+    console.error(`cost-line: no persona names (${error.message}).`);
+  }
+  console.log(costLine(agentsSince({ since: options.since, runs, also: options.also }), { ...options, label }));
 }
