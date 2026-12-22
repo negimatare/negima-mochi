@@ -102,6 +102,11 @@ only coordinates, and a role does each heavy step.
   request in `.mochi/runs/`, and names the skill to use instead: `commit`,
   `tidy` or `pr`. A project skill with one of those bare names is held
   the same way. The hook lets the call through when it cannot check it.
+- **A vote counts only when its result is valid.** The findings file now
+  checks each result itself before it records a finding, a vote or a fix.
+  A verifier whose result is missing or broken casts no vote, and the
+  finding gets another verifier. Before, a review could confirm a finding
+  on a result that had failed its check.
 
 ### For contributors
 

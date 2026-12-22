@@ -36,7 +36,9 @@
 //        one whose requirement the result does not have at all. A
 //        convention.* finding needs its proof in "cites": see
 //        checkConvention. new-places names each open rule finding that got
-//        the places where the change breaks its rule again
+//        the places where the change breaks its rule again. A result that
+//        fails role-result-check.mjs refuses the whole merge, and the error
+//        names each such folder
 //   tool --round <n> --area <name> --path <p> [--line <n>] --claim <text>
 //        --evidence <command and exit code> [--class <c>]
 //        a lint or typecheck failure on a line the change adds: one
@@ -48,16 +50,17 @@
 //        over }: the most verifiers the vote can start, against
 //        review_agents (--agents). A one-voter pre-existing proposal counts
 //        at the preset's full voters, the most it can widen to.
-//   vote --round <n> [--lost <id,id>] <step folder>...
+//   vote --round <n> <step folder>...
 //        records verifier results (params.finding names the finding):
 //        confirmed, refuted, pending, widened (IDs: a one-voter
 //        pre-existing proposal that its voter tagged important, which now
 //        needs the preset's full vote), and next { id, voters, models }:
 //        the verifiers to launch for each finding still open, the fewest
 //        that could decide it, on the next models of the preset. A staged
-//        vote gives the verdict and the tag of the full vote. --lost names
-//        the findings whose verifiers failed their check, so that one with
-//        no vote recorded still gets its next voters
+//        vote gives the verdict and the tag of the full vote. A result
+//        that is missing or fails role-result-check.mjs is no vote: rejected
+//        { step, id, problems } names it, and its finding still gets its
+//        next voters. The other folders of the call count
 //   reviewed --round <n> [--head <sha>]
 //        records what round n reviews: the commit --head names, else the
 //        working tree as a tree ID (uncommitted and untracked files in it).
@@ -81,8 +84,9 @@
 //        (review) the picked findings for the builder's fix-mode request:
 //        each one's text, path:line, evidence and its votes' reasons
 //   judged <builder step folder>
-//        (review) records the builder's verdicts as its answers. A fixed
-//        verdict needs a changed path, and every changed path committed
+//        (review) records the builder's verdicts as its answers. The result
+//        must pass role-result-check.mjs. A fixed verdict needs a changed
+//        path, and every changed path committed
 //   open [--tag important|pre-existing|nit] [--area <name>]
 //   render
 //   comments --pr <n> [--ids <id,id>] [--head <sha>]
@@ -125,6 +129,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addedLines, movedLine, newLineAt, shownLines } from './diff-lines.mjs';
 import { agentsSince, byRole } from '../../../scripts/cost-line.mjs';
+import { checkStep } from '../../../scripts/role-result-check.mjs';
 import { ensureState, hostileState } from '../../../scripts/state-dirs.mjs';
 import { mapSpec, readSetting } from './review-settings.mjs';
 
@@ -480,12 +485,18 @@ const checkConvention = (finding, added, root, linesOf) => {
 };
 
 // A step folder, or the result.json in it: the request is its sibling.
+// `problems` is what role-result-check finds, a missing result too: with any,
+// nothing of the result may be used.
 const stepFiles = (given) => {
-  const folder = given.endsWith('.json') ? dirname(given) : given;
+  const folder = resolve(given.endsWith('.json') ? dirname(given) : given);
   const request = join(folder, 'request.json');
-  const result = join(folder, 'result.json');
-  if (!existsSync(request) || !existsSync(result)) throw new RuleError(`${folder}: no request.json and result.json`);
-  return { folder: resolve(folder), request: readJson(request), result: readJson(result) };
+  if (!existsSync(request)) throw new RuleError(`${folder}: no request.json`);
+  const { problems, result } = checkStep(folder);
+  return { folder, request: readJson(request), result, problems };
+};
+const refuseFailed = (steps) => {
+  const failed = steps.filter(({ problems }) => problems.length);
+  if (failed.length) throw new RuleError(`nothing is recorded, as these results fail role-result-check:\n${failed.map(({ folder, problems }) => `${folder}: ${problems.join(' ')}`).join('\n')}`);
 };
 
 // Keeps at most the cap of open nits in the round, for the convention nits
@@ -662,9 +673,11 @@ const commands = {
     const lines = [];
     const unproven = [];
     let spec = null;
-    positional.forEach((given, source) => {
-      const { folder, request, result } = stepFiles(given);
+    const steps = positional.map(stepFiles);
+    for (const { folder, request } of steps)
       if (!['finder', 'security-reviewer'].includes(request.role)) throw new RuleError(`${folder}: role ${request.role} is not a finder or the security reviewer`);
+    refuseFailed(steps);
+    steps.forEach(({ folder, request, result }, source) => {
       if (result.status !== 'DONE') {
         notDone.push(`${folder}: ${result.status}`);
         return;
@@ -875,18 +888,12 @@ const commands = {
 
   vote(data, { flags, positional }) {
     const n = Number(flags.round);
-    const lost = flags.lost ? String(flags.lost).split(',').filter(Boolean) : [];
-    if (!Number.isInteger(n) || (!positional.length && !lost.length)) throw new UsageError('vote --round <n> [--lost <id,id>] <step folder>...');
+    if (!Number.isInteger(n) || !positional.length) throw new UsageError('vote --round <n> <step folder>...');
     const touched = new Set();
-    for (const id of lost) {
-      const finding = data.findings.find((entry) => entry.id === id);
-      if (!finding) throw new RuleError(`--lost: no finding ${id}`);
-      if (!finding.votes) throw new RuleError(`${id} is not a candidate: run candidates --round ${n} first`);
-      if (!finding.votes.decided) touched.add(finding);
-    }
     const ignored = [];
+    const rejected = [];
     for (const given of positional) {
-      const { folder, request, result } = stepFiles(given);
+      const { folder, request, result, problems } = stepFiles(given);
       if (request.role !== 'verifier') throw new RuleError(`${folder}: role ${request.role} is not the verifier`);
       const id = request.params?.finding;
       const finding = data.findings.find((entry) => entry.id === id);
@@ -897,6 +904,11 @@ const commands = {
         ignored.push(`${folder}: ${id} already has its ${finding.votes.decided ? 'decision' : 'votes'}`);
         continue;
       }
+      touched.add(finding);
+      if (problems.length) {
+        rejected.push({ step: folder, id, problems });
+        continue;
+      }
       const clear = result.status === 'DONE' && ['CONFIRMED', 'REFUTED'].includes(result.verdict);
       const verdict = clear ? result.verdict : 'REFUTED';
       let tag = TAGS.includes(result.outputs?.tag) ? result.outputs.tag : finding.tag;
@@ -905,7 +917,6 @@ const commands = {
       if ((data.kind === 'audit' || isSpec(finding)) && tag === 'pre-existing') tag = 'important';
       finding.votes.list.push({ step: folder, verdict, tag, reason: clear ? (result.outputs?.reason ?? result.summary ?? null) : `unclear (${result.status}), counted as refuted` });
       finding.votes[verdict === 'CONFIRMED' ? 'confirmed' : 'refuted']++;
-      touched.add(finding);
     }
     const preset = PRESETS[data.depth];
     const confirmed = [];
@@ -940,7 +951,7 @@ const commands = {
     }
     const capped = data.kind === 'audit' ? [] : capNits(data, n, confirmed.filter((id) => data.findings.find((finding) => finding.id === id).tag === 'nit'));
     const next = [...pending, ...widened].map((id) => ({ id, ...nextOf(data, data.findings.find((finding) => finding.id === id), preset) }));
-    return { data, output: { round: n, confirmed: confirmed.filter((id) => !capped.includes(id)), refuted, pending, widened, next, 'over-nit-cap': capped, ignored } };
+    return { data, output: { round: n, confirmed: confirmed.filter((id) => !capped.includes(id)), refuted, pending, widened, next, 'over-nit-cap': capped, ignored, rejected } };
   },
 
   reviewed(data, { flags }, context) {
@@ -1034,8 +1045,10 @@ const commands = {
     if (data.kind === 'audit') throw new RuleError('judged is for a review: an audit fixes nothing');
     const [given] = positional;
     if (!given || positional.length > 1) throw new UsageError('judged <builder step folder>');
-    const { folder, request, result } = stepFiles(given);
+    const step = stepFiles(given);
+    const { folder, request, result } = step;
     if (request.role !== 'builder') throw new RuleError(`${folder}: role ${request.role} is not the builder`);
+    refuseFailed([step]);
     if (result.status !== 'DONE' || result.verdict !== 'FINDINGS-JUDGED') throw new RuleError(`${folder}: ${result.status}${result.verdict ? ` ${result.verdict}` : ''}, not DONE with FINDINGS-JUDGED: nothing is recorded`);
     const named = request.params?.findings?.file;
     const real = (path) => {
