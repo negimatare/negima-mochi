@@ -751,3 +751,15 @@ test('--audit with a base, a head or a depth is refused', () => {
   }
   assert.equal(audit(dir, ['src']).status, 0, 'the twin: without them it runs');
 });
+
+test('--spec adds one finder for the whole change to the count, on the models tier; without it the output has no spec', () => {
+  const dir = repo({}, { 'src/export.ts': lines(100, 'export const row =') });
+  const { spec: none, ...plain } = withHead(dir).json;
+  const { spec, ...withSpec } = withHead(dir, ['--spec']).json;
+  assert.equal(none, undefined);
+  assert.equal(spec.role, 'finder');
+  assert.ok(spec.model && spec.effort);
+  assert.deepEqual(withSpec, { ...plain, agents: { ...plain.agents, planned: plain.agents.planned + 1 } });
+  const deep = (tier) => withHead(dir, ['--spec', '--depth', 'deep', '--models', tier]).json.spec.model;
+  assert.notEqual(deep('cheap'), deep('balanced'));
+});

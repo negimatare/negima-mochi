@@ -478,6 +478,14 @@ a lint preset, is in `plugins/mochi/eval-stubs/` instead, as
 `setup-merges-the-ruff-preset` shows:
 `plugins: ["../..", "../../eval-stubs/ruff-stack"]`.
 
+A case that reviews a colleague's pull request needs a `gh` that answers.
+Its fixture sources `evals/_shared/fake-gh.sh`, which writes a fake `gh` to
+`.eval/bin/gh` with the answers for the pull request and its issues, and logs
+each call to `.eval/gh-calls.log`. The case loads
+`../../eval-stubs/gh-stub`: its `SessionStart` hook puts `.eval/bin` first on
+the `PATH` of the Bash tool. A `bin/` folder in the stub would come after the
+real `gh`.
+
 Eval runs have no network and no `gh` login, so cases cannot install
 packages or open pull requests. The `pr` and `dependencies` cases test the
 steps before these calls, and the behaviour of the kit when the calls fail.

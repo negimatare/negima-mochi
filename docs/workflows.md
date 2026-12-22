@@ -397,6 +397,13 @@ All areas are reviewed in one round, by these roles:
   finding says that a test cannot fail, the verifier proves it with a
   mutant: it changes the code in a copy and runs the test.
 
+- **A spec check**, when the change has a spec: the ticket, URL or file that
+  you name, or the issue, ticket or document that the pull request links. One
+  finder checks the whole change, and says for each requirement whether it is
+  met, missing or different. Missing and different ones become findings, and
+  the verifiers vote on them. When there is no spec, or Claude cannot read
+  it, the report says so and the review goes on.
+
 The project's lint and typecheck run first. A failure on a changed line is a
 finding of its own, and the roles do not report it again.
 
@@ -423,7 +430,9 @@ When your branch is behind the pull request or its upstream, Claude tells
 you. It asks before it pulls.
 
 For a pull request, Claude offers to post the open findings as inline
-comments. **You approve the comments** before Claude posts them.
+comments. **You approve the comments** before Claude posts them. A finding
+with no line in the pull request's diff, for example a missing requirement,
+goes in the text of the review.
 
 A package can have its own manifest but no `CLAUDE.md`. Then the review tells
 you, and it recommends `/mochi:setup-project` first, because the instructions

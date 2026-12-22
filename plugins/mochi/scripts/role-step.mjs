@@ -8,7 +8,9 @@
 // The folder is <repo>/.mochi/runs/<id>/<nn>-<role>/, with <nn> one more than
 // the last step of the run. <repo> is the current folder by default. With
 // --stdin, it reads a JSON object with "inputs", "params" and "quoted" from
-// standard input, for example from a quoted heredoc. It writes
+// standard input, for example from a quoted heredoc. An entry of "quoted"
+// gives its "text", or the "file" that holds it: the request gets the file's
+// text, so a long one (a ticket) is written once. It writes
 // .mochi/.gitignore with "*" when it is missing, so that no project needs a
 // change to keep the runs out of a commit.
 //
@@ -39,6 +41,24 @@ const nextStep = (runDir, role) => {
   return `${String(last + 1).padStart(2, '0')}-${role}`;
 };
 
+// The quoted entries with the text of each "file" in its place, and the
+// problem of each file that cannot be read.
+const readQuoted = (entries) => {
+  if (!Array.isArray(entries)) return { quoted: entries, problems: [] };
+  const problems = [];
+  const quoted = entries.map((entry) => {
+    if (typeof entry?.file !== 'string' || 'text' in entry) return entry;
+    const { file, ...rest } = entry;
+    try {
+      return { ...rest, text: readFileSync(file, 'utf8') };
+    } catch (error) {
+      problems.push(`quoted: ${file} cannot be read (${error.code ?? error.message}).`);
+      return entry;
+    }
+  });
+  return { quoted, problems };
+};
+
 const MODEL = /^[a-z]+\/[a-z]+$/;
 
 export const createStep = ({ role, run, head, base, repo, extra = {}, model = null, now = new Date() }, rolesPath = DEFAULT_ROLES) => {
@@ -51,6 +71,8 @@ export const createStep = ({ role, run, head, base, repo, extra = {}, model = nu
   // take the step folder, and its .gitignore, somewhere else.
   const hostile = hostileState(root, '.mochi');
   if (hostile) return { problems: [`.mochi/ is not the kit's own (${hostile}): no step folder is written.`] };
+  const { quoted, problems: unread } = readQuoted(extra.quoted ?? []);
+  if (unread.length) return { problems: unread };
   const runDir = join(root, '.mochi/runs', run ?? '');
   const request = {
     contract: 1,
@@ -62,7 +84,7 @@ export const createStep = ({ role, run, head, base, repo, extra = {}, model = nu
     head,
     inputs: { prior: [], ...extra.inputs },
     params: { ...extra.params },
-    quoted: extra.quoted ?? [],
+    quoted,
   };
   const problems = requestProblems(request, roles);
   if (problems.length) return { problems };

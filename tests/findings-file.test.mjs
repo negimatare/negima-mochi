@@ -676,8 +676,19 @@ test('render writes the Markdown layout, with tags', () => {
   );
 });
 
+// server/orders.ts has 50 lines on main; the pull request changes its line 41.
+const pullRequest = () => {
+  const dir = tempDir('findings-file-pr-');
+  sh(dir, 'git init -q -b main && git config user.email shop@example.com && git config user.name Shop && printf ".mochi/\\n" > .gitignore');
+  sh(dir, 'mkdir -p server .mochi && seq 1 50 > server/orders.ts && git add -A && git commit -q -m base && git switch -q -c feat/x');
+  sh(dir, 'sed -i.bak "s/^41$/const rows = await db.query(sql);/" server/orders.ts && rm server/orders.ts.bak && git commit -qam change');
+  writeFileSync(join(dir, '.mochi/area.diff'), DIFF);
+  ok(dir, 'init', '--id', '42', '--base', 'main', '--depth', 'standard', '--title', 'PR #42');
+  return dir;
+};
+
 test('comments gives one inline comment per open finding, and posted marks them', () => {
-  const dir = started();
+  const dir = pullRequest();
   ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]), finder(dir, [finding()]));
   ok(dir, 'candidates', '--id', '42', '--round', '1');
   ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-1', 'CONFIRMED'));
@@ -692,6 +703,162 @@ test('comments gives one inline comment per open finding, and posted marks them'
   ]);
   ok(dir, 'posted', '--id', '42', 'S-1', '--comment', 'https://example.com/shop/pull/42#c1');
   assert.deepEqual(ok(dir, 'comments', '--id', '42', '--pr', '42').comments, []);
+});
+
+test('comments puts a finding inline only on a line that the diff of the pushed head shows, and the others in body', () => {
+  const dir = pullRequest();
+  const nit = (line, claim) => finding({ class: `code.${line}`, line, claim, hint: 'nit' });
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [nit(41, 'On the added line.'), nit(44, 'On a context line.'), nit(7, 'Far from the change.')]), specCheck(dir, { findings: [unmet(TOTAL, { hint: 'nit' })] }));
+  const pushed = sh(dir, 'git rev-parse HEAD').trim();
+  sh(dir, 'sed -i.bak "1,20d" server/orders.ts && rm server/orders.ts.bak && git commit -qam "a local fix"');
+
+  const { comments, body } = ok(dir, 'comments', '--id', '42', '--pr', '42', '--head', pushed);
+
+  assert.deepEqual(comments.map(({ line }) => line), [41, 44]);
+  assert.deepEqual(body.map(({ path, line }) => [path, line]), [['server/orders.ts', 7], [null, null]]);
+  assert.match(body[1].body, /Requirement: "The export ends with a total row\."/);
+});
+
+test('in a renamed file, only a line of a changed hunk goes inline, also with a user setting that joins hunks', () => {
+  const dir = pullRequest();
+  sh(dir, 'git mv server/orders.ts server/sales.ts && sed -i.bak "s/^5$/five/" server/sales.ts && rm server/sales.ts.bak && git commit -qam rename && git config diff.interHunkContext 50');
+  const nit = (line) => finding({ path: 'server/sales.ts', class: `code.${line}`, line, claim: `On line ${line}.`, hint: 'nit' });
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [nit(6), nit(20), nit(41)]));
+
+  const { comments, body } = ok(dir, 'comments', '--id', '42', '--pr', '42', '--head', 'HEAD');
+
+  assert.deepEqual([comments.map(({ line }) => line), body.map(({ line }) => line)], [[6, 41], [20]]);
+});
+
+// ---------- the spec check: one finder on the whole change
+
+const TOTAL = 'The export ends with a total row.';
+const HEADER = 'The export starts with a header row.';
+const unmet = (requirement, extra = {}) => ({ class: 'spec.missing', requirement, claim: `Nothing in the change does this: ${requirement}`, evidence: 'grep -rn total server/ — exit 1', hint: 'important', ...extra });
+const specCheck = (dir, { findings = [], met = [] }) =>
+  step(dir, 'finder', { mode: 'spec', area: { name: 'Spec' }, sources: ['#12'], diff: '.mochi/area.diff' }, { verdict: findings.length ? 'FINDINGS' : 'NO-FINDINGS', outputs: { met, findings } });
+const merge = (dir, round, ...folders) => ok(dir, 'merge', '--id', '42', '--round', String(round), ...folders);
+const markdown = (dir) => readFileSync(ok(dir, 'render', '--id', '42'), 'utf8');
+
+test('a missing requirement with no file is kept next to the findings of the areas; any other finding needs its path', () => {
+  const dir = started();
+  const merged = merge(dir, 1, finder(dir, [finding()]), specCheck(dir, { findings: [unmet(TOTAL)], met: [{ requirement: HEADER, evidence: 'server/export.ts:3' }] }));
+  assert.equal(merged.added.length, 2);
+  const { id, path, line, tag, requirement } = data(dir).findings[1];
+  assert.deepEqual([path, line, tag, requirement], [null, null, 'important', TOTAL]);
+  const text = markdown(dir);
+  assert.match(text, new RegExp(`^Spec: #12 — 1 met, 1 missing \\(${id}\\)$`, 'm'));
+  assert.match(text, new RegExp(`${id} Important  no file — .*\\(requirement: "The export ends with a total row\\."\\)`));
+  assert.match(text, /^## Requirements met\n- The export starts with a header row\. \(server\/export\.ts:3\)$/m);
+
+  const refused = run(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding({ path: undefined })]));
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /a finding needs path, class and claim/);
+});
+
+test('two missing requirements stay two, and a skip hides only its own requirement', () => {
+  const dir = started();
+  const [total] = merge(dir, 1, specCheck(dir, { findings: [unmet(TOTAL)] })).added;
+  ok(dir, 'answer', '--id', '42', total, '--verdict', 'intentional', '--reason', 'in the next release', '--by', 'user');
+
+  const again = merge(dir, 2, specCheck(dir, { findings: [unmet(TOTAL, { claim: 'No total.', class: 'spec.different', path: 'server/export.ts', line: 9 }), unmet(HEADER)] }));
+
+  assert.deepEqual(again.added.map((id) => data(dir).findings.find((entry) => entry.id === id).requirement), [HEADER]);
+  assert.deepEqual(again.dropped.map(({ reason }) => reason), [`matches skipped ${total}`]);
+});
+
+test('a later spec check drops an open repeat, names one that is now met, and reopens one whose fix did not work', () => {
+  const dir = started();
+  const [total, header] = merge(dir, 1, specCheck(dir, { findings: [unmet(TOTAL), unmet(HEADER)] })).added;
+
+  const second = merge(dir, 2, specCheck(dir, { findings: [unmet(TOTAL)], met: [{ requirement: HEADER.toLowerCase(), evidence: 'server/export.ts:3' }] }));
+  assert.deepEqual([second.added, second.dropped.map(({ reason }) => reason), second['now-met']], [[], [`repeat of open ${total}`], [header]]);
+
+  ok(dir, 'answer', '--id', '42', header, '--verdict', 'fixed', '--reason', 'met since round 2');
+  ok(dir, 'answer', '--id', '42', total, '--verdict', 'fixed', '--reason', 'added the row');
+  const [reopened] = merge(dir, 3, specCheck(dir, { findings: [unmet(TOTAL)], met: [HEADER] })).added;
+  assert.equal(data(dir).findings.find(({ id }) => id === reopened)['fixed-before'], total);
+  assert.match(markdown(dir), new RegExp(`^Spec: #12 — 1 met, 1 missing \\(${reopened}\\)$`, 'm'));
+});
+
+const ERROR = 'Shows an error message when the request fails.';
+
+test('the same words met in one place and missing in another: the finding shows, and is never now-met', () => {
+  const dir = started();
+  const check = () => specCheck(dir, { findings: [unmet(ERROR)], met: [ERROR] });
+  const [error] = merge(dir, 1, check()).added;
+  assert.match(markdown(dir), new RegExp(`^Spec: #12 — 1 met, 1 missing \\(${error}\\)$`, 'm'));
+
+  const second = merge(dir, 2, check());
+
+  assert.deepEqual([second.dropped.map(({ reason }) => reason), second['now-met']], [[`repeat of open ${error}`], []]);
+  assert.match(markdown(dir), new RegExp(`^Spec: #12 — 1 met, 1 missing \\(${error}\\)$`, 'm'));
+});
+
+test('the same words missing in two places count twice, and with their headings a skip of one never hides the other', () => {
+  const same = started();
+  merge(same, 1, specCheck(same, { findings: [unmet(ERROR), unmet(ERROR)] }));
+  assert.match(markdown(same), /^Spec: #12 — 0 met, 2 missing \(S-1, S-2\)$/m);
+
+  const dir = started();
+  const [cart, orders] = merge(dir, 1, specCheck(dir, { findings: [unmet(`Cart page: ${ERROR}`), unmet(`Orders page: ${ERROR}`)] })).added;
+  ok(dir, 'answer', '--id', '42', cart, '--verdict', 'intentional', '--reason', 'the cart never fails', '--by', 'user');
+  ok(dir, 'answer', '--id', '42', orders, '--verdict', 'fixed', '--reason', 'added the message');
+  const [again] = merge(dir, 2, specCheck(dir, { findings: [unmet(`Orders page: ${ERROR}`)] })).added;
+  assert.equal(data(dir).findings.find(({ id }) => id === again)['fixed-before'], orders);
+});
+
+test('a quote with other Markdown marks or final punctuation is the same requirement, and other words are not', () => {
+  const dir = started();
+  const [total, name] = merge(dir, 1, specCheck(dir, { findings: [unmet('- [ ] The last row has the **total** price;'), unmet('2. The file is named `cart.csv`.')] })).added;
+  ok(dir, 'answer', '--id', '42', total, '--verdict', 'intentional', '--reason', 'later', '--by', 'user');
+
+  const second = merge(dir, 2, specCheck(dir, { findings: [unmet('The last row has the total price'), unmet('The last row has the total weight')], met: ['The file is named cart.csv:'] }));
+
+  assert.deepEqual([second.dropped.map(({ reason }) => reason), second['now-met'], second.added.length], [[`matches skipped ${total}`], [name], 1]);
+});
+
+test('merge names each open or skipped requirement that a later spec check leaves out, and since gives it the words to use', () => {
+  const dir = pullRequest();
+  const [total, header, error] = merge(dir, 1, specCheck(dir, { findings: [unmet(TOTAL), unmet(HEADER), unmet(ERROR)], met: ['Each item has one row.'] })).added;
+  ok(dir, 'answer', '--id', '42', total, '--verdict', 'intentional', '--reason', 'later', '--by', 'user');
+  assert.deepEqual(ok(dir, 'since', '--id', '42', '--round', '2').requirements, ['Each item has one row.', TOTAL, HEADER, ERROR]);
+
+  const second = merge(dir, 2, specCheck(dir, { findings: [unmet(ERROR)] }));
+
+  assert.deepEqual(second['not-mentioned'], [total, header]);
+  assert.deepEqual(second.dropped.map(({ reason }) => reason), [`repeat of open ${error}`]);
+});
+
+test('a requirement that the vote refutes is not confirmed, and a pre-existing vote on one counts as Important', () => {
+  const dir = started();
+  const [total, header] = merge(dir, 1, specCheck(dir, { findings: [unmet(TOTAL), unmet(HEADER, { class: 'spec.different', path: 'server/orders.ts', line: 7 })] })).added;
+  const { candidates } = ok(dir, 'candidates', '--id', '42', '--round', '1');
+  assert.deepEqual(candidates.map(({ finding: { class: kind, requirement } }) => [kind, requirement]), [['spec.missing', TOTAL], ['spec.different', HEADER]]);
+
+  const votes = [verifier(dir, total, 'REFUTED'), verifier(dir, total, 'REFUTED'), verifier(dir, header, 'CONFIRMED', 'pre-existing'), verifier(dir, header, 'CONFIRMED', 'pre-existing')];
+  const voted = ok(dir, 'vote', '--id', '42', '--round', '1', ...votes);
+
+  assert.deepEqual([voted.confirmed, voted.refuted], [[header], [total]]);
+  assert.equal(data(dir).findings[1].tag, 'important');
+  assert.match(markdown(dir), new RegExp(`^Spec: #12 — 0 met, 1 not confirmed \\(${total}\\), 1 different \\(${header}\\)$`, 'm'));
+});
+
+test('a spec nit neither uses nor meets the nit cap', () => {
+  const dir = started();
+  const nits = [41, 42, 43].map((line) => finding({ class: `code.${line}`, line, hint: 'nit' }));
+  const merged = merge(dir, 1, specCheck(dir, { findings: [unmet(TOTAL, { hint: 'nit' }), unmet(HEADER, { hint: 'nit' })] }), finder(dir, nits));
+  assert.equal(merged.added.length, 5);
+  assert.deepEqual(merged.dropped, []);
+});
+
+test('picked gives the builder a requirement with no file', () => {
+  const dir = started('quick');
+  const [total] = merge(dir, 1, specCheck(dir, { findings: [unmet(TOTAL)] })).added;
+  ok(dir, 'candidates', '--id', '42', '--round', '1');
+  ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, total, 'CONFIRMED'));
+  const { findings } = ok(dir, 'picked', '--id', '42', '--ids', total);
+  assert.deepEqual(findings.map(({ id, path, requirement }) => [id, path, requirement]), [[total, null, TOTAL]]);
 });
 
 test('a result that is not DONE adds nothing and is named', () => {

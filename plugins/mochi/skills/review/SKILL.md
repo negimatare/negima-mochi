@@ -67,6 +67,25 @@ Never pull, reset, stash, or switch the user's branch without asking,
 apart from the fast-forward pull of autonomous mode. Drop
 every path the user put out of scope.
 
+### The spec
+
+The spec is what the change was asked to do. Take it from the arguments (a
+ticket, a URL or a file). When they give none and the change is a pull
+request, take what it links: the issues of
+`gh pr view <n> --json title,body,closingIssuesReferences`, and the issue,
+ticket or document that its title, its body or its branch name points to. A
+link that asks for nothing (a CI run, a "see also") is not a spec.
+
+Read it with the tool that this session has for it: `gh issue view`, a ticket
+tool, a web fetch or a file read. Save the text of each one to
+`$TMPDIR/review-<n>-spec-<k>.md`, from the command's output where you can, and
+never shorten it. Say in one line which spec you found. One that you cannot
+read is one line with the reason, and the review goes on: never stop for it.
+
+With no spec, start no agent for it, and say in one line that specs were not
+checked. When the arguments say `for a build of`, skip this part, and say
+nothing: the plan is the intent.
+
 ## 2. Decide the depth, the areas and the roles
 
 `<run>` below is the review's ID (step 3), and `<base ref>` the `base` field
@@ -76,13 +95,14 @@ of step 1, not the local base branch, which can be behind. Run
 node ${CLAUDE_SKILL_DIR}/scripts/select-reviewers.mjs --base <base ref> --ceiling '${user_config.review_depth}' --models '${user_config.review_models}' --agents '${user_config.review_agents}'
 ```
 
-with `--depth quick` or `--depth deep` when the user asks for one, and
-`--full` when the user asks for a full review. Keep the three settings
+with `--depth quick` or `--depth deep` when the user asks for one,
+`--full` when the user asks for a full review, and `--spec` when step 1 read
+a spec and this round checks it (step 5). Keep the three settings
 flags as they are written here, in single quotes: they are the user's
 plugin options, and the script takes the cheap default for a value it
 cannot use. It prints JSON: the `depth` and its `reason`, the `areas` (each
 with its `name`, `files`, `boundary`, `security`, `items`, `roles` and
-`extra`), the `voters`, the `skipped` files, and `agents`, the round's count.
+`extra`), the `spec` check's `model` and `effort`, the `voters`, the `skipped` files, and `agents`, the round's count.
 Drop every area file the user put out of scope, and an area left with no
 file. Say in one line the depth and why, and the files it skipped. The
 `reason` says when the user's `review_depth` capped the depth (`capped` names
@@ -214,6 +234,18 @@ JSON
 - One `security-reviewer` request when the area's `security` is not null,
   with the same `params` plus `boundary` (the area's `boundary` list and its
   `security` reason).
+- One `finder` request for the spec check, when step 1 read a spec, on the
+  model of `spec`. `params`: `mode: "spec"`, `area: { "name": "Spec" }`,
+  `diff` (the whole change of every file, written as above from
+  `since --whole`, to `$TMPDIR/review-spec-whole.diff`), `sources` (each
+  spec's short name, for example `#12`), `standards` (as for a finder) and
+  `guides` (`${CLAUDE_SKILL_DIR}/assets/spec-check.md`). `quoted`: each spec as
+  `{ "source": "<its short name>", "file": "<its saved file>" }`, and the pull
+  request's title and body. Never give it `prior`: in a later round, give it
+  `requirements`, the list that `since` printed. `Spec` is an area of the
+  findings file, with its states. In a later round, run it again only when it
+  is not `done`, or when `since` lists a file and a `spec.*` finding is open
+  or fixed.
 
 **The roles.** Launch every role of every area in **one message**, in
 parallel. Each is an `Agent` call with a description that starts with the
@@ -237,7 +269,11 @@ those (one bad folder makes the whole merge refuse):
 
 Its `lines` names each finding whose cited line was past the end of its
 file: mapped to the file's line, or kept with no line and a note. Name them
-in the report, each with its note.
+in the report, each with its note. Its `now-met` names the open spec findings
+whose requirement the code now meets: record each one with
+`findings-file.mjs answer --id <id> <finding id> --verdict fixed --reason "met since round <n>"`.
+Its `not-mentioned` names the open and skipped ones whose requirement the
+check did not have at all: they stay as they are, and the report says so.
 
 **The vote.** Run `findings-file.mjs candidates --id <id> --round <n> --agents '${user_config.review_agents}'`.
 Add its `agents.voters` (the most verifiers the vote can start: every
@@ -255,7 +291,9 @@ and `may-run-tests`: always `true` on your own change (`own: true`, a
 branch or a build), and on another person's pull request only when the
 user said yes at the lint question of step 4 (a test command runs their
 code too); otherwise leave it out, and no verifier runs a test. Never give
-a verifier the finder's result, another vote, or your own view. Launch
+a verifier the finder's result, another vote, or your own view. A claim with
+a `requirement` also gets `guides` (`${CLAUDE_SKILL_DIR}/assets/spec-check.md`)
+and `spec` (the saved files of step 1), and its `diff` is the spec check's. Launch
 every verifier in one message, as `mochi:verifier`,
 each on its own `model` and `effort`, and run `role-result-check.mjs` on
 each. Record the folders whose check passed, and only those, with
@@ -279,12 +317,15 @@ autonomous mode.
 ## 6. Report and record
 
 Mark each area of the round with `findings-file.mjs area --id <id> "<name>"
---state done`. Then run `findings-file.mjs render --id <id>` and read the
+--state done`, but leave `Spec` as `current` when its check did not end `DONE`
+or its result failed the check, and say that the specs were not checked. Then
+run `findings-file.mjs render --id <id>` and read the
 Markdown it writes.
 Then show the user, in this order:
 
 1. one line on what the change does well, from the finders' `good`;
-2. the `Open:` line;
+2. the `Open:` line, and the `Spec:` line with each requirement: met, missing
+   or different (or that specs were not checked);
 3. the **Important** findings, the security ones first, each with its ID,
    `path:line`, claim and fix, as the findings file gives them (never add
    a fix of your own, such as an optional test);
@@ -345,7 +386,8 @@ scripts and of git status.
    `node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <step folder>`,
    and read `result.json`. A failed check, or `FAILED`: show the error and
    stop. `NEEDS-INFO`: ask, then write a new request with the answer. A
-   line whose `owner` is `base` belongs to the part below.
+   line whose `owner` is `base` belongs to the part below. A finding with no
+   file has no owner to look for: fix it on this branch.
 
    When the arguments say `for a build of <plan path>`, as `/mochi:build`
    does, fix such a finding on this branch with the other fixes, and name in
@@ -360,7 +402,8 @@ scripts and of git status.
    restack. Give `/mochi:pr` as the next step: it asks one time, then
    pushes the base and the restacked branches.
 4. **The builder.** Run `findings-file.mjs picked --id <id> --ids <the picked IDs>`.
-   For the paths of its findings, run
+   For the paths of its findings (for one with no file, the files that the
+   change touches), run
    `node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs <paths>` and
    `node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs <paths>`,
    and `node ${CLAUDE_PLUGIN_ROOT}/scripts/builder-model.mjs '${user_config.build_model}'`
@@ -421,7 +464,9 @@ scripts and of git status.
 When the change is a pull request, end the report by offering once to post
 the open findings on it as inline comments, or the ones that the user
 picks. Get them with
-`findings-file.mjs comments --id <id> --pr <n> [--ids <id,id>]`. Open the
+`findings-file.mjs comments --id <id> --pr <n> --head <sha> [--ids <id,id>]`,
+with the pull request's last pushed commit
+(`gh pr view <n> --json headRefOid --jq .headRefOid`). Open the
 code of each nit it includes and confirm it, as nits get no vote, and leave
 out one that does not hold. Show the user every comment, and post them only after they
 approve, even when they asked for the comments themselves. Post them as one
@@ -429,9 +474,8 @@ review, with
 `gh api -X POST repos/<owner>/<repo>/pulls/<n>/reviews --input <file>`
 (`event: "COMMENT"`, a `body` with the scope reviewed and one line on what
 works, and the `comments` array, each with `path`, `line`, `side: "RIGHT"`
-and `body`). A finding with no line, or with a line that is not an added
-or context line of the pull request's diff (a pre-existing finding, a
-removed line), goes in the review's `body` with its `path:line`, not in
-`comments`: an inline comment on such a line can make GitHub refuse the
-whole review. Give the user its URL, and record it with
+and `body`). The script's `body` list has the findings that cannot go inline:
+no file, no line, or a line that the pull request's diff does not show. Put
+them in the review's `body`, with their `path:line` when they have one, and
+never in `comments`: GitHub can refuse the whole review for one. Give the user its URL, and record it with
 `findings-file.mjs posted --id <id> <finding id>... --comment <url>`.
