@@ -40,8 +40,26 @@ o..............................o
 ...oo......................oo...
 .....oooo..............oooo.....
 .........oooooooooooooo.........`.split('\n');
+const EYES = {
+  open: (x) => [[10, x], [10, x + 1], [11, x], [11, x + 1]],
+  happy: (x) => [[10, x], [10, x + 1], [11, x - 1], [11, x + 2]],
+  shut: (x) => [[11, x - 1], [11, x], [11, x + 1], [11, x + 2]],
+};
+const SMILE = [[13, 14], [13, 17], [14, 15], [14, 16]];
+const GRIN = [[13, 13], [13, 18], [14, 14], [14, 15], [14, 16], [14, 17]];
+const YAWN = [[13, 15], [13, 16], [14, 15], [14, 16]];
 const FACES = {
-  normal: [[10, 10], [10, 11], [11, 10], [11, 11], [10, 20], [10, 21], [11, 20], [11, 21], [13, 14], [13, 17], [14, 15], [14, 16]],
+  normal: [...EYES.open(10), ...EYES.open(20), ...SMILE],
+  happy: [...EYES.happy(10), ...EYES.happy(20), ...GRIN],
+  wink: [...EYES.open(10), ...EYES.shut(20), ...SMILE],
+  sleepy: [...EYES.shut(10), ...EYES.shut(20), ...YAWN],
+};
+// The first that applies, by the local clock. released: the date of the
+// latest release; updated: this is the first banner of a newer version.
+export const faceOf = ({ now, released, updated, random }) => {
+  if (now.getHours() < 5) return 'sleepy';
+  if (updated || (released && new Date(released).toDateString() === now.toDateString())) return 'happy';
+  return random < 0.1 ? 'wink' : 'normal';
 };
 const BROWN = '38;2;179;150;115';
 const CHEEKS = '38;2;240;150;135';
@@ -102,7 +120,8 @@ export const drawBanner = ({ persona, status = [], versions, update, columns, pl
   // Each reset also drops the grey that Claude Code gives hook messages, so
   // the text sets its own colours, readable on dark and light themes alike.
   const paint = (code, text) => (plain || !text ? text : `\x1b[${code}m${text}\x1b[0m`);
-  const icon = drawIcon(face, paint).map((art) => `${art}   `);
+  const snore = face === 'sleepy' ? [' z ', 'z  '] : [];
+  const icon = drawIcon(face, paint).map((art, i) => art + (snore[i] ? paint('2', snore[i]) : '   '));
   const iconWidth = MOCHI[0].length / 2 + 3;
   const inner = WIDTH - 6 - iconWidth;
 
@@ -203,31 +222,51 @@ const installedVersions = (projectDir) => {
 // each start.
 const RELEASES_URL = 'https://api.github.com/repos/negimatare/negima-mochi/releases/latest';
 const CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
+const DATA_DIR = process.env.CLAUDE_PLUGIN_DATA || tmpdir();
 const latestRelease = async () => {
-  if (process.env.MOCHI_UPDATE_CHECK === '0') return undefined;
-  const cacheFile = join(process.env.CLAUDE_PLUGIN_DATA || tmpdir(), 'negima-mochi-latest-release.json');
+  if (process.env.MOCHI_UPDATE_CHECK === '0') return {};
+  const cacheFile = join(DATA_DIR, 'negima-mochi-latest-release.json');
   const cached = readJson(cacheFile);
   const age = Date.now() - cached?.checkedAt;
-  if (age >= 0 && age < CHECK_INTERVAL_MS) return cached.version;
-  let version = cached?.version;
+  if (age >= 0 && age < CHECK_INTERVAL_MS) return cached;
+  let { version, publishedAt } = cached ?? {};
   try {
     const response = await fetch(RELEASES_URL, {
       headers: { accept: 'application/vnd.github+json', 'user-agent': 'negima-mochi' },
       signal: AbortSignal.timeout(1500),
     });
-    if (response.ok) version = String((await response.json()).tag_name ?? '').replace(/^v/, '') || version;
+    if (response.ok) {
+      const release = await response.json();
+      version = String(release.tag_name ?? '').replace(/^v/, '') || version;
+      publishedAt = release.published_at;
+    }
   } catch {}
   try {
     mkdirSync(dirname(cacheFile), { recursive: true });
-    writeFileSync(cacheFile, JSON.stringify({ checkedAt: Date.now(), version }));
+    writeFileSync(cacheFile, JSON.stringify({ checkedAt: Date.now(), version, publishedAt }));
   } catch {}
-  return version;
+  return { version, publishedAt };
 };
 
 const isOlder = (installed, latest) => {
   const [a, b] = [installed, latest].map((version) => version.split('.').map((part) => parseInt(part, 10) || 0));
   const index = [0, 1, 2].find((i) => a[i] !== b[i]);
   return index !== undefined && a[index] < b[index];
+};
+
+// True one time after an update: the running version is newer than the newest
+// one that a banner has shown. With nothing remembered, it is a first run.
+const justUpdated = (running) => {
+  const file = join(DATA_DIR, 'negima-mochi-seen-version.json');
+  const seen = readJson(file)?.version;
+  if (!running || (seen && !isOlder(seen, running))) return false;
+  try {
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(file, JSON.stringify({ version: running }));
+    return Boolean(seen);
+  } catch {
+    return false;
+  }
 };
 
 const label = (plugin) => plugin.replace(/^mochi-/, '').replace(/^./, (letter) => letter.toUpperCase());
@@ -238,12 +277,14 @@ const main = async () => {
   if (!['startup', 'clear'].includes(input?.source)) return;
   const projectDir = process.env.CLAUDE_PROJECT_DIR || input.cwd || '.';
   const versions = installedVersions(projectDir);
-  const latest = await latestRelease();
+  const { version: latest, publishedAt } = await latestRelease();
+  const updated = justUpdated(versions.find(([plugin]) => plugin === 'mochi')?.[1]);
   const lines = drawBanner({
     persona: pickPersona(resolvePack(chosenPack()), kitRoles(), Math.random()),
     status: workStatus(projectDir),
     versions: versions.map(([plugin, version]) => `${label(plugin)} ${version}`).join(' · '),
     update: latest && versions.some(([, version]) => isOlder(version, latest)) ? latest : null,
+    face: faceOf({ now: new Date(), released: publishedAt, updated, random: Math.random() }),
     columns: Number(process.env.COLUMNS) || undefined,
     plain: 'NO_COLOR' in process.env,
   });

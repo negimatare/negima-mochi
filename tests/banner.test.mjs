@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { columnsOf, drawBanner, kitRoles, pickPersona } from '../plugins/mochi/scripts/banner.mjs';
+import { columnsOf, drawBanner, faceOf, kitRoles, pickPersona } from '../plugins/mochi/scripts/banner.mjs';
 import { resolvePack } from '../plugins/mochi/scripts/persona.mjs';
 
 const BANNER = fileURLToPath(new URL('../plugins/mochi/scripts/banner.mjs', import.meta.url));
@@ -74,6 +74,7 @@ test('a stale cache gets the tag of the latest release, without its v', () => {
   const dirs = setUp({ cache: { checkedAt: 0, version: '1.2.0' } });
   assert.equal(updateOf(run(dirs, { env: { STUB_TAG: 'v1.3.0' } })), '1.3.0');
   assert.equal(readCache(dirs).version, '1.3.0');
+  assert.ok(Date.now() - Date.parse(readCache(dirs).publishedAt) < 60_000);
 });
 
 test('a cache time in the future does not stop the check', () => {
@@ -253,4 +254,36 @@ test('NO_COLOR gives the same text with no colour code', () => {
   const coloured = run(dirs, { env: { CLAUDE_PLUGIN_OPTION_PERSONA_PACK: 'none', NO_COLOR: undefined } });
   assert.match(coloured, /\u001b\[1;38;2;255;140;0m ↑ 1\.3\.0 is out /);
   assert.equal(coloured.replace(/\u001b\[[\d;]*m/g, ''), plain);
+});
+
+const at = (hour, minute = 0) => new Date(2026, 11, 22, hour, minute);
+
+test('the face is sleepy at night, else happy on a release day or after an update, else a wink 1 time in 10', () => {
+  const face = (now, options) => faceOf({ now, updated: false, random: 0.5, ...options });
+  assert.deepEqual([at(0), at(4, 59), at(5), at(23, 59)].map((now) => face(now)), ['sleepy', 'sleepy', 'normal', 'normal']);
+  assert.equal(face(at(9), { released: at(0, 1).toISOString() }), 'happy');
+  assert.equal(face(at(9), { released: new Date(2026, 11, 21, 23, 59).toISOString() }), 'normal');
+  assert.deepEqual([0.09, 0.1].map((random) => face(at(9), { random })), ['wink', 'normal']);
+  assert.equal(face(at(3), { updated: true, random: 0 }), 'sleepy');
+  assert.equal(face(at(9), { updated: true, random: 0 }), 'happy');
+});
+
+test('each face is drawn in its own way, and the box stays whole', () => {
+  const faces = ['normal', 'happy', 'wink', 'sleepy'].map((face) => draw({ persona: NAMELESS, face }));
+  for (const lines of faces) assert.deepEqual([...new Set(lines.map(columnsOf))], [75]);
+  assert.equal(new Set(faces.map((lines) => lines.join('\n'))).size, 4);
+  assert.match(faces[3][1], / z /);
+});
+
+test('the version that ran is remembered, and only a newer one after it is an update', () => {
+  const dirs = setUp({ cache: fresh('1.2.0') });
+  const seen = join(dirs.data, 'negima-mochi-seen-version.json');
+  // A time zone where it is noon now, so that the mochi is never asleep.
+  const ahead = 12 - new Date().getUTCHours();
+  const mouth = () => run(dirs, { env: { TZ: `Etc/GMT${ahead < 0 ? '+' : '-'}${Math.abs(ahead)}` } }).match(/⠐⠤⠤⠂|⠢⠔/)[0];
+  assert.equal(mouth(), '⠢⠔');
+  writeFileSync(seen, JSON.stringify({ version: '1.1.0' }));
+  assert.equal(mouth(), '⠐⠤⠤⠂');
+  assert.equal(mouth(), '⠢⠔');
+  assert.equal(JSON.parse(readFileSync(seen, 'utf8')).version, '1.2.0');
 });
