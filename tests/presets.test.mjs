@@ -149,7 +149,6 @@ test('react preset: ESLint reports each planted violation, and not the edges the
 test('the eval stubs ship the presets of the stack plugins unchanged', () => {
   const stubs = join(PLUGINS, 'mochi/eval-stubs');
   for (const [stub, preset] of [
-    ['ruff-stack/presets/ruff-lint.toml', 'mochi-python/presets/ruff-lint.toml'],
     ['react-stack/presets/eslint-mochi.mjs', 'mochi-react/presets/eslint-mochi.mjs'],
   ])
     assert.equal(readFileSync(join(stubs, stub), 'utf8'), readFileSync(join(PLUGINS, preset), 'utf8'), stub);

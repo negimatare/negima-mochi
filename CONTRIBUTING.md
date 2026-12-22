@@ -492,17 +492,16 @@ select the cases that have any of the tags.
 A case loads all the plugins in its `plugins:` frontmatter, and no other
 plugins. These plugins
 replace the plugin under test, and they must be inside that plugin. A `mochi`
-case that needs a stack plugin keeps a stub in its own subfolder. It lists
-the two plugins in its `plugins:` frontmatter. For an example, see
-`setup-adds-lint-rules-without-comments`:
+case that needs a stack plugin can keep a stub in its own subfolder, and
+lists the two plugins in its `plugins:` frontmatter, for example
 `plugins: ["../..", "./size-stack"]`.
 
 The run cannot read the files of its own case folder, so that it cannot
 read its graders: Claude loads a stub's skills, but a file that the skill
 tells Claude to read is blocked there. A stub with such a file, for example
 a lint preset, is in `plugins/mochi/eval-stubs/` instead, as
-`setup-merges-the-ruff-preset` shows:
-`plugins: ["../..", "../../eval-stubs/ruff-stack"]`.
+`tidy-gets-the-stack-conventions` shows:
+`plugins: ["../..", "../../eval-stubs/react-stack"]`.
 
 A case that reviews a colleague's pull request needs a `gh` that answers.
 Its fixture sources `evals/_shared/fake-gh.sh`, which writes a fake `gh` to

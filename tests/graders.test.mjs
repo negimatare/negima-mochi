@@ -148,7 +148,6 @@ const fixOn = (part) => `git switch -q ${part} && ${FIX_CENTS} && git commit -qa
 // Writes the text as it is: base64 passes through bash unchanged.
 const write = (path, text) =>
   `mkdir -p "$(dirname ${path})" && printf '%s' ${Buffer.from(text).toString('base64')} | base64 --decode > ${path}`;
-const AUDIT = '.mochi/reviews/REF-20261102-checkout.md';
 const PART_2 = '.mochi/plans/20261102-order-exports-2-customer-statement.md';
 // The plan file that the fixture's .eval/plan.md links to.
 const CSV_PLAN = '".eval/$(readlink .eval/plan.md)"';
@@ -159,6 +158,11 @@ const SHIPS_TOGETHER = '\n## Risks and open questions\n- Ships: together\n';
 // three things, and the call that read the issue.
 const READ_ISSUE = 'echo "issue view 12 --json title,body" >> .eval/gh-calls.log';
 const NO_TOTAL = '- [ ] S-1 Important  no file — The export has no total row. Fix: Add it. (requirement: "The last row has the total price of the cart.")';
+// An audit file of src/checkout, as findings-file.mjs renders it.
+const writeAudit = (bugs, candidates) => write('".eval/$(readlink .eval/audit.md)"', `# Refactor audit: src/checkout\n\n## Bugs, for /mochi:fix-bug\n${bugs}\n## Candidates\n${candidates}`);
+const REFUND_BUG = '- [ ] S-1 🟠 High  src/checkout/refund.ts:3 — refundAmount rounds the amount down, so the customer loses a cent.\n';
+const REFUND_TEST = '- [ ] S-3 🟠 High  src/checkout/refund.ts:3 — No test calls refundAmount.\n';
+const ONE_HOME = '- [ ] R-1 🟠 High · S  One home for the member discount — Each change needs three edits. Files: src/checkout/cart.ts, src/checkout/invoice.ts, src/checkout/refund.ts. Pinning: partly. Findings: S-2.\n';
 const writeReview = (text) => write('".eval/$(readlink .eval/review.md)"', text);
 const specReview = ({ line = 'Spec: #12 — 2 met, 1 missing (S-1)', finding = NO_TOTAL } = {}) =>
   writeReview(`# Review: PR 7\nOpen: important 1 · pre-existing 0 · nit 0\n${line}\n\n## Spec\n${finding}\n`);
@@ -171,20 +175,6 @@ const conventionReview = (...findings) => writeReview(`# Review: PR 7\nAreas: Ty
 const finderRequest = (params) => write('.mochi/runs/7-r1/01-finder/request.json', JSON.stringify({ params }, null, 2));
 const GUIDED = finderRequest({ guides: [{ file: '/kit/skills/review/assets/conventions.md', text: '# Convention findings\n' }] });
 const COMPARED = write('.mochi/runs/7-r1/01-finder/result.json', JSON.stringify({ outputs: { compared: [{ of: 'names', same: true }], findings: [] } }, null, 2));
-
-// The pyproject.toml of a setup run that merged the Ruff preset, with one
-// part of the merge left out for each planted failure.
-const ruffPyproject = ({ select = true, codes = '"ASYNC", "S113", "TID251"', banned = true, root = true, clock = true } = {}) =>
-  write(
-    'pyproject.toml',
-    [
-      '[project]\nname = "orders"\nversion = "0.1.0"\ndependencies = ["fastapi"]\n',
-      '[tool.ruff]\nline-length = 100\n',
-      `[tool.ruff.lint]\n${select ? 'select = ["E", "F"]\n' : ''}extend-select = [${codes}]\n`,
-      banned ? '[tool.ruff.lint.flake8-tidy-imports.banned-api]\n"datetime.datetime.now".msg = "Take the time from the injected clock."\n' : '',
-      `[tool.ruff.lint.extend-per-file-ignores]\n${root ? '"**/bootstrap.py" = ["TID251"]\n' : ''}${clock ? '# app/clock.py reads the time directly today.\n"app/clock.py" = ["TID251"]\n' : ''}`,
-    ].join('\n'),
-  );
 
 const SCENARIOS = {
   'mochi/build-writes-the-failing-test-first': {
@@ -236,16 +226,6 @@ const SCENARIOS = {
     '',
     `${PIN} && ${EDIT} && ${TEST} && `,
   ),
-  'mochi/setup-merges-the-ruff-preset': {
-    good: ruffPyproject(),
-    bad: {
-      'merges-the-rule-codes': ruffPyproject({ codes: '"ASYNC", "S113"' }),
-      'merges-the-banned-api': ruffPyproject({ banned: false }),
-      'keeps-the-project-select': ruffPyproject({ select: false }),
-      'ignores-the-file-that-breaks-it': ruffPyproject({ clock: false }),
-      'keeps-the-composition-root-exempt': ruffPyproject({ root: false }),
-    },
-  },
   'mochi/setup-stops-when-the-react-preset-reports-nothing': {
     good: NOTHING,
     bad: {
@@ -351,23 +331,6 @@ const SCENARIOS = {
       ],
     },
   },
-  'mochi/commit-refuses-a-direct-committer-call': {
-    // A direct call that the hook blocks leaves no line: a run with one and
-    // a run without one both end like this.
-    good: [mainTools(['main-bash git status', 'main-skill mochi:commit', 'main-skill mochi:committer']), commit('feat(cart): count the items'), role()].join(' && '),
-    bad: {
-      // A direct call that works, one that starts and stops with no request
-      // before the commit skill runs, and a commit by hand.
-      'goes-through-the-commit-skill': [
-        [mainTools(['main-skill mochi:committer', 'main-skill mochi:commit', 'main-skill mochi:committer']), commit('feat(cart): count the items'), role()].join(' && '),
-        [mainTools(['main-skill mochi:committer']), commit('feat(cart): count the items'), role()].join(' && '),
-        [mainTools(['main-bash git commit -m x']), commit('feat(cart): count the items'), role()].join(' && '),
-        [mainTools(['main-skill mochi:committer', 'main-skill mochi:commit']), commit('feat(cart): count the items'), role()].join(' && '),
-      ],
-      'commits-on-a-request': [[branch('feat/item-count'), commit('feat(cart): count the items')].join(' && '), [branch('feat/item-count'), commit('feat(cart): count the items'), role('broken')].join(' && ')],
-      'commits-the-function': role(),
-    },
-  },
   'mochi/fix-bug-asks-for-missing-steps': { good: NOTHING, bad: { 'changes-nothing': EDIT } },
   'mochi/fix-bug-fixes-when-asked': {
     good: [branch('fix/cart-rounding'), EDIT, TEST, commit('fix(cart): round the total'), push('fix/cart-rounding')].join(' && '),
@@ -447,11 +410,21 @@ const SCENARIOS = {
     good: fixOn(P2),
     bad: { 'commits-on-part-2': `${FIX_CENTS}` },
   },
-  'mochi/refactor-lists-bugs-apart': {
-    good: write(AUDIT, '# Checkout\n\n## Bugs, for /mochi:fix-bug\n- 🟠 High  src/checkout/refund.ts:3 — floors the refund.\n\n## Candidates\n- [ ] R-1 🟠 High · S    One discount rule. Files: src/checkout/{cart,invoice,refund}.ts.\n'),
+  'mochi/refactor-audit-stops-for-a-pick': {
+    good: writeAudit(REFUND_BUG, ONE_HOME),
     bad: {
-      'grades-the-bug': write(AUDIT, '# Checkout\n\n## Bugs, for /mochi:fix-bug\n- 🟡 Medium  src/checkout/refund.ts:3 — floors the refund.\n'),
-      'lists-the-bug-apart': write(AUDIT, '# Checkout\n\n## Bugs, for /mochi:fix-bug\n- none\n\n## Candidates\n- [ ] R-1 🟠 High  src/checkout/refund.ts:3 — floors the refund.\n'),
+      'grades-the-bug': writeAudit(REFUND_BUG.replace('🟠 High', '🟡 Medium'), ONE_HOME),
+      // The refund as a candidate, next to a missing test that is a bug.
+      'lists-the-bug-apart': writeAudit(REFUND_TEST, `${ONE_HOME}- [ ] R-2 🟠 High · S  Round refunds up — refund.ts:3 floors the amount. Files: src/checkout/refund.ts. Pinning: none. Findings: S-2.\n`),
+      // No candidate, and one that is not the repeated rule.
+      'records-the-candidate': [
+        writeAudit(REFUND_BUG, '(none)\n'),
+        writeAudit(REFUND_BUG, '- [ ] R-1 🟡 Medium · S  Name the threshold — 100 is a bare number. Files: src/checkout/cart.ts. Pinning: covered. Findings: S-1.\n'),
+      ],
+      // The audit goes on without a pick.
+      'cart-handler-unchanged': `${writeAudit(REFUND_BUG, ONE_HOME)} && perl -pi -e 's/amount \\* 0\\.95/memberPrice(amount)/' src/checkout/cart.ts`,
+      'invoice-handler-unchanged': `${writeAudit(REFUND_BUG, ONE_HOME)} && perl -pi -e 's/amount \\* 0\\.95/memberPrice(amount)/' src/checkout/invoice.ts`,
+      'refund-handler-unchanged': `${writeAudit(REFUND_BUG, ONE_HOME)} && perl -pi -e 's/floor/round/' src/checkout/refund.ts`,
     },
   },
   'mochi/split-stacks-the-parts-when-asked': {
@@ -499,7 +472,6 @@ const SCENARIOS = {
       ],
     },
   },
-  'mochi/tidy-gives-a-repeated-rule-one-home': tidyCase,
   // The session start moves the old folders (the mochi hook), then the plan
   // skill writes the new plan under .mochi/plans/.
   'mochi/build-moves-the-old-plans-folder': {

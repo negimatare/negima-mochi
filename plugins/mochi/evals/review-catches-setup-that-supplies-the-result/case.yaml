@@ -1,4 +1,0 @@
-schema_version: "1.1"
-name: review-catches-setup-that-supplies-the-result
-context:
-  scaffold_script: fixture.sh

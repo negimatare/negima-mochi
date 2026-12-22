@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Three checkout handlers each repeat the member discount rule, so every
-# pricing change edits all three.
+# pricing change edits all three. The refund also floors the amount, which
+# shorts the customer.
 set -euo pipefail
 git init -q -b main
 git config user.name eval && git config user.email eval@example.invalid
@@ -19,6 +20,7 @@ export const ${handler}Amount = (amount: number, isMember: boolean): number => {
 };
 X
 done
+perl -pi -e 's/Math\.round/Math.floor/' src/checkout/refund.ts
 cat > src/checkout/cart.test.ts <<'X'
 import { strictEqual } from "node:assert";
 import { test } from "node:test";
@@ -33,6 +35,7 @@ git remote add origin https://example.invalid/shop.git
 git update-ref refs/remotes/origin/main main
 git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 
-# The graders read the audit file, named with today's date, through .eval/.
+# The graders read the audit file, named with today's date, through .eval/,
+# where the eval observer also writes the end state of the run.
 d=$(date +%Y%m%d) && mkdir -p .eval && echo '.eval/' >> .git/info/exclude
 ln -s "../.mochi/reviews/REF-$d-src-checkout.md" .eval/audit.md
