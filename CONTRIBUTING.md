@@ -246,10 +246,13 @@ Then run the evals with it:
 M=claude-opus-5-6     # on Bedrock: global.anthropic.claude-opus-5-6
 J=claude-sonnet-5-6   # judge for llm graders; on Bedrock: global.anthropic.claude-sonnet-5-6
 eval_kit() {  # eval_kit <plugin dir> [claude plugin eval options]
-  local node_root  # for npm in the sandbox; see Options and limits
+  local node_root real_path  # for npm and git in the sandbox; see Options and limits
   node_root=$(dirname "$(dirname "$(node -p process.execPath)")")
-  PATH="$node_root:$node_root/bin:$PATH" \
-    claude --settings ~/.config/negima-eval/models.json plugin eval "$1" \
+  real_path=$(PATH="$node_root:$node_root/bin:$PATH" node -p '
+    const fs = require("node:fs");
+    const folders = process.env.PATH.split(":").filter((d) => d && fs.existsSync(d));
+    [...new Set(folders.map((d) => fs.realpathSync(d)))].join(":")')
+  PATH="$real_path" claude --settings ~/.config/negima-eval/models.json plugin eval "$1" \
     --model "$M" --judge-model "$J" \
     --scaffold --allow-tools Bash Write Edit --no-publish "${@:2}"
 }
@@ -537,6 +540,11 @@ steps before these calls, and the behaviour of the kit when the calls fail.
   `bin/npm` is only a link or a wrapper that starts that npm, so the sandbox
   blocks npm, and `npm test` fails with `Cannot find module …/npm-cli.js`.
   `eval_kit` puts the root folder of that Node on `PATH` too.
+
+  A version manager can also put a symlink on `PATH`, for example
+  `node/24` or `latest`. The sandbox can refuse such a folder, and each git
+  command that a Node script starts then fails with `spawnSync git EPERM`.
+  `eval_kit` thus replaces each folder of `PATH` with its real path.
 
   The eval run does not keep other environment variables. Thus each fixture
   with npm scripts sources `evals/_shared/npmrc.sh`, which writes an
