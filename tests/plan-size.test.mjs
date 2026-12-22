@@ -39,11 +39,20 @@ test('counts the slices, sums their estimates, and reads a bold Ships line of to
   assert.deepEqual(json, { kind: 'plan', slices: 3, lines: 200, ships: 'Together.', split: false, reasons: [], ask: null }, stderr);
 });
 
-test('more than six slices, or more than 400 lines, is a split', () => {
-  assert.deepEqual(run(plan({ slices: estimated(7, 60), risks: ['- Ships: together'] })).json.reasons, ['slices', 'lines']);
-  const { json } = run(plan({ slices: estimated(3, 140), risks: ['- Ships: together'] }));
+test('more than six slices, or more than 650 lines, is a split', () => {
+  assert.deepEqual(run(plan({ slices: estimated(7, 100), risks: ['- Ships: together'] })).json.reasons, ['slices', 'lines']);
+  const { json } = run(plan({ slices: estimated(3, 230), risks: ['- Ships: together'] }));
   assert.equal(json.split, true);
   assert.deepEqual(json.reasons, ['lines']);
+});
+
+test('a plan of exactly 650 lines is no split, and one of 651 lines is', () => {
+  const atLimit = run(plan({ slices: estimated(5, 130), risks: ['- Ships: together'] })).json;
+  assert.equal(atLimit.lines, 650);
+  assert.equal(atLimit.split, false);
+  const over = run(plan({ slices: [...estimated(4, 130), 'Slice 5 (~131 lines) — tests: one.'], risks: ['- Ships: together'] })).json;
+  assert.equal(over.lines, 651);
+  assert.deepEqual(over.reasons, ['lines']);
 });
 
 test('a Ships line that is not together is a split, and gives its text', () => {
@@ -67,16 +76,16 @@ test('an old plan with no Ships line, at six slices, is no split, and asks the s
 });
 
 test('a plan with no Ships line that is already a split asks nothing', () => {
-  const { json } = run(plan({ slices: estimated(3, 140), risks: ['- Which mail service is open.'] }));
+  const { json } = run(plan({ slices: estimated(3, 230), risks: ['- Which mail service is open.'] }));
   assert.equal(json.split, true);
   assert.equal(json.ask, null);
 });
 
-test('a part of a split plan, at 400 lines, is a part, and its Ships line of together is no reason to split', () => {
+test('a part of a split plan, at 650 lines, is a part, and its Ships line of together is no reason to split', () => {
   const header = '\nPart 2 of 3 of .mochi/plans/20261102-order-exports.md. Build after part 1 is merged and every mobile client has upgraded.\n';
-  const { json } = run(plan({ header, slices: estimated(4, 100), risks: ['- Ships: together'] }));
+  const { json } = run(plan({ header, slices: estimated(5, 130), risks: ['- Ships: together'] }));
   assert.equal(json.kind, 'part');
-  assert.equal(json.lines, 400);
+  assert.equal(json.lines, 650);
   assert.equal(json.split, false);
 });
 

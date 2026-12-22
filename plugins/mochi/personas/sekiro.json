@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "sekiro",
+  "title": "Sekiro: Shadows Die Twice",
+  "credit": "Sekiro: Shadows Die Twice is a trademark of FromSoftware, Inc. No affiliation.",
+  "roles": {
+    "bar-raiser": { "name": "Maboroshi Ochō" },
+    "builder": { "name": "Ōkami" },
+    "finder": { "name": "Ashina no Tengu" },
+    "verifier": { "name": "Shinazu Hanbei" },
+    "security-reviewer": { "name": "Ashina Gen'ichirō" },
+    "tidier": { "name": "Ema" },
+    "committer": { "name": "Busshi" },
+    "pr-writer": { "name": "Jōhōya no Fujioka" },
+    "stacker": { "name": "Kurogasa no Mujina" },
+    "intake": { "name": "Kurō" },
+    "test-author": { "name": "Ō-shinobi Fukurō" },
+    "approver": { "name": "Ashina Isshin" },
+    "scout": { "name": "Dōjun" },
+    "synthesizer": { "name": "Sakura-ryū" },
+    "spec-writer": { "name": "Oniwa Gyōbu Masataka" }
+  }
+}

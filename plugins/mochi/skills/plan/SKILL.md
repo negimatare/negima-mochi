@@ -2,7 +2,7 @@
 name: plan
 description: Plan a non-trivial change before writing code — question the user on intent and scope, verify every fact the design rests on, write one short plan file with acceptance scenarios, have the bar-raiser challenge it once, and render an HTML view of its data flow and, for frontend changes, its screens before and after. Never writes code — an approved plan is implemented with /mochi:build. Use when the user asks to plan, design, or build a feature or a change that touches more than one place.
 argument-hint: "[what to build, plus anything already decided]"
-allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/plan-view.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/state-dirs.mjs *)
+allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/plan-view.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/state-dirs.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/persona.mjs *)
 user-invocable: false
 ---
 
@@ -136,9 +136,9 @@ each file is decided while implementing.
 
 ## 4. Challenge it once
 
-Launch the bar-raiser with `subagent_type` set to
-`mochi:05-032-mendicant-bias`, the task description `bar-raiser — challenge
-the plan`, the plan path, and the project `CLAUDE.md` path. Then:
+Launch the bar-raiser with `subagent_type` set to `mochi:bar-raiser`, the
+task description that `node ${CLAUDE_PLUGIN_ROOT}/scripts/persona.mjs label bar-raiser 'challenge the plan'`
+prints, the plan path, and the project `CLAUDE.md` path. Then:
 
 - Check each `must` concern against the code yourself; drop one that does not
   hold, saying why in one line.
@@ -146,7 +146,7 @@ the plan`, the plan path, and the project `CLAUDE.md` path. Then:
 - If there was at least one `must`, send the revised plan back to the
   bar-raiser **once**, asking only whether those concerns are resolved.
   Continue the same agent with SendMessage, since it has already read the
-  code; launch a new one (task description `bar-raiser — re-check`) only
+  code; launch a new one (its label with `'re-check'`) only
   when it cannot be continued. Anything still open after that goes to the
   user as an open question — there is no further round.
 

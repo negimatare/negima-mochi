@@ -211,7 +211,7 @@ commit in a plan. The plan gives an estimate of the changed lines for each slice
 The plan step proposes a split in these conditions:
 
 - The plan has more than six slices.
-- The slices change more than approximately 400 lines in total.
+- The slices change more than approximately 650 lines in total.
 - The Ships line of the plan's risks says that the slices must go to
   production at different times. Examples are a service before a frontend
   that does not deploy with it, or a migration before the code that reads

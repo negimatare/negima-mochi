@@ -17,7 +17,13 @@
 // (null without it: a fixed role's roles.json model, or the session's).
 // cost-line.mjs counts a flow's agents from it.
 //
-// Prints the step folder and exits 0. A request that breaks the contract,
+// Prints the step folder and exits 0. For a role that runs as an agent, a
+// second line gives its launch label from persona.mjs, for example
+// "label: Ashina no Tengu · finder (sonnet/high)": the coordinator starts
+// the Agent's description with it, and never puts it in the prompt. A
+// forked role gets none, as a Skill call has no description. The label
+// never changes the result: on any persona problem it is the bare role,
+// with at most one warning line on standard error. A request that breaks the contract,
 // or a .mochi/ that is not the kit's own (state-dirs.mjs), exits 1 with
 // each problem and creates nothing. Wrong arguments exit 2.
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -100,4 +106,18 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     process.exit(1);
   }
   console.log(folder);
+  const model = value('--model') ?? null;
+  try {
+    if (JSON.parse(readFileSync(DEFAULT_ROLES, 'utf8')).roles[role]['runs-as'].agent) {
+      let label = `${role}${model ? ` (${model})` : ''}`;
+      try {
+        label = (await import('./persona.mjs')).personas().label(role, { model });
+      } catch (error) {
+        console.error(`role-step: no persona name (${error.message}).`);
+      }
+      console.log(`label: ${label}`);
+    }
+  } catch {
+    // The request is written and checked: a label is only for display.
+  }
 }

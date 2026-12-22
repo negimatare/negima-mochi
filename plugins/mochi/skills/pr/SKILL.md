@@ -2,7 +2,7 @@
 name: pr
 description: Open a pull request for the current branch — a title and a body that the PR writer role writes on Haiku from the final diff for a busy reviewer, and checks with a script (a TL;DR and a Why that names each drift from the plan, and before and after screenshots for a UI change), plus one-line candidate self-review comments that the user picks from. Shows the draft before posting and creates the PR as a draft. Also restacks a pull request stacked on another one after its base moves or merges, through gh stack when it is set up.
 argument-hint: "[optional: base branch, tracker ID, links]"
-allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/stack-check.mjs *), Bash(node ${CLAUDE_SKILL_DIR}/scripts/pushed.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *)
+allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/pushed.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *)
 disable-model-invocation: true
 ---
 
@@ -34,28 +34,27 @@ First run `node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --start` and keep th
 - No PR exists yet (`gh pr view`). If one does, its base is the PR's
   `baseRefName`, and the steps below offer to regenerate its body and its
   posted self-review comments.
-- A stacked branch is restacked (step 6), before the steps below, when the
-  **stack check** finds a reason. After a `git fetch`, run
-  `node ${CLAUDE_SKILL_DIR}/scripts/stack-check.mjs <base>` on this branch.
-  It prints one JSON object:
-  - `restack` lists the reasons: `base-merged`, `base-gone`, `base-moved`,
-    `base-ahead` or `diverged`. Restack when the list is not empty.
-  - `merged: null` means that gh cannot tell, and `ghError` says why. Give
-    that reason and ask the user whether the base is merged, unless the
-    arguments say so; `base-gone` makes a merge likely. A yes counts as
-    `base-merged`: restack. Step 6 takes the base's last commit from
-    `headRefOid`.
-  - `base-gone` with `merged: false` means that the base's branch is gone
-    but its PR is not merged (closed, or never pushed): stop and ask the
-    user what the base is now.
-  - When `lost` is not empty, another person pushed to this branch, and the
-    restack push would delete those commits: stop, show them, and restack
-    nothing.
-
-  When the script exits with an error, show its message and stop.
+- A stacked branch is restacked before the steps below: call the stacker
+  (below) with `command: "restack"`, and with `merged` when the arguments
+  say whether the base's pull request is merged ("squash-merged" is `true`,
+  "not merged" is `false`). `UP-TO-DATE`: go on. `RESTACKED`: run step 6
+  first, then go on.
+  `NEEDS-INFO`: ask its questions, then write a new request with the answer
+  (`merged`, `stash` or `base-tip`). `ESCALATE`: show its reason as it is
+  (a commit that another person pushed, a conflict with the hunks of
+  `outputs.conflict.diff`, a dirty tree), restack nothing, and stop.
 - When `gh` is missing or not logged in, say so once and go on: take the
   base from the argument or the default branch, and
   write the draft. Only posting needs `gh`.
+
+**Call the stacker.** The `stacker` skill runs `pr-stack.mjs` on Haiku, as
+a role of the role contract. Run
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs stacker --run <id> --head "$(git rev-parse HEAD)" --base <base> --repo "$(git rev-parse --show-toplevel)" --stdin`
+with `{ "params": { "command": "...", ... } }` in a quoted heredoc, and
+`<id>` as in step 3. Run the `stacker` skill with the step folder that it
+prints, then `node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <step folder>`,
+and read `result.json`, not the reply. A failed check, or `FAILED`: show
+the error and stop.
 
 The writer fills the template of `params.template` (step 3): a template
 that the project names wins over the kit's.
@@ -223,87 +222,39 @@ At squash merge, the final commit message is the PR title, and the extended
 description is the body's Why plus any commit footer (`BREAKING CHANGE:`,
 `Refs:`), per the committer's message rules. It never gets the `🍁` line.
 
-After a stacked pull request is created, and before any part of the stack
-merges, put the branch in a local stack when `gh stack --version` and
-`gh auth status` pass:
+After a stacked pull request is created, call the stacker with
+`command: "create"` and `link: true`: it puts the stack in a local gh stack
+when it can, and links its pull requests on GitHub. Report
+`outputs.localError` and `outputs.link.error` when they are not null: each
+pull request still shows its base branch.
 
-First switch to the base, run `gh stack view --short`, and switch back:
-`gh stack view` takes no branch and shows the stack of the current branch.
+## 6. Push a restack
 
-- The base is in no local stack: `gh stack init <branches>`, with every
-  branch of the stack from the bottom to this one. Follow each PR's
-  `baseRefName` down to the default branch to find them.
-- The base is the top branch of a local stack: switch to it, run
-  `gh stack add <branch>`, and switch back.
-- The base is in a local stack, but not at its top: another branch is
-  already stacked on the base, and `add` would put this branch on that
-  branch. Do not add it: use the git steps of step 6 for this branch.
-- Then run `gh stack link <PR URLs>`, with the URL of every PR of the stack,
-  from the bottom to the top. Give URLs, never branch names: `link` pushes
-  the branches that it gets as names.
+Step 1's `RESTACKED` result rebased the branches locally and pushed
+nothing. `outputs.push` lists each branch to push, with its `kind` and its
+`commits` on the new base.
 
-When `init` or `add` fails, report the error, and use the git steps of
-step 6 for this stack. When only `link` fails, report it: the local stack
-still restacks, and each PR shows its base branch.
+1. Switch to each branch of `outputs.push`, run the push checks, and switch
+   back. A failure stops the push, as in step 1.
+2. Ask one time before you push, unless the user already said to push:
+   name each branch with its `commits`, and say that a `lease` or
+   `gh-stack` push replaces the branch on the remote.
+3. Only after the user agrees, push in the order of `outputs.push`:
+   - `fast-forward`: `git push origin <branch>`, never forced;
+   - `lease`: `git push --force-with-lease --force-if-includes -u origin <branch>`:
+     git then also refuses a push that would delete a commit that this
+     branch never had;
+   - `gh-stack`: one `gh stack push`, then
+     `node ${CLAUDE_SKILL_DIR}/scripts/pushed.mjs <branch>...` with each such
+     branch: `gh stack push` can report success and push nothing. When it
+     names a branch that did not move, name it and stop. Do not push it in
+     a different way.
 
-## 6. Restack
-
-A stacked pull request goes stale when its base moves. Restack it when the
-user asks, or when step 1 finds a reason. Without `gh`, ask the user whether
-the base is merged.
-
-**The stack check** passes when `gh stack --version` and `gh auth status`
-pass, and `gh stack view` shows this branch in a local stack. The `review`
-skill reads this check too. When `gh stack --version` fails, say one time
-that `gh extension install github/gh-stack` adds it. When the check passes,
-restack the whole stack with `gh stack`:
-
-1. `gh stack rebase`. It rebases each branch onto the one below it, and onto
-   the default branch after a base merges. When it refuses to start because
-   of untracked files, name them, and ask in one question whether to stash
-   them (`git stash push --include-untracked`, and `git stash pop` after the
-   restack) or to use the git steps.
-2. On a conflict, first show it: the conflicting files
-   (`git diff --name-only --diff-filter=U`) and their hunks. Then run
-   `gh stack rebase --abort`, which restores every branch. Do not resolve
-   the conflict by picking a side.
-3. For each rebased branch, switch to it and run the push checks. Then switch
-   back.
-4. Ask one time before you push, and name each branch that the push replaces
-   on the remote. Only after the user agrees, run `gh stack push`. Then run
-   `node ${CLAUDE_SKILL_DIR}/scripts/pushed.mjs <branch>...` with each
-   branch of the stack: `gh stack push` can report success and push
-   nothing. When it names a branch that did not move, name each such branch
-   and stop. Do not push it in a different way. When it fails, show its
-   message and stop.
-
-When the check fails, restack this branch with git:
-
-1. `git fetch`. Base merged:
-   `git rebase --onto origin/<default> <base's last commit>`, with the
-   `headRefOid` of the stack check. When it is null, use
-   `git merge-base HEAD origin/<base>`, or `git merge-base HEAD <base>` when
-   `origin/<base>` is gone; when neither ref exists, stop and ask the user
-   for the base's last commit. A squash merge puts the base's commits on the default branch under
-   new hashes; this replays only this branch's own commits. Base moved:
-   `git rebase <base>` when the local base is ahead of `origin/<base>` (a
-   review fix that is not pushed yet), else `git rebase origin/<base>`.
-2. On a conflict, stop and show it; do not resolve it by picking a side.
-3. Run the push checks on this branch. When the local base is ahead, switch
-   to it, run them there too, and switch back.
-4. Ask one time before pushing: the push replaces the branch on the remote.
-   When the local base is ahead, the same question names its push too. Only
-   after the user agrees, push the base with `git push origin <base>` (a
-   fast-forward, never forced), then this branch with
-   `git push --force-with-lease --force-if-includes -u origin <branch>`:
-   git then also refuses a push that would delete a commit that this branch
-   never had.
-
-After either path:
-
-- Base merged: `gh pr edit --base <default>` (GitHub may have done it
-  already). Then write a new request to the writer (step 3) and regenerate the posted self-review comments
-  from the new diff, and show them as step 5 does.
-- After the git steps, name the pull requests stacked on this one
-  (`gh pr list --base <branch>`): each needs `/mochi:pr` on its branch to
-  restack it in turn.
+   When a push fails, show its message and stop.
+4. When `outputs.retarget` is set (the base merged), run
+   `gh pr edit --base <retarget>`. Then write a new request to the writer
+   (step 3), regenerate the posted self-review comments from the new diff,
+   and show them as step 5 does.
+5. Name each branch of `outputs.skipped` with its reason, and give
+   `outputs.aboveError` when it is set: each such branch needs `/mochi:pr`
+   on it to restack it in turn.
