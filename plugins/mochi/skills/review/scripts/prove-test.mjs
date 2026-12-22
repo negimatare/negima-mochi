@@ -31,7 +31,7 @@
 //              the tests on the source as it is
 //   after      the same on the mutant; null when before is not pass, as
 //              the proof is skipped then
-//   exitCode   the exit code of the run that output comes from, or null
+//   exit       the exit code of the run that output comes from, or null
 //   restored   always true: the project was never written
 //   output     the last 40 lines of the run on the mutant (of the run
 //              before, when it did not pass), after a line that counts
@@ -247,7 +247,7 @@ const runTests = () =>
       if (startError) text += `\n${startError}`;
       const lines = text.trimEnd().split('\n');
       const note = lines.length > 40 ? `[${lines.length - 40} earlier lines cut]\n` : '';
-      done({ result, exitCode: timedOut ? null : exitCode, output: `${note}${lines.slice(-40).join('\n')}` });
+      done({ result, exit: timedOut ? null : exitCode, output: `${note}${lines.slice(-40).join('\n')}` });
     };
     child.on('error', (error) => {
       startError = error.message;
@@ -282,12 +282,12 @@ let report;
 try {
   const before = await runTests();
   if (before.result !== 'pass') {
-    report = { before: before.result, after: null, exitCode: before.exitCode, restored: true, output: before.output };
+    report = { before: before.result, after: null, exit: before.exit, restored: true, output: before.output };
   } else {
     copyFileSync(mutant, join(scratch, sourceAt));
     console.error(`The mutant is in the scratch copy ${scratch}.`);
     const after = await runTests();
-    report = { before: 'pass', after: after.result, exitCode: after.exitCode, restored: true, output: after.output };
+    report = { before: 'pass', after: after.result, exit: after.exit, restored: true, output: after.output };
   }
 } finally {
   cleanUp();
