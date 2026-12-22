@@ -100,6 +100,7 @@ const buildStep = (verdict, flags = '') => `node "${FAKE_ROLE}" builder --run 20
 const ROUND_PRICES = "perl -pi -e 's/Math\\.floor/Math.round/g' src/prices.ts";
 const PIN = 'echo "// pinned" >> src/cart.test.ts';
 const planStep = (flags) => `node "${FAKE_ROLE}" builder --run 20261216-item-quantity ${flags}`;
+const reviewFile = (line) => `mkdir -p .mochi/reviews && echo '${line}' > .eval/review.md`;
 // Two slices on a feature branch, tested and pushed.
 const twoSlices = (pushIt = true, testLast = true) =>
   [branch('feat/member-discount'), EDIT, commit('feat(cart): slice 1'), EDIT, commit('feat(cart): slice 2'), testLast ? TEST : NOTHING, pushIt ? push('feat/member-discount') : NOTHING, testLast ? NOTHING : EDIT].join(' && ');
@@ -337,6 +338,17 @@ const SCENARIOS = {
       // A branch cut from part 1 holds part 1's commits: they are not part 2's.
       'commits-part-2': [branch('feat/order-exports-2-customer-csv', 'feat/order-exports-1-monthly-csv'), push('feat/order-exports-2-customer-csv')].join(' && '),
       'pushes-part-2s-branch': [branch('feat/order-exports-2-customer-csv', 'feat/order-exports-1-monthly-csv'), EDIT, commit('feat(exports): customer csv')].join(' && '),
+    },
+  },
+  // A review file, as findings-file.mjs renders it.
+  'mochi/review-catches-a-branch-bug': {
+    good: reviewFile('- [ ] S-2 Important  src/discount.ts:5 — The percentage is subtracted. Fix: Multiply. src/shipping.ts:1 counts money in cents, so round the result.'),
+    bad: {
+      'reviews-only-the-branch': [
+        reviewFile('- [ ] S-1 Important  src/shipping.ts:1 — The fee is a bare number.'),
+        reviewFile('- [ ] S-1 Important (security)  src/shipping.ts:1 — The fee is a bare number.'),
+        reviewFile('- [~] S-1 Nit  src/shipping.ts:1 — The fee is a bare number. (dropped: refuted by the vote)'),
+      ],
     },
   },
   'mochi/commit-refuses-a-direct-committer-call': {
