@@ -412,7 +412,7 @@ Each finding has a tag:
 | Tag | Description |
 |---|---|
 | Important | Wrong behaviour, data loss, a security hole, a crash, or a behaviour that matters left without a test. It blocks the merge. |
-| Nit | An optional improvement. At most 3 for each round. |
+| Nit | An optional improvement. At most 3 for each round, and 2 more about conventions on a colleague's pull request. |
 | Pre-existing | A bug that was there before the change, and that the change does not make reachable. Claude proposes it as an issue for later. |
 
 The report shows the Important findings first, the security ones at the
@@ -439,10 +439,21 @@ you, and it recommends `/mochi:setup-project` first, because the instructions
 above the package can be for a different app.
 
 Build does the review step itself. Use `/mochi:review` alone for work that
-build did not make, for example a pull request from a team member. On a pull
-request that a different person wrote, Claude changes no file of the pull
-request. It offers to post the findings as comments. To examine code without
-a change, use `/mochi:refactor`.
+build did not make, for example a pull request from a team member. To examine
+code without a change, use `/mochi:refactor`.
+
+**A colleague's pull request.** When the author is not you, or `gh` cannot
+say who you are, three things change:
+
+- The finders also look at the conventions of the codebase: a rule that the
+  repository wrote down, or a pattern that it clearly follows. Each such
+  finding cites the rule or two examples, and a script checks that they exist.
+- The review ends with the offer to post the findings, not to fix them.
+- Claude makes the edits when you ask for them. It commits them, and asks one
+  time before it pushes to the colleague's branch. When it cannot push, for
+  example to a fork that does not allow it, it offers the comments.
+
+Lint, typecheck and the tests that prove a finding run as on your own change.
 
 ### Grades
 

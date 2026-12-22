@@ -117,6 +117,19 @@ test('role-step puts the text of a quoted file in the request, and names a file 
   assert.deepEqual(JSON.parse(readFileSync(join(folder, 'request.json'), 'utf8')).quoted, [{ source: 'issue #12', text: '- A "total" row\n' }]);
 });
 
+test('role-step puts the text of each guide in the request, and names one it cannot read', () => {
+  const repo = tempDir('role-step-');
+  const guide = join(repo, 'guide.md');
+  writeFileSync(guide, '# Extra rules\n');
+  const create = (guides) => createStep({ role: 'committer', run: 'r1', head: HEAD, base: 'main', repo, extra: { params: { ...PARAMS, guides } } });
+
+  assert.deepEqual(create([join(repo, 'gone.md')]).problems, [`guides: ${join(repo, 'gone.md')} cannot be read (ENOENT).`]);
+  for (const given of [[guide], guide]) {
+    const { params } = JSON.parse(readFileSync(join(create(given).folder, 'request.json'), 'utf8'));
+    assert.deepEqual(params, { guides: [{ file: guide, text: '# Extra rules\n' }], ...PARAMS });
+  }
+});
+
 test('a result by the contract passes the check', () => {
   const folder = withResult();
   assert.deepEqual(checkStep(folder).problems, []);

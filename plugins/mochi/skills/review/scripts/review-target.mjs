@@ -21,8 +21,10 @@
 //   checkedOut   whether the working tree holds head: always for the
 //                current branch; for a fork's pull request, only when HEAD
 //                and its last commit are on one line
-//   own          false only for a pull request that another person wrote,
-//                by `gh api user`; true when that call fails
+//   own          by the pull request's author alone: true for the user's own
+//                pull request, or with no pull request; false for another
+//                person's; "unknown" when `gh api user` fails or gh gives no
+//                author
 //   fetched      whether `git fetch` worked
 //   upstream     head's upstream, or origin/<headRefName> for a pull
 //                request that is not from a fork; null when there is none
@@ -118,11 +120,12 @@ try {
   const ahead = base && headRef ? count(`${base}..${headRef}`) : null;
   const uncommitted = checkedOut ? git('status', '--porcelain').split('\n').filter(Boolean) : null;
 
-  let own = true;
-  if (pr && pr.author) {
-    const me = attempt(() => run('gh', ['api', 'user', '--jq', '.login'], 30_000).trim());
-    if (me) own = me === pr.author;
-  }
+  const isOwn = () => {
+    if (!pr) return true;
+    const me = pr.author && attempt(() => run('gh', ['api', 'user', '--jq', '.login'], 30_000).trim());
+    return me ? me === pr.author : 'unknown';
+  };
+  const own = isOwn();
 
   console.log(
     JSON.stringify({

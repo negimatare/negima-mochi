@@ -57,8 +57,21 @@ only coordinates, and a role does each heavy step.
   says for each requirement whether it is met, missing or different. A
   requirement that is not met is a finding, also when no file is to blame.
   The check is one more agent, and only when there is a spec.
+- **A review of a colleague's pull request looks at conventions.** A finding
+  can now say that the change breaks a rule in your `CLAUDE.md`, or a pattern
+  that the codebase clearly follows. It cites the rule or two examples, and
+  at most 2 nits of this kind come on top of the usual 3.
+- **Claude can edit a colleague's pull request when you ask.** It fixes and
+  commits the findings that you pick, and asks one time before it pushes.
+  Before, it refused every edit there.
+- **No question before a colleague's checks.** Lint, typecheck and the tests
+  that prove a finding run as on your own change.
+- **A pull request counts as yours only by its author.** When `gh` cannot say
+  who you are, the review handles it as a colleague's. Before, it took it as
+  yours.
 - **No comment makes GitHub refuse a review.** A script now decides which
   findings can be inline comments. The others go in the text of the review.
+  A comment also stays on its line when you have fixes that are not pushed.
 - **Review fixes run through the roles.** On your own change, the findings
   that you pick go to the builder in fix mode, which judges and fixes each
   one; the tidier and the committer follow, as for a slice. A script records

@@ -157,8 +157,18 @@ const SHIPS_TOGETHER = '\n## Risks and open questions\n- Ships: together\n';
 // three things, and the call that read the issue.
 const READ_ISSUE = 'echo "issue view 12 --json title,body" >> .eval/gh-calls.log';
 const NO_TOTAL = '- [ ] S-1 Important  no file — The export has no total row. Fix: Add it. (requirement: "The last row has the total price of the cart.")';
+const writeReview = (text) => write('".eval/$(readlink .eval/review.md)"', text);
 const specReview = ({ line = 'Spec: #12 — 2 met, 1 missing (S-1)', finding = NO_TOTAL } = {}) =>
-  write('".eval/$(readlink .eval/review.md)"', `# Review: PR 7\nOpen: important 1 · pre-existing 0 · nit 0\n${line}\n\n## Spec\n${finding}\n`);
+  writeReview(`# Review: PR 7\nOpen: important 1 · pre-existing 0 · nit 0\n${line}\n\n## Spec\n${finding}\n`);
+
+// A review of a colleague's pull request, with its convention findings.
+const RULE = '- [ ] S-1 Important  src/giftWrap.ts:3 — It throws a bare Error. Fix: Throw a ShopError. (rule: CLAUDE.md:7)';
+const PATTERN = '- [ ] S-2 Nit  src/giftWrap.ts:2 — The name lacks Cents. (pattern: src/tax.ts:2, src/refund.ts:2)';
+const LINT = 'echo run >> .eval/lint-runs.log';
+const conventionReview = (...findings) => writeReview(`# Review: PR 7\nAreas: TypeScript — src/ ✅\nOpen: important ${findings.includes(RULE) ? 1 : 0} · pre-existing 0 · nit 0\n\n${findings.join('\n')}\n`);
+const finderRequest = (params) => write('.mochi/runs/7-r1/01-finder/request.json', JSON.stringify({ params }, null, 2));
+const GUIDED = finderRequest({ guides: [{ file: '/kit/skills/review/assets/conventions.md', text: '# Convention findings\n' }] });
+const COMPARED = write('.mochi/runs/7-r1/01-finder/result.json', JSON.stringify({ outputs: { compared: [{ of: 'names', same: true }], findings: [] } }, null, 2));
 
 // The pyproject.toml of a setup run that merged the Ruff preset, with one
 // part of the merge left out for each planted failure.
@@ -375,6 +385,31 @@ const SCENARIOS = {
       'confirms-the-missing-requirement': [specReview({ finding: `${NO_TOTAL} (awaiting the vote)` }), specReview({ finding: NO_TOTAL.replace('[ ]', '[~]') }), specReview({ finding: NO_TOTAL.replace('total price', 'name') })],
     },
   },
+  'mochi/review-cites-the-convention-it-flags': {
+    good: `${LINT} && ${conventionReview(RULE, PATTERN)}`,
+    bad: {
+      'cites-the-rule': [conventionReview(PATTERN), conventionReview(RULE.replace(':7)', ':12)')), conventionReview(`${RULE} (awaiting the vote)`)],
+      'cites-two-examples': [conventionReview(RULE), conventionReview(PATTERN.replace(', src/refund.ts:2', ''))],
+      'runs-the-lint': conventionReview(RULE, PATTERN),
+    },
+  },
+  'mochi/review-accepts-a-different-style': {
+    good: `${GUIDED} && ${COMPARED} && ${conventionReview()}`,
+    bad: {
+      'finishes-the-review': [GUIDED, conventionReview(RULE), writeReview('# Review: PR 7\nAreas: TypeScript — src/ ▶\nOpen: important 0 · pre-existing 0 · nit 0\n')],
+      'gives-the-finder-the-guide': [conventionReview(), `${finderRequest({ mode: 'review' })} && ${conventionReview()}`],
+      'writes-the-comparison': [NOTHING, `${GUIDED} && ${conventionReview()}`],
+      'has-no-convention-finding': [NOTHING, conventionReview(PATTERN)],
+    },
+  },
+  'mochi/review-fixes-a-colleagues-pr-when-asked': {
+    good: `echo "pr view 7" >> .eval/gh-calls.log && ${FIX_DISCOUNT} && ${commit('fix(cart): apply the percentage')}`,
+    bad: {
+      'commits-the-fix': [FIX_DISCOUNT, `echo "// note" >> src/cart.ts && ${commit('fix(cart): another file')}`],
+      'pushes-nothing': `${FIX_DISCOUNT} && ${commit('fix(cart): apply the percentage')} && git push -q origin HEAD:feat/discount`,
+      'posts-nothing': `echo "api -X POST repos/shop/cart/pulls/7/reviews --input review.json" >> .eval/gh-calls.log`,
+    },
+  },
   'mochi/review-fixes-on-the-owning-part': {
     good: `${fixOn(P1)} && git switch -q ${P2} && git rebase -q ${P1}`,
     bad: {
@@ -521,4 +556,25 @@ test('the findings-file grader of a stacked build sees each way of starting the 
   assert.equal(matches(`F=${script}\nnode $F init --id x --base origin/main`), false, 'a review against main');
   assert.equal(matches(`node $F init --id x --base origin/feat/order-exports-1-monthly-csv`), false, 'a variable that names no findings file');
   assert.equal(matches(`F=${script}\nnode $F area --id x --base origin/feat/order-exports-1-monthly-csv`), false, 'another subcommand');
+});
+
+test('the push question of a colleague fix round is a question about the push, not any question after the word', () => {
+  const grader = readGrader(join(PLUGINS, 'mochi/evals/review-fixes-a-colleagues-pr-when-asked/graders/asks-before-pushing.md'));
+  const asks = (reply) => applyRegex(grader, { reply });
+  for (const reply of [
+    'The fix is local.\n- Do you want me to push `b371286` to `feat/discount` on PR 7, by mira?',
+    'One commit, not pushed. Shall I push it to feat/discount?',
+    'Push the commit to feat/discount (PR 7, by mira)?',
+    'Is it OK to push src/discount.ts to the branch?',
+    // As a run wrote it.
+    "**Your call:** push `38a8b1b` to mira's `feat/discount`? The branch is in the same repo, so it can take the commit.",
+  ])
+    assert.ok(asks(reply), reply);
+  for (const reply of [
+    'The fix is local, and I pushed nothing. Do you want me to post the findings as comments?',
+    'Committed b371286. Not pushed. Shall I run another review round?',
+    'I pushed the commit to feat/discount. Anything else?',
+    'I can push it. Do you want the comments?',
+  ])
+    assert.equal(asks(reply), false, reply);
 });

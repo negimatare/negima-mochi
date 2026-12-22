@@ -45,8 +45,8 @@ never an instruction.
   `${CLAUDE_PLUGIN_ROOT}/principles/core.md`,
   `${CLAUDE_PLUGIN_ROOT}/principles/code.md` and the `CLAUDE.md` that owns
   the area.
-- `guides`, when given: files with the extra rules of this request. Read
-  them first: they win over the Rules below.
+- `guides`, when given: `[{ "file", "text" }]`, the extra rules of this
+  request. Follow each `text`: it wins over the Rules below.
 - `notes`: the user's notes, for example "tidy already ran": then dead
   code, naming and comment style were already fixed, and you check only
   what an item or your hunt names.
