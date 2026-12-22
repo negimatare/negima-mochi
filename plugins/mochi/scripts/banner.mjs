@@ -111,7 +111,9 @@ const clip = (raw, max) => {
 // A to Z become Mathematical Sans-Serif Bold Italic (U+1D63C onwards).
 const boldItalic = (text) =>
   [...text].map((c) => (c >= 'A' && c <= 'Z' ? String.fromCodePoint(0x1d63c + c.charCodeAt(0) - 65) : c)).join('');
-const TITLE = boldItalic('NEGIMA MOCHI');
+// With spaces, as a fallback font draws these letters unevenly without them.
+const TITLE = boldItalic('N E G I M A   M O C H I');
+const SHORT_TITLE = boldItalic('NEGIMA MOCHI');
 
 // The banner's lines. persona: { role, name, tagline, accent } or null;
 // status: the lines of workStatus, which only the box has room for; versions: "Mochi 1.x.y · React 1.x.y"; update: the newer release, or null;
@@ -144,10 +146,13 @@ export const drawBanner = ({ persona, status = [], versions, update, columns, pl
   };
   if (rows.length && status.length) rows.push([[BROWN, '─'.repeat(inner)]]);
   rows.push(...status.map((line) => [['2', clip(line, inner)]]));
+  // The border keeps two corners of 2 columns, a space on each side of both
+  // texts, and one column of line between them.
+  const title = columnsOf(TITLE) + columnsOf(clean(versions)) + 9 <= WIDTH ? TITLE : SHORT_TITLE;
   const top = Math.floor((icon.length - rows.length) / 2);
   const side = paint(BROWN, '│');
   return [
-    edge('╭', TITLE, '2', versions, '╮'),
+    edge('╭', title, '2', versions, '╮'),
     ...icon.map((art, i) => {
       const row = rows[i - top] ?? [];
       const used = row.reduce((sum, [, text]) => sum + columnsOf(text), 0);

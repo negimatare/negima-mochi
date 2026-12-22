@@ -188,6 +188,19 @@ test('each boxed line is 75 columns wide, for each role that the kit has in each
   }
 });
 
+test('the title has spaces when the versions leave room, else none, and then the versions end in …', () => {
+  const border = (versions) => draw({ persona: NAMELESS, versions })[0].replace(/[\u{1d63c}-\u{1d655}]/gu, (letter) => letter.normalize('NFKC'));
+  const cases = [
+    ['Mochi 1.2.0 · React 1.2.0 · Python 1.2.0', /^╭─ N E G I M A   M O C H I ─{4} Mochi 1\.2\.0 · React 1\.2\.0 · Python 1\.2\.0 ─╮$/],
+    ['Mochi 1.10.10 · React 1.10.10 · Python 1.10.10', /^╭─ NEGIMA MOCHI ─+ Mochi 1\.10\.10 · React 1\.10\.10 · Python 1\.10\.10 ─╮$/],
+    ['Mochi 1.10.0-beta.1 · React 1.10.0-beta.1 · Python 1.10.0-beta.1', /^╭─ NEGIMA MOCHI ─ Mochi 1\.10\.0-beta\.1 · React .*… ─╮$/],
+  ];
+  for (const [versions, expected] of cases) {
+    assert.match(border(versions), expected);
+    assert.deepEqual([...new Set(draw({ persona: NAMELESS, versions }).map(columnsOf))], [75], versions);
+  }
+});
+
 test('text that is too long or has control characters keeps the box whole', () => {
   const lines = draw({ persona: { role: 'security-reviewer', name: '板前'.repeat(15), tagline: `\u001b[31m${'x'.repeat(60)}` }, update: '9'.repeat(90), versions: 'v'.repeat(90) });
   assert.deepEqual([...new Set(lines.map(columnsOf))], [75]);
