@@ -116,7 +116,9 @@ only coordinates, and a role does each heavy step.
   reached is still a finding.
 - **A review round can start 16 agents before it asks.** The new
   `review_agents` option sets the number, from 3 to 40. Above it, the small
-  areas merge first; when they still do not fit, the review asks you.
+  areas merge first; when they still do not fit, the review asks you. A
+  vote runs in stages, and each stage counts when it starts. Before, a small
+  review could stop to ask because of verifiers that it might never need.
 
 ### For contributors
 

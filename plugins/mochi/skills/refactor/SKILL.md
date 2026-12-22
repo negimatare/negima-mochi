@@ -101,14 +101,15 @@ verifiers that vote on each finding before the user sees it.
    It checks each result first. When one fails, it records nothing and names
    each folder that failed: name it in the report, and merge the others.
 6. **The vote.** Run `findings-file.mjs candidates --kind audit --id <area-slug> --round 1`.
-   Its `agents` gives the verifiers that the vote starts (`voters`) and
-   the budget. Add `voters` to the agents that this audit already ran
-   (`agents.planned` of 2.). When that is above the
-   budget, ask one time before you launch the verifiers, also in autonomous
-   mode: give the count and the budget, and offer to vote on all of them or
-   on as many as the budget leaves, Important first. A finding that is not
-   voted now stays in the file as unverified, under Later, and cannot
-   become a candidate; a later `/mochi:refactor` of the area offers its
+   Its `agents` gives the verifiers that start now (`voters`), the most
+   that all the stages of the vote can start (`most`) and the budget. Add
+   `voters` to the agents that this audit already ran (`agents.planned` of
+   2.). When that is above the budget, ask before you launch the verifiers,
+   also in autonomous mode: give this count, the count with `most` in place
+   of `voters` and the budget, and offer to vote on all of them or on as
+   many as the budget leaves, Important first. A yes to vote on all of them
+   covers the count with `most`. A finding that is not voted now stays in
+   the file as unverified, under Later, and cannot become a candidate; a later `/mochi:refactor` of the area offers its
    vote again. Then create `voters` `verifier` requests (the vote's first
    stage) for each candidate that is voted now, the
    first on the first model of `models`, the next on the next, with

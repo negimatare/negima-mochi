@@ -281,15 +281,15 @@ Its `new-places` names each open rule finding that now also has a new place:
 name the place in the report.
 
 **The vote.** Run `findings-file.mjs candidates --id <id> --round <n> --agents '${user_config.review_agents}'`.
-Add its `agents.voters` (the most verifiers the vote can start: every
-stage, and a widened finding's) to the agents that this round already ran.
-When that is above `agents.budget`, ask one time before you launch the
-verifiers, also in autonomous mode: give the count and the budget, and
-offer to vote on all of them or to narrow the scope. Then, for each
-candidate, create `voters` `verifier` requests (the vote's first stage:
-2 of 3 at standard and deep), the first one on the first model of
-`models`, the next on the next, with
-`params`: `finding` (its ID), `claim` (the candidate's `finding` object, as
+Add its `agents.voters` (the verifiers that start now) to the agents that
+this round already ran. When that is above `agents.budget`, ask before you
+launch the verifiers, also in autonomous mode: give this count, the count
+with `agents.most` in place of `agents.voters` (all the stages that the vote
+can need) and the budget, and offer to vote on all of them or to narrow the
+scope. A yes to vote on all of them covers the count with `agents.most`.
+Then, for each candidate, create `voters` `verifier` requests (the vote's
+first stage: 2 of 3 at standard and deep), the first one on the first model
+of `models`, the next on the next, with `params`: `finding` (its ID), `claim` (the candidate's `finding` object, as
 it is), `diff` (its area's whole-change file), `standards`
 (`${CLAUDE_PLUGIN_ROOT}/principles/core.md` and the owning `CLAUDE.md` of each of the area's files (the nearest one above each file, each one once)),
 and `may-run-tests: true`. Never give
@@ -306,17 +306,18 @@ reply, record every folder:
 
 It checks each result first, and `rejected` names each one that is no vote,
 with the reason: never count its verdict yourself. Its `next` lists each
-finding that the votes so far leave open: a split, a rejected vote, a tag the next vote could change, or a pre-existing proposal
-that its one voter tagged Important (`widened`). For each entry, create
-`voters` more verifier requests, one on each of its `models`, with the
+finding that the votes so far leave open: a split, a rejected vote, a tag
+the next vote could change, or a pre-existing proposal that its one voter
+tagged Important (`widened`). For each entry, create `voters` more verifier requests, one on each of its `models`, with the
 same `params`, launch them in one message, and run `vote` again. Repeat
 while `next` is not empty, at most as many more times as the vote has
 voters (`voters.per-important` of `select-reviewers`: 3 at standard and
 deep); a finding still open after that awaits its vote and blocks: name
-it in the report. Before you launch the verifiers of `next`, add them to
-the round's agents: when the total is above `agents.budget` (or above the
-count the user said yes to, when they said yes to more), ask, also in
-autonomous mode.
+it in the report. The budget holds for each stage: before you launch the
+verifiers of `next`, also those of a widened finding, add them to the
+round's agents: when the total is above `agents.budget` (or above the count
+the user said yes to, when they said yes to more), ask, also in autonomous
+mode.
 
 ## 6. Report and record
 

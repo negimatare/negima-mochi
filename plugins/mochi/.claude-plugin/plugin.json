@@ -53,7 +53,7 @@
     "review_agents": {
       "type": "number",
       "title": "Agents per review round",
-      "description": "The agents a review round may start: finders, the security reviewer and the verifiers. Above it, small areas merge; when they still do not fit, the review asks before it goes over.",
+      "description": "The agents a review round may start: finders, the security reviewer and the verifiers. Above it, small areas merge; when they still do not fit, the review asks before it goes over. A vote runs in stages, and each stage counts when it starts.",
       "min": 3,
       "max": 40,
       "default": 16
