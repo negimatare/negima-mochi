@@ -98,8 +98,10 @@ const drawIcon = (face, paint) => {
 // A branch, a user's pack and a release tag are text that others wrote: no
 // control or invisible character of it reaches the terminal.
 const clean = (text) => String(text).normalize('NFC').replace(/[\p{Cc}\p{Cf}]/gu, '');
-const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/u;
-export const columnsOf = (text) => [...text].reduce((sum, char) => sum + (WIDE.test(char) ? 2 : 1), 0);
+// Each of the two letters of a flag takes 1 column.
+const WIDE = /(?![\u{1f1e6}-\u{1f1ff}])[\p{Emoji_Presentation}\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/u;
+const MARK = /[\p{Mn}\p{Me}]/u;
+export const columnsOf = (text) => [...text].reduce((sum, char) => sum + (MARK.test(char) ? 0 : WIDE.test(char) ? 2 : 1), 0);
 const clip = (raw, max) => {
   const text = clean(raw);
   if (columnsOf(text) <= max) return text;
@@ -286,7 +288,8 @@ const main = async () => {
   const updated = justUpdated(versions.find(([plugin]) => plugin === 'mochi')?.[1]);
   const lines = drawBanner({
     persona: pickPersona(resolvePack(chosenPack()), kitRoles(), Math.random()),
-    status: workStatus(projectDir),
+    // In a worktree session, the project folder can stay the main checkout.
+    status: workStatus(input.cwd || projectDir),
     versions: versions.map(([plugin, version]) => `${label(plugin)} ${version}`).join(' · '),
     update: latest && versions.some(([, version]) => isOlder(version, latest)) ? latest : null,
     face: faceOf({ now: new Date(), released: publishedAt, updated, random: Math.random() }),

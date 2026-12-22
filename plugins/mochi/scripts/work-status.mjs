@@ -6,7 +6,7 @@
 // All of it is read locally: no gh, no fetch, and no lazy fetch of a partial
 // clone. A part that cannot be read, or takes too long, is left out.
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { planSize } from './plan-size.mjs';
 import { hostileState } from './state-dirs.mjs';
@@ -34,6 +34,8 @@ const sliceOf = (run) => {
 
 const planLine = (root, branch) => {
   const plans = join(root, '.mochi/plans');
+  // A link that a repository brings can lead anywhere: not even list it.
+  if ([join(root, '.mochi'), plans].some((path) => lstatSync(path).isSymbolicLink())) return null;
   const slugOf = (file) => file.slice('YYYYMMDD-'.length, -'.md'.length);
   // The build names the branch <type>/<slug>.
   const file = readdirSync(plans)

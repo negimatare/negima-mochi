@@ -29,9 +29,9 @@ const setUp = ({ cache, installed } = {}) => {
   return dirs;
 };
 
-const run = (dirs, { env = {}, source = 'startup' } = {}) => {
+const run = (dirs, { env = {}, source = 'startup', cwd = dirs.project } = {}) => {
   const result = spawnSync(process.execPath, ['--import', FETCH_STUB, BANNER], {
-    input: JSON.stringify({ source, cwd: dirs.project }),
+    input: JSON.stringify({ source, cwd }),
     encoding: 'utf8',
     env: {
       PATH: process.env.PATH,
@@ -219,6 +219,14 @@ test('the status lines go under the persona, or alone, and a long Japanese branc
   assert.doesNotMatch(alone.slice(1, -1).join(''), /─/);
 });
 
+test('an emoji takes 2 columns, a flag too, and a combining mark none', () => {
+  const widths = { '✨-sparkle': 10, '⚡-fast': 7, '❌✅⭐': 6, '🍡': 2, '🇯🇵': 2, 'x̄-mean': 6, 'ก่อนที่จะ': 6 };
+  for (const [name, width] of Object.entries(widths)) {
+    const line = draw({ status: [`Branch ${name}`] }).find((text) => text.includes('Branch'));
+    assert.ok(line.endsWith(` Branch ${name}${' '.repeat(50 - 'Branch '.length - width)}  │`), `${name}: ${line}`);
+  }
+});
+
 test('the box shows from 80 columns and when no width is known; below 80 the same persona shows with no box', () => {
   for (const columns of [80, undefined]) assert.match(draw({ persona: NAMELESS, columns })[0], /^╭/, String(columns));
   const narrow = draw({ persona: NAMELESS, columns: 79 });
@@ -251,8 +259,7 @@ test('the session shows the pack of its option: a shipped one, none, or one of y
   const shown = (pack, env) => run(dirs, { env: { CLAUDE_PLUGIN_OPTION_PERSONA_PACK: pack, ...env } });
   assert.match(shown('halo'), /[A-Z]\S* · (?:[a-z]+-?)+ +│\n│.*“.+”/);
   assert.match(shown('izakaya'), /Itamae · builder/);
-  spawnSync('git', ['init', '-q', '-b', 'feat/tea', dirs.project]);
-  spawnSync('git', ['-C', dirs.project, '-c', 'user.name=shop', '-c', 'user.email=shop@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'base']);
+  gitInit(dirs.project, 'feat/tea');
   const none = shown('none');
   assert.equal(versionsOf(none), 'Mochi 1.2.0');
   assert.match(none, /Branch feat\/tea/);
@@ -260,13 +267,38 @@ test('the session shows the pack of its option: a shipped one, none, or one of y
   assert.match(shown('izakaya', { COLUMNS: '79' }), /Mochi 1\.2\.0\n[^╭]*Itamae · builder/);
 });
 
+const gitInit = (dir, branch) => {
+  spawnSync('git', ['init', '-q', '-b', branch, dir]);
+  spawnSync('git', ['-C', dir, '-c', 'user.name=shop', '-c', 'user.email=shop@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'base']);
+};
+
+test('a session in a worktree shows the branch of the worktree, not of the project folder', () => {
+  const dirs = setUp({ cache: fresh('1.2.0') });
+  const worktree = join(dirs.home, 'worktree');
+  gitInit(dirs.project, 'main');
+  gitInit(worktree, 'feat/tea');
+  assert.match(run(dirs, { cwd: worktree }), /Branch feat\/tea /);
+  assert.match(run(dirs, { cwd: null }), /Branch main /);
+});
+
+test('a git that hangs is stopped, and the persona still shows', () => {
+  const dirs = setUp({ cache: fresh('1.2.0') });
+  const log = join(dirs.home, 'git.log');
+  writeFileSync(join(dirs.home, 'git'), `#!/bin/sh\necho "lazy fetch off: $GIT_NO_LAZY_FETCH" > '${log}'\nexec /bin/sleep 6\n`, { mode: 0o755 });
+  const start = Date.now();
+  assert.match(run(dirs, { env: { PATH: dirs.home } }), / · [a-z-]+ +│\n│.*“.+”/);
+  assert.ok(Date.now() - start < 4000, `${Date.now() - start} ms`);
+  assert.equal(readFileSync(log, 'utf8'), 'lazy fetch off: 1\n');
+});
+
 test('NO_COLOR gives the same text with no colour code', () => {
+  const options = { persona: { ...NAMELESS, accent: '#1296a5' }, status: ['Branch main'], update: '1.3.0' };
+  assert.equal(draw({ ...options, plain: false }).join('\n').replace(/\u001b\[[\d;]*m/g, ''), draw(options).join('\n'));
   const dirs = setUp({ cache: fresh('1.3.0') });
-  const plain = run(dirs, { env: { CLAUDE_PLUGIN_OPTION_PERSONA_PACK: 'none' } });
+  const plain = run(dirs);
+  assert.equal(updateOf(plain), '1.3.0');
   assert.doesNotMatch(plain, /\u001b/);
-  const coloured = run(dirs, { env: { CLAUDE_PLUGIN_OPTION_PERSONA_PACK: 'none', NO_COLOR: undefined } });
-  assert.match(coloured, /\u001b\[1;38;2;255;140;0m ↑ 1\.3\.0 is out /);
-  assert.equal(coloured.replace(/\u001b\[[\d;]*m/g, ''), plain);
+  assert.match(run(dirs, { env: { NO_COLOR: undefined } }), /\u001b\[1;38;2;255;140;0m ↑ 1\.3\.0 is out /);
 });
 
 const at = (hour, minute = 0) => new Date(2026, 11, 22, hour, minute);
@@ -288,19 +320,26 @@ test('each face is drawn in its own way, and the box stays whole', () => {
   assert.match(faces[3][1], / z /);
 });
 
+// A time zone where it is noon now, so that the mochi is never asleep.
+const ahead = 12 - new Date().getUTCHours();
+const NOON = { TZ: `Etc/GMT${ahead < 0 ? '+' : '-'}${Math.abs(ahead)}` };
+const mouth = (dirs) => run(dirs, { env: NOON }).match(/⠐⠤⠤⠂|⠢⠔/)[0];
+
+test('the banner is happy on the day of the release in the cache', () => {
+  assert.equal(mouth(setUp({ cache: { ...fresh('1.2.0'), publishedAt: new Date().toISOString() } })), '⠐⠤⠤⠂');
+  assert.equal(mouth(setUp({ cache: { ...fresh('1.2.0'), publishedAt: '2026-01-05T12:00:00Z' } })), '⠢⠔');
+});
+
 test('the version that ran is remembered, and only a newer one after it is an update', () => {
   const dirs = setUp({ cache: fresh('1.2.0') });
   const seen = join(dirs.data, 'negima-mochi-seen-version.json');
-  // A time zone where it is noon now, so that the mochi is never asleep.
-  const ahead = 12 - new Date().getUTCHours();
-  const mouth = () => run(dirs, { env: { TZ: `Etc/GMT${ahead < 0 ? '+' : '-'}${Math.abs(ahead)}` } }).match(/⠐⠤⠤⠂|⠢⠔/)[0];
-  assert.equal(mouth(), '⠢⠔');
+  assert.equal(mouth(dirs), '⠢⠔');
   writeFileSync(seen, JSON.stringify({ version: '1.1.0' }));
-  assert.equal(mouth(), '⠐⠤⠤⠂');
-  assert.equal(mouth(), '⠢⠔');
+  assert.equal(mouth(dirs), '⠐⠤⠤⠂');
+  assert.equal(mouth(dirs), '⠢⠔');
   writeFileSync(seen, '{ "version": 7 }');
-  assert.equal(mouth(), '⠢⠔');
+  assert.equal(mouth(dirs), '⠢⠔');
   writeFileSync(seen, 'broken');
-  assert.equal(mouth(), '⠢⠔');
+  assert.equal(mouth(dirs), '⠢⠔');
   assert.equal(JSON.parse(readFileSync(seen, 'utf8')).version, '1.2.0');
 });
