@@ -263,21 +263,21 @@ eval_kit() {  # eval_kit <plugin dir> [claude plugin eval options]
 M=claude-sonnet-5-6 eval_kit ./plugins/mochi --case commit-splits-unrelated-changes --runs 1 --ablation none --max-cost-usd 5
 
 # Before each release: the core cases, one time on each model, no baseline.
-# Approximately $7 to $9 on Opus and $4 to $5 on Sonnet for mochi.
-eval_kit ./plugins/mochi --tag core --runs 1 --ablation none --max-cost-usd 15 -j 4
-M=claude-sonnet-5-6 eval_kit ./plugins/mochi --tag core --runs 1 --ablation none --max-cost-usd 8 -j 4
+# Approximately $10 to $14 on Opus and $7 to $9 on Sonnet for mochi.
+eval_kit ./plugins/mochi --tag core --runs 1 --ablation none --max-cost-usd 20 -j 4
+M=claude-sonnet-5-6 eval_kit ./plugins/mochi --tag core --runs 1 --ablation none --max-cost-usd 12 -j 4
 
 # Before a major version, or when the default model changes: all cases one
 # time on each model, with the no-plugin baseline on Opus. For mochi,
-# approximately $39 to $49 on Opus, $14 to $18 more for its baseline, and
-# $23 to $29 on Sonnet.
-eval_kit ./plugins/mochi --runs 1 --max-cost-usd 85 -j 4
+# approximately $49 to $61 on Opus, $14 to $18 more for its baseline, and
+# $27 to $35 on Sonnet.
+eval_kit ./plugins/mochi --runs 1 --max-cost-usd 95 -j 4
 M=claude-sonnet-5-6 eval_kit ./plugins/mochi --runs 1 --ablation none --max-cost-usd 40 -j 4
 ```
 
-The cost figures for the core cases and for all cases are estimates from
-Claude 5.5 costs, until the first runs on Claude 5.6. A run that stops at
-its cap reports only part of the suite.
+These cost figures, for one case, for the core cases and for all cases, are
+estimates from Claude 5.5 costs, until the first runs on Claude 5.6. A run
+that stops at its cap reports only part of the suite.
 
 Add `--json` to each release run, with a new file name for each run, a
 rerun too, for example
