@@ -402,7 +402,8 @@ A finding's `class` comes from
 `skills/review/assets/classes.md`, because the findings file merges two
 findings only when their path and class are the same. A guide can name
 classes of its own: `spec.missing` and `spec.different` are matched by their
-`requirement`, and can have no path.
+`requirement`, and can have no path; `convention.rule` is matched by the rule
+that it cites.
 
 ## 12. The tidier
 

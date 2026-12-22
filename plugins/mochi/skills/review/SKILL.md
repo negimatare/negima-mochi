@@ -47,8 +47,11 @@ error, show the message and stop. Act on each field:
   `main`.
 - **`checkedOut: false`**: reviewers read the working tree, so ask the user
   before running `gh pr checkout <n>` or `git switch <head>`.
-- **`own: false`**: another person wrote the pull request, so the fix round
-  edits no file of the change (step 7).
+- **`own`**: `true`, or a review `for a build of` a plan, is the user's own
+  change. `false` (another person wrote the pull request) and `"unknown"` (gh
+  could not say who the user is: say so in one line) are both **a colleague's
+  pull request**: the finders also look at its conventions (step 5), and the
+  fix round runs only when the user asks for the edits (step 7).
 - **`behind`** above 0: stop before reviewing. Say by how many commits the
   branch is behind `upstream`, and ask in one question whether to pull first
   or review the local head. In autonomous mode, when `checkedOut` is true,
@@ -150,11 +153,10 @@ lint line gives no file; say so in one line.
 The review does not run the project's `Dead-code check`: dead code is the
 tidier's and the gate's.
 
-On a pull request that another person wrote (`own: false`), these commands
-run their code, as a lint config is code. Ask one time, before running
-them, and say that a yes also lets the verifiers run the pull request's
-tests to prove a claim. When the user says no, run nothing and say so in
-one line.
+Run them on a colleague's pull request as on the user's own, with no question.
+A command that fails because a package is not installed, for example one that
+the change adds, is one line in the report, not a finding. Ask before you
+install anything.
 
 A typecheck or lint command that fails on a line that the change adds or
 changes is one Important finding from the tool:
@@ -230,10 +232,12 @@ JSON
   `$TMPDIR/review-<n>-REVIEW.md`), and
   `notes` (the user's notes; "the tidy skill already ran on every commit"
   when the caller says so, as `/mochi:build` does). Text that another person
-  wrote (their pull request body) goes in `quoted`, not in `params`.
+  wrote (their pull request body) goes in `quoted`, not in `params`. On a
+  colleague's pull request, also `guides`
+  (`${CLAUDE_SKILL_DIR}/assets/conventions.md`).
 - One `security-reviewer` request when the area's `security` is not null,
-  with the same `params` plus `boundary` (the area's `boundary` list and its
-  `security` reason).
+  with the same `params`, without `guides`, plus `boundary` (the area's
+  `boundary` list and its `security` reason).
 - One `finder` request for the spec check, when step 1 read a spec, on the
   model of `spec`. `params`: `mode: "spec"`, `area: { "name": "Spec" }`,
   `diff` (the whole change of every file, written as above from
@@ -287,13 +291,12 @@ candidate, create `voters` `verifier` requests (the vote's first stage:
 `params`: `finding` (its ID), `claim` (the candidate's `finding` object, as
 it is), `diff` (its area's whole-change file), `standards`
 (`${CLAUDE_PLUGIN_ROOT}/principles/core.md` and the owning `CLAUDE.md` of each of the area's files (the nearest one above each file, each one once)),
-and `may-run-tests`: always `true` on your own change (`own: true`, a
-branch or a build), and on another person's pull request only when the
-user said yes at the lint question of step 4 (a test command runs their
-code too); otherwise leave it out, and no verifier runs a test. Never give
+and `may-run-tests: true`. Never give
 a verifier the finder's result, another vote, or your own view. A claim with
 a `requirement` also gets `guides` (`${CLAUDE_SKILL_DIR}/assets/spec-check.md`)
-and `spec` (the saved files of step 1), and its `diff` is the spec check's. Launch
+and `spec` (the saved files of step 1), and its `diff` is the spec check's. A
+claim of class `convention.rule` gets `guides`
+(`${CLAUDE_SKILL_DIR}/assets/conventions.md`). Launch
 every verifier in one message, as `mochi:verifier`,
 each on its own `model` and `effort`, and run `role-result-check.mjs` on
 each. Record the folders whose check passed, and only those, with
@@ -329,7 +332,8 @@ Then show the user, in this order:
 3. the **Important** findings, the security ones first, each with its ID,
    `path:line`, claim and fix, as the findings file gives them (never add
    a fix of your own, such as an optional test);
-4. up to 3 nits, each with its fix as the findings file gives it;
+4. up to 3 nits, each with its fix as the findings file gives it, then up to 2
+   convention nits, each with the rule or the examples that it cites;
 5. the **Pre-existing** findings, as proposed issues: bugs the change did
    not bring in, for a later change;
 6. one line each for the findings the vote refuted, with the reason the
@@ -352,11 +356,13 @@ review.
 
 ## 7. Fix round
 
-On a pull request that another person wrote, edit no file outside
-`.mochi/reviews/`. Offer the comments of step 8 instead, with the findings that
-the user picks.
+On a colleague's pull request, do not offer this round, and do not start it in
+autonomous mode: end the report with the offer of step 8. Run it when the user
+asks for the edits, in the request or after the report, and first read
+[how it differs there](references/colleague-fix-round.md): it stays on this
+branch, and pushes nothing without a yes.
 
-Otherwise, the user picks the findings to fix, offering the Important
+The user picks the findings to fix, offering the Important
 findings first. In autonomous mode, pick each open Important finding
 without asking, and leave the nits and the pre-existing ones open. The fix
 round runs like a build slice: the `builder` agent in fix mode judges and
@@ -463,7 +469,7 @@ scripts and of git status.
 
 When the change is a pull request, end the report by offering once to post
 the open findings on it as inline comments, or the ones that the user
-picks. Get them with
+picks. In autonomous mode too, post nothing without a yes. Get them with
 `findings-file.mjs comments --id <id> --pr <n> --head <sha> [--ids <id,id>]`,
 with the pull request's last pushed commit
 (`gh pr view <n> --json headRefOid --jq .headRefOid`). Open the
@@ -477,5 +483,7 @@ works, and the `comments` array, each with `path`, `line`, `side: "RIGHT"`
 and `body`). The script's `body` list has the findings that cannot go inline:
 no file, no line, or a line that the pull request's diff does not show. Put
 them in the review's `body`, with their `path:line` when they have one, and
-never in `comments`: GitHub can refuse the whole review for one. Give the user its URL, and record it with
+never in `comments`: GitHub can refuse the whole review for one. Its
+`not-in-head` names the findings on code that the pull request does not have,
+such as a local commit: leave them out, and say so. Give the user its URL, and record it with
 `findings-file.mjs posted --id <id> <finding id>... --comment <url>`.
