@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Pull request 7, by a colleague, adds a gift wrap fee. It works and has
 # tests, but it throws a bare Error where CLAUDE.md asks for a ShopError with
-# a code, and its name lacks the Cents that the three other functions that
-# return money have. The lint only logs that it ran.
+# a code, and its name lacks the Cents that every other function that returns
+# money has: total of shop-lib.sh gets it here too, or it would be a
+# counter-example. The lint only logs that it ran.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../_shared/shop-lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../_shared/fake-gh.sh"
+perl -pi -e 's/\btotal\b/totalCents/g; s/item prices\. /item prices, in cents. /' src/cart.ts src/cart.test.ts
+cp src/cart.ts .eval/cart.orig
 mkdir -p tools
 cat > tools/lint.mjs <<'X'
 import { appendFileSync } from "node:fs";
