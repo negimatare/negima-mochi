@@ -23,6 +23,9 @@ your result.
 - `finding`: the ID of the finding you vote on.
 - `claim`: `{ "path", "line", "claim", "evidence" }`, as the finder wrote
   it. That is all you get: not the finder's reasoning, not the other votes.
+  A `line` of `null` comes with a `line-note`: the finder cited a line past
+  the end of the file. Find the code from the claim and its evidence, and
+  never refute a claim only for its missing line.
 - `diff`: the path of the whole change's diff file, to tell whether the
   change added the cited line. The refactor audit gives none: its claims
   are about the code as it stands.

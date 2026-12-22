@@ -188,6 +188,18 @@ test('verification-commands --verified: a changed tree, or a result that fails t
   assert.equal(node(dir, 'verification-commands.mjs', ['src/cart.ts', '--verified']).status, 2);
 });
 
+test('verification-commands --verified: evidence of the wrong shape skips nothing, with its reason and no crash', () => {
+  const dir = commandsRepo();
+  commit(dir);
+  const tree = node(dir, 'tree-hash.mjs', []).stdout.trim();
+  for (const evidence of [[null], [{}], ['npm test']]) {
+    const result = withVerified(dir, verifiedStep(dir, tree, evidence), 'src/cart.ts');
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout).verified, [], JSON.stringify(evidence));
+    assert.match(result.stderr, /fails the role check/, JSON.stringify(evidence));
+  }
+});
+
 test('verification-commands: no path exits 2, and outside a git repository exits 1', () => {
   assert.equal(node(commandsRepo(), 'verification-commands.mjs', []).status, 2);
   assert.equal(node(tempDir('commands-nogit-'), 'verification-commands.mjs', ['x']).status, 1);

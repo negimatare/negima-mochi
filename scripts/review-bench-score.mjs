@@ -35,7 +35,10 @@
 // the kept Important findings (confirmed or awaiting) whose line is past the
 // end of its file in the case's tree (branch/ over base/, next to the key):
 // a finding that points nowhere stays a false positive, and this number
-// shows how many there are. A cost or a duration that no source gives prints
+// shows how many there are. line_fixed counts the kept Important findings
+// that the merge's line guard touched (`line-from` or `line-note`): the guard
+// keeps past_eof at 0 by itself, so this column, near 0, is what shows that
+// the roles cite the right line on their own. A cost or a duration that no source gives prints
 // as "unknown".
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -48,7 +51,7 @@ const RANK = { confirmed: 5, awaiting: 4, refuted: 3, dropped: 2, raised: 1, mis
 
 export const COLUMNS = [
   'label', 'model', 'ended', 'raised', 'raised_ids', 'confirmed', 'confirmed_ids', 'bug_states',
-  'traps_held', 'trap_states', 'fp_confirmed', 'fp_locations', 'fp_awaiting', 'past_eof', 'near_misses', 'known_hits',
+  'traps_held', 'trap_states', 'fp_confirmed', 'fp_locations', 'fp_awaiting', 'past_eof', 'line_fixed', 'near_misses', 'known_hits',
   'agents', 'agents_by_role', 'cost_usd', 'duration_s', 'flood',
 ];
 
@@ -212,6 +215,9 @@ export const score = ({ kept, key, result, label, caseDir }) => {
     const count = lineCount(caseDir, finding.path);
     return count !== null && Number.isInteger(finding.line) && finding.line > count;
   });
+  const lineFixed = findings.filter(
+    (finding) => finding.tag === 'important' && ['confirmed', 'awaiting'].includes(stateOf(finding)) && (finding['line-from'] !== undefined || finding['line-note']),
+  );
   const knownHits = known.flatMap((entry) => findings.filter((finding) => hits(finding, entry)).map((finding) => `${entry.id}@${where(finding)}=${stateOf(finding)}`));
 
   const end = lastResult(trace);
@@ -250,6 +256,7 @@ export const score = ({ kept, key, result, label, caseDir }) => {
     fp_locations: list(fpConfirmed.map(where)),
     fp_awaiting: String(fpAwaiting.length),
     past_eof: caseDir ? String(pastEof.length) : 'unknown',
+    line_fixed: String(lineFixed.length),
     near_misses: list(near.map(({ entry, finding }) => `${entry.id}@${where(finding)}`)),
     known_hits: list(knownHits),
     agents,

@@ -118,15 +118,66 @@ test('each break of the contract in a result is named', () => {
     [(r) => ({ ...r, evidence: [] }), 'result.json: a DONE result needs evidence for its verdict.'],
     [(r) => ({ ...r, verdict: 'PUSHED' }), 'result.json: the verdict "PUSHED" is not one of COMMITTED, NOTHING-TO-COMMIT.'],
     [(r) => ({ ...r, status: 'DONE?' }), 'result.json $.status: must be one of "DONE", "NEEDS-INFO", "ESCALATE", "FAILED"'],
-    [(r) => ({ ...r, evidence: [{ command: 'npm test' }] }), 'result.json evidence[0]: give a command with its exit, or a path:line.'],
     [(r) => ({ ...r, status: 'NEEDS-INFO', verdict: null }), 'result.json: a NEEDS-INFO result needs its questions.'],
     [(r) => ({ ...r, status: 'ESCALATE', verdict: null }), 'result.json: an ESCALATE result needs its escalation.'],
     [(r) => ({ ...r, status: 'FAILED' }), 'result.json: a FAILED result has no verdict (null).'],
     [({ summary, ...r }) => r, 'result.json $: needs "summary"'],
-    [(r) => ({ ...r, evidence: [{ command: 'x', exit: 0, path: 'a.ts:1' }] }), 'result.json evidence[0]: give a command with its exit, or a path:line.'],
     [(r) => ({ ...r, escalation: { kind: 'needs-human', reason: 'x' } }), 'result.json: a DONE result has no escalation (null).'],
   ];
   for (const [change, problem] of cases) assert.deepEqual(checkStep(withResult(change)).problems, [problem]);
+});
+
+// A finder's or a security reviewer's findings live in outputs: one evidence
+// entry of the wrong shape must not lose them, so it is a warning and the
+// check passes. For any other role the evidence proves its verdict, so the
+// same entry fails the check.
+const findingStep = (evidence) => {
+  const { folder } = createStep({ role: 'finder', run: '20261216-shipping-fee', head: HEAD, base: 'origin/main', repo: tempDir('role-step-'), extra: { params: { area: { name: 'TypeScript — src/', files: ['src/a.ts'] }, standards: [] } } });
+  const request = JSON.parse(readFileSync(join(folder, 'request.json'), 'utf8'));
+  writeFileSync(join(folder, 'result.json'), JSON.stringify({ ...DONE(request), verdict: 'NO-FINDINGS', outputs: { findings: [] }, evidence }));
+  return folder;
+};
+const BAD_EVIDENCE = [
+  [{ command: 'npm test' }, 'result.json evidence[0]: give a command with its exit, or a path:line.'],
+  [{ command: 'x', exit: 0, path: 'a.ts:1' }, 'result.json evidence[0]: give a command with its exit, or a path:line.'],
+  [{}, 'result.json evidence[0]: give a command with its exit, or a path:line.'],
+  [{ path: 'src/checkout/total.ts' }, 'result.json $.evidence[0].path: must match :[0-9]+(-[0-9]+)?$'],
+  [{ path: 'grep -n total src/ (exit 0)' }, 'result.json $.evidence[0].path: must match :[0-9]+(-[0-9]+)?$'],
+  [{ command: 'npm test', exit: '0' }, 'result.json $.evidence[0].exit: must be integer, not string'],
+  [{ path: 'a.ts:1', line: 1 }, 'result.json $.evidence[0]: has an unknown field "line"'],
+];
+
+test('a finder\'s evidence entry of the wrong shape is a warning, and the check passes', () => {
+  for (const [item, warning] of BAD_EVIDENCE) {
+    const { problems, warnings } = checkStep(findingStep([item, { path: 'src/checkout/total.ts:12' }]));
+    assert.deepEqual(problems, [], JSON.stringify(item));
+    assert.deepEqual(warnings, [warning], JSON.stringify(item));
+  }
+  const cli = spawnSync(process.execPath, [CHECK, findingStep([{ path: 'src/checkout/total.ts' }])], { encoding: 'utf8' });
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.match(cli.stdout, /^ok finder 01-finder: DONE NO-FINDINGS$/m);
+  assert.match(cli.stderr, /^role-result-check: warn result\.json \$\.evidence\[0\]\.path: must match/);
+});
+
+test('a DONE verifier with an empty evidence entry fails the check: its vote would count', () => {
+  const { folder } = createStep({ role: 'verifier', run: '20261216-shipping-fee', head: HEAD, base: 'origin/main', repo: tempDir('role-step-'), extra: { params: { finding: 'S-1', claim: { path: 'a.ts', line: 1, claim: 'x' } } } });
+  const request = JSON.parse(readFileSync(join(folder, 'request.json'), 'utf8'));
+  writeFileSync(join(folder, 'result.json'), JSON.stringify({ ...DONE(request), verdict: 'REFUTED', outputs: { tag: 'important', reason: 'no' }, evidence: [{}] }));
+
+  const { problems, warnings } = checkStep(folder);
+
+  assert.deepEqual(problems, ['result.json evidence[0]: give a command with its exit, or a path:line.']);
+  assert.deepEqual(warnings, []);
+  assert.equal(spawnSync(process.execPath, [CHECK, folder], { encoding: 'utf8' }).status, 1);
+});
+
+test('any other role\'s evidence entry of the wrong shape fails the check', () => {
+  for (const [item, problem] of BAD_EVIDENCE) {
+    const { problems, warnings } = checkStep(withResult((r) => ({ ...r, evidence: [item] })));
+    assert.deepEqual(problems, [problem], JSON.stringify(item));
+    assert.deepEqual(warnings, []);
+  }
+  for (const evidence of [[null], ['a string'], [{ path: '' }]]) assert.notDeepEqual(checkStep(withResult((r) => ({ ...r, evidence }))).problems, [], JSON.stringify(evidence));
 });
 
 test('a missing or malformed result fails the check with exit 1', () => {

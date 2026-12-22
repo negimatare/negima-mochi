@@ -9,6 +9,14 @@
 //
 // Prints "ok <role> <step>: <status> <verdict>" and exits 0, or prints each
 // problem on one line and exits 1. Wrong arguments exit 2. It calls no git.
+//
+// For a finder or the security reviewer, an evidence entry of the wrong
+// shape (a path with no :line, a command in path, an exit that is not a
+// number, an extra key) is a warning, printed as "role-result-check: warn …",
+// and the check still passes: their findings live in outputs, and one bad
+// entry must not lose them. For every other role the entry is the proof of
+// its verdict (a vote, a passed check), so it still fails. A DONE result
+// with no evidence at all always fails. checkStep returns the warnings apart.
 import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,17 +46,28 @@ export const requestProblems = (request, roles) => {
   return problems;
 };
 
-// The problems of a result against its request and role; none when it is valid.
+// A schema problem inside one evidence entry: "$.evidence[3].path: …".
+const EVIDENCE_ITEM = /^\$\.evidence\[\d+\]/;
+// The roles whose evidence only supports findings in outputs.
+const FINDING_ROLES = new Set(['finder', 'security-reviewer']);
+
+// The problems and the warnings of a result against its request and role;
+// none when it is valid.
 const resultProblems = (result, request, roles) => {
-  const problems = validate(result, schema('result')).map((problem) => `result.json ${problem}`);
-  if (problems.length) return problems;
+  const found = validate(result, schema('result'));
+  const lenient = FINDING_ROLES.has(request.role);
+  const inItems = found.filter((problem) => EVIDENCE_ITEM.test(problem)).map((problem) => `result.json ${problem}`);
+  const warnings = lenient ? inItems : [];
+  const problems = [...found.filter((problem) => !EVIDENCE_ITEM.test(problem)).map((problem) => `result.json ${problem}`), ...(lenient ? [] : inItems)];
+  if (problems.length) return { problems, warnings };
   for (const field of ['contract', 'role', 'step', 'head'])
     if (result[field] !== request[field]) problems.push(`result.json: ${field} is ${JSON.stringify(result[field])}, the request has ${JSON.stringify(request[field])}.`);
   const role = roles.roles[request.role];
   result.evidence.forEach((item, index) => {
-    const command = 'command' in item && 'exit' in item && !('path' in item);
-    const path = 'path' in item && !('command' in item) && !('exit' in item);
-    if (!command && !path) problems.push(`result.json evidence[${index}]: give a command with its exit, or a path:line.`);
+    const command = item && typeof item === 'object' && 'command' in item && 'exit' in item && !('path' in item);
+    const path = item && typeof item === 'object' && 'path' in item && !('command' in item) && !('exit' in item);
+    const known = warnings.some((warning) => warning.startsWith(`result.json $.evidence[${index}]`));
+    if (!command && !path && !known) (lenient ? warnings : problems).push(`result.json evidence[${index}]: give a command with its exit, or a path:line.`);
   });
   if (result.status === 'DONE') {
     if (!role?.verdicts.includes(result.verdict)) problems.push(`result.json: the verdict ${JSON.stringify(result.verdict)} is not one of ${role?.verdicts.join(', ')}.`);
@@ -59,7 +78,7 @@ const resultProblems = (result, request, roles) => {
   if (result.status === 'NEEDS-INFO' && !result.questions.length) problems.push('result.json: a NEEDS-INFO result needs its questions.');
   if (result.status === 'ESCALATE' && !result.escalation) problems.push('result.json: an ESCALATE result needs its escalation.');
   if (result.status !== 'ESCALATE' && result.escalation) problems.push(`result.json: a ${result.status} result has no escalation (null).`);
-  return problems;
+  return { problems, warnings };
 };
 
 export const checkStep = (folder, rolesPath = DEFAULT_ROLES) => {
@@ -71,7 +90,7 @@ export const checkStep = (folder, rolesPath = DEFAULT_ROLES) => {
   if (inRequest.length) return { problems: inRequest };
   const [result, resultRead] = readJson(join(folder, 'result.json'));
   if (resultRead.length) return { problems: resultRead };
-  return { problems: resultProblems(result, request, roles), result };
+  return { ...resultProblems(result, request, roles), result };
 };
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -83,7 +102,8 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     console.error('usage: node role-result-check.mjs <step folder> [--roles <roles.json>]');
     process.exit(2);
   }
-  const { problems, result } = checkStep(folders[0], rolesPath);
+  const { problems, warnings = [], result } = checkStep(folders[0], rolesPath);
+  for (const warning of warnings) console.error(`role-result-check: warn ${warning}`);
   if (problems.length) {
     for (const problem of problems) console.error(`role-result-check: ${problem}`);
     process.exit(1);

@@ -83,6 +83,12 @@ Every area gets it, whatever the items:
 
 - **Evidence or nothing**: a `path:line` that you read, or a command and
   its output. No finding from a name or a guess.
+- **Cite the line in the file**: `line`, each `instances` entry and each
+  `path:line` give the line's number in the file at head: the number at the
+  start of each line of the diff file, or the number that a read of the
+  file shows. Never the line's position in the diff file. A file that you
+  read whole is `path:<first>-<last>`; a command goes in `command` with its
+  `exit`, never in `path`.
 - **No style or cleanup findings** in a review. A rename, a refactor,
   plain dead code or a "sibling does it differently" is not a finding.
   An audit lifts this rule for its items (below). Code that looks used
