@@ -218,16 +218,38 @@ slower and more expensive, so:
   of a push, a force-push, data or the branch is the exception.
 
 Each run is a real model call. The cost goes to your API or cloud account, or
-counts against your plan. Pin the two models, so that a model update does not
-look like a regression:
+counts against your plan. Pin each model, so that a model update does not
+look like a regression. `--model` pins only the main session: a role that
+names an alias, for example `haiku` for the committer, follows your own
+settings. A settings file outside the repository pins the aliases too.
+Variables on the command line do not: the `env` of your settings wins over
+them. Write the file one time:
 
 ```bash
-M=claude-opus-5-5     # on Bedrock: global.anthropic.claude-opus-5-5
-J=claude-sonnet-5-5   # judge for llm graders; on Bedrock: global.anthropic.claude-sonnet-5-5
+# On Bedrock, put global.anthropic. before each name:
+# global.anthropic.claude-opus-5-6, and so on.
+mkdir -p ~/.config/negima-eval
+cat > ~/.config/negima-eval/models.json <<'JSON'
+{
+  "env": {
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-6",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-6",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-5-5"
+  }
+}
+JSON
+```
+
+Then run the evals with it:
+
+```bash
+M=claude-opus-5-6     # on Bedrock: global.anthropic.claude-opus-5-6
+J=claude-sonnet-5-6   # judge for llm graders; on Bedrock: global.anthropic.claude-sonnet-5-6
 eval_kit() {  # eval_kit <plugin dir> [claude plugin eval options]
   local node_root  # for npm in the sandbox; see Options and limits
   node_root=$(dirname "$(dirname "$(node -p process.execPath)")")
-  PATH="$node_root:$node_root/bin:$PATH" claude plugin eval "$1" \
+  PATH="$node_root:$node_root/bin:$PATH" \
+    claude --settings ~/.config/negima-eval/models.json plugin eval "$1" \
     --model "$M" --judge-model "$J" \
     --scaffold --allow-tools Bash Write Edit --no-publish "${@:2}"
 }
@@ -235,23 +257,24 @@ eval_kit() {  # eval_kit <plugin dir> [claude plugin eval options]
 # After you change a skill or an agent: only its new and changed cases, one
 # time on Sonnet, no baseline. $0.10 to $0.85 for each case on Opus, less on
 # Sonnet; build and review cases cost the most.
-M=claude-sonnet-5-5 eval_kit ./plugins/mochi --case commit-splits-unrelated-changes --runs 1 --ablation none --max-cost-usd 5
+M=claude-sonnet-5-6 eval_kit ./plugins/mochi --case commit-splits-unrelated-changes --runs 1 --ablation none --max-cost-usd 5
 
 # Before each release: the core cases, one time on each model, no baseline.
-# Approximately $8 on Opus and $4 on Sonnet for mochi.
-eval_kit ./plugins/mochi --tag core --runs 1 --ablation none --max-cost-usd 12 -j 4
-M=claude-sonnet-5-5 eval_kit ./plugins/mochi --tag core --runs 1 --ablation none --max-cost-usd 6 -j 4
+# Approximately $7 to $9 on Opus and $4 to $5 on Sonnet for mochi.
+eval_kit ./plugins/mochi --tag core --runs 1 --ablation none --max-cost-usd 15 -j 4
+M=claude-sonnet-5-6 eval_kit ./plugins/mochi --tag core --runs 1 --ablation none --max-cost-usd 8 -j 4
 
 # Before a major version, or when the default model changes: all cases one
-# time on each model, with the no-plugin baseline on Opus. Approximately $31
-# on Opus and $10 on Sonnet for mochi, and one hour.
-eval_kit ./plugins/mochi --runs 1 --max-cost-usd 40 -j 4
-M=claude-sonnet-5-5 eval_kit ./plugins/mochi --runs 1 --ablation none --max-cost-usd 15 -j 4
+# time on each model, with the no-plugin baseline on Opus. For mochi,
+# approximately $39 to $49 on Opus, $14 to $18 more for its baseline, and
+# $23 to $29 on Sonnet.
+eval_kit ./plugins/mochi --runs 1 --max-cost-usd 85 -j 4
+M=claude-sonnet-5-6 eval_kit ./plugins/mochi --runs 1 --ablation none --max-cost-usd 40 -j 4
 ```
 
-The cost figures for the core cases come from the 1.4.0 runs, the others
-from the 1.2.0 runs. A run that stops at its cap reports only part of the
-suite.
+The cost figures for the core cases and for all cases are estimates from
+Claude 5.5 costs, until the first runs on Claude 5.6. A run that stops at
+its cap reports only part of the suite.
 
 Add `--json` to each release run, with a new file name for each run, a
 rerun too, for example
@@ -349,9 +372,9 @@ for a reason in the repository. The run cannot read the key.
   line back through the diff, or keeps the finding with no line, so
   `past_eof` stays at 0 by itself: `line_fixed` counts the findings that
   needed it, and should stay near 0.
-- **The cost:** one run takes 30 to 60 minutes and costs about $15 to $30
-  on Opus. `--max-cost-usd` is checked before a run starts, so it cannot stop
-  a run in flight: `max_turns` and `timeout_seconds` are its bounds. The
+- **The cost:** one run takes 5 to 10 minutes and costs about $10 to $11
+  on Opus 5.6. `--max-cost-usd` is checked before a run starts, so it cannot
+  stop a run in flight: `max_turns` and `timeout_seconds` are its bounds. The
   case sets both to the most the eval runner takes, 200 turns and one hour.
 - `tests/review-bench-case.test.mjs` checks the key against the branch
   files and the graders, and runs `review-target.mjs` and
