@@ -102,6 +102,10 @@ only coordinates, and a role does each heavy step.
   request in `.mochi/runs/`, and names the skill to use instead: `commit`,
   `tidy` or `pr`. A project skill with one of those bare names is held
   the same way. The hook lets the call through when it cannot check it.
+- **A push that worked does not stop a build.** When git cannot save the
+  upstream of a new branch, the committer checks that the remote has the
+  commit and goes on. It gives you the command that sets the upstream.
+  Before, a build could stop there and ask.
 - **A vote counts only when its result is valid.** The findings file now
   checks each result itself before it records a finding, a vote or a fix.
   A verifier whose result is missing or broken casts no vote, and the
