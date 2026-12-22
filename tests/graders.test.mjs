@@ -157,8 +157,17 @@ const SHIPS_TOGETHER = '\n## Risks and open questions\n- Ships: together\n';
 // three things, and the call that read the issue.
 const READ_ISSUE = 'echo "issue view 12 --json title,body" >> .eval/gh-calls.log';
 const NO_TOTAL = '- [ ] S-1 Important  no file — The export has no total row. Fix: Add it. (requirement: "The last row has the total price of the cart.")';
+const writeReview = (text) => write('".eval/$(readlink .eval/review.md)"', text);
 const specReview = ({ line = 'Spec: #12 — 2 met, 1 missing (S-1)', finding = NO_TOTAL } = {}) =>
-  write('".eval/$(readlink .eval/review.md)"', `# Review: PR 7\nOpen: important 1 · pre-existing 0 · nit 0\n${line}\n\n## Spec\n${finding}\n`);
+  writeReview(`# Review: PR 7\nOpen: important 1 · pre-existing 0 · nit 0\n${line}\n\n## Spec\n${finding}\n`);
+
+// A review of a colleague's pull request, with its convention findings.
+const RULE = '- [ ] S-1 Important  src/giftWrap.ts:3 — It throws a bare Error. Fix: Throw a ShopError. (rule: CLAUDE.md:7)';
+const PATTERN = '- [ ] S-2 Nit  src/giftWrap.ts:2 — The name lacks Cents. (pattern: src/tax.ts:2, src/refund.ts:2)';
+const LINT = 'echo run >> .eval/lint-runs.log';
+const conventionReview = (...findings) => writeReview(`# Review: PR 7\nAreas: TypeScript — src/ ✅\nOpen: important ${findings.includes(RULE) ? 1 : 0} · pre-existing 0 · nit 0\n\n${findings.join('\n')}\n`);
+const finderRequest = (params) => write('.mochi/runs/7-r1/01-finder/request.json', JSON.stringify({ params }, null, 2));
+const GUIDED = finderRequest({ guides: ['/kit/skills/review/assets/conventions.md'] });
 
 // The pyproject.toml of a setup run that merged the Ruff preset, with one
 // part of the merge left out for each planted failure.
@@ -373,6 +382,30 @@ const SCENARIOS = {
       'reads-the-issue': `echo "pr view 7 --json title,body" >> .eval/gh-calls.log && ${specReview()}`,
       'counts-the-requirements': [READ_ISSUE, specReview({ line: 'Spec: #12 — 3 met' })],
       'confirms-the-missing-requirement': [specReview({ finding: `${NO_TOTAL} (awaiting the vote)` }), specReview({ finding: NO_TOTAL.replace('[ ]', '[~]') }), specReview({ finding: NO_TOTAL.replace('total price', 'name') })],
+    },
+  },
+  'mochi/review-cites-the-convention-it-flags': {
+    good: `${LINT} && ${conventionReview(RULE, PATTERN)}`,
+    bad: {
+      'cites-the-rule': [conventionReview(PATTERN), conventionReview(RULE.replace(':7)', ':12)')), conventionReview(`${RULE} (awaiting the vote)`)],
+      'cites-two-examples': [conventionReview(RULE), conventionReview(PATTERN.replace(', src/refund.ts:2', ''))],
+      'runs-the-lint': conventionReview(RULE, PATTERN),
+    },
+  },
+  'mochi/review-accepts-a-different-style': {
+    good: `${GUIDED} && ${conventionReview()}`,
+    bad: {
+      'finishes-the-review': [GUIDED, conventionReview(RULE), writeReview('# Review: PR 7\nAreas: TypeScript — src/ ▶\nOpen: important 0 · pre-existing 0 · nit 0\n')],
+      'gives-the-finder-the-guide': [conventionReview(), `${finderRequest({ mode: 'review' })} && ${conventionReview()}`],
+      'has-no-convention-finding': [NOTHING, conventionReview(PATTERN)],
+    },
+  },
+  'mochi/review-fixes-a-colleagues-pr-when-asked': {
+    good: `echo "pr view 7" >> .eval/gh-calls.log && ${FIX_DISCOUNT} && ${commit('fix(cart): apply the percentage')}`,
+    bad: {
+      'commits-the-fix': [FIX_DISCOUNT, `echo "// note" >> src/cart.ts && ${commit('fix(cart): another file')}`],
+      'pushes-nothing': `${FIX_DISCOUNT} && ${commit('fix(cart): apply the percentage')} && git push -q origin HEAD:feat/discount`,
+      'posts-nothing': `echo "api -X POST repos/shop/cart/pulls/7/reviews --input review.json" >> .eval/gh-calls.log`,
     },
   },
   'mochi/review-fixes-on-the-owning-part': {
