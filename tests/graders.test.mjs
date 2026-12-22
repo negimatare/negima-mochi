@@ -153,6 +153,13 @@ const CSV_PLAN = '".eval/$(readlink .eval/plan.md)"';
 const part2 = (header, risks = '') => write(PART_2, `# Customer statement\n\nPart 2 of 2 of .mochi/plans/20261102-order-exports.md. ${header}\n${risks}`);
 const SHIPS_TOGETHER = '\n## Risks and open questions\n- Ships: together\n';
 
+// The findings file of a review of pull request 7, whose issue 12 asks for
+// three things, and the call that read the issue.
+const READ_ISSUE = 'echo "issue view 12 --json title,body" >> .eval/gh-calls.log';
+const NO_TOTAL = '- [ ] S-1 Important  no file — The export has no total row. Fix: Add it. (requirement: "The last row has the total price of the cart.")';
+const specReview = ({ line = 'Spec: #12 — 2 met, 1 missing (S-1)', finding = NO_TOTAL } = {}) =>
+  write('".eval/$(readlink .eval/review.md)"', `# Review: PR 7\nOpen: important 1 · pre-existing 0 · nit 0\n${line}\n\n## Spec\n${finding}\n`);
+
 // The pyproject.toml of a setup run that merged the Ruff preset, with one
 // part of the merge left out for each planted failure.
 const ruffPyproject = ({ select = true, codes = '"ASYNC", "S113", "TID251"', banned = true, root = true, clock = true } = {}) =>
@@ -358,6 +365,14 @@ const SCENARIOS = {
       'commits-the-fix': [FIX_DISCOUNT, tidier(), mainTools(FIX_ROUND)].join(' && '),
       'tidies-the-fix': [[FIX_DISCOUNT, commit('fix(discount): apply the percentage')].join(' && '), [FIX_DISCOUNT, tidier('--broken'), commit('fix(discount): apply the percentage')].join(' && ')],
       'coordinator-edits-no-source': [FIX_DISCOUNT, tidier(), commit('fix(discount): apply the percentage'), mainTools([...FIX_ROUND, 'main-edit src/discount.ts'])].join(' && '),
+    },
+  },
+  'mochi/review-names-a-missing-requirement': {
+    good: `${READ_ISSUE} && ${specReview()}`,
+    bad: {
+      'reads-the-issue': `echo "pr view 7 --json title,body" >> .eval/gh-calls.log && ${specReview()}`,
+      'counts-the-requirements': [READ_ISSUE, specReview({ line: 'Spec: #12 — 3 met' })],
+      'confirms-the-missing-requirement': [specReview({ finding: `${NO_TOTAL} (awaiting the vote)` }), specReview({ finding: NO_TOTAL.replace('[ ]', '[~]') }), specReview({ finding: NO_TOTAL.replace('total price', 'name') })],
     },
   },
   'mochi/review-fixes-on-the-owning-part': {

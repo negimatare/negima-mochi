@@ -216,3 +216,17 @@ test('outside a repository, or with an unknown branch, it fails and says why', (
   result = target(scaffold(BEHIND), ['--base']);
   assert.equal(result.status, 2);
 });
+
+test("an eval case's fake gh, first on PATH through its stub plugin's hook, gives a colleague's pull request", () => {
+  const dir = scaffold('review-names-a-missing-requirement');
+  const envFile = join(tempDir('gh-stub-'), 'env.sh');
+  const hook = fileURLToPath(new URL('../plugins/mochi/eval-stubs/gh-stub/scripts/path.sh', import.meta.url));
+  spawnSync('bash', [hook], { env: { ...ENV, CLAUDE_ENV_FILE: envFile, CLAUDE_PROJECT_DIR: dir } });
+
+  const json = JSON.parse(sh(dir, `source "${envFile}" && node "${SCRIPT}" 7`));
+  const issue = JSON.parse(sh(dir, `source "${envFile}" && gh issue view "$(gh pr view 7 --json closingIssuesReferences --jq '.closingIssuesReferences[0].number')" --json title,body`));
+
+  assert.deepEqual([json.pr.number, json.own, json.checkedOut, json.behind, json.baseBranch], [7, false, true, 0, 'main']);
+  assert.match(issue.body, /total price/);
+  assert.match(sh(dir, 'cat .eval/gh-calls.log'), /^issue view 12 --json title,body$/m);
+});
