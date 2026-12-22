@@ -135,9 +135,20 @@ The branch has an open pull request when `pr-open` is true, or when
 push to an open PR" list of the project's `CLAUDE.md`. A failure: `ESCALATE`,
 `needs-human`, with the failing command, and the commit kept local. When
 `gh` fails, or the `CLAUDE.md` has no such list, say so in the summary.
-Then `git push -u origin <branch>` the first time, `git push` after. Never
-force. A rejected push, or a push that a hook asks about: `ESCALATE`,
-`needs-human`.
+Then `git push -u origin <branch>` when the branch has no upstream, else
+`git push`. Never force. A rejected push, or a push that a hook asks about:
+`ESCALATE`, `needs-human`.
+
+A push can reach the remote and still print an error, when git cannot save
+the upstream in `.git/config`. After such an error, trust neither the
+message nor the exit code: compare
+`git ls-remote origin refs/heads/<branch>` with `git rev-parse HEAD`.
+
+- The same hash: the push worked. The status is `DONE` with `pushed: true`,
+  and the summary says that the upstream is not set and gives
+  `git branch --set-upstream-to=origin/<branch> <branch>`.
+- Another hash, no line, or an error: `ESCALATE`, `needs-human`, with
+  `pushed: false`.
 
 ## 8. Report
 

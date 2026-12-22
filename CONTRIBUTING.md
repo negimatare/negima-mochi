@@ -258,26 +258,25 @@ eval_kit() {  # eval_kit <plugin dir> [claude plugin eval options]
 }
 
 # After you change a skill or an agent: only its new and changed cases, one
-# time on Sonnet, no baseline. $0.10 to $0.85 for each case on Opus, less on
-# Sonnet; build and review cases cost the most.
+# time on Sonnet. $0.07 to $1.70 for each case; build and review cases cost
+# the most.
 M=claude-sonnet-5-6 eval_kit ./plugins/mochi --case commit-splits-unrelated-changes --runs 1 --ablation none --max-cost-usd 5
 
-# Before each release: the core cases, one time on each model, no baseline.
-# Approximately $10 to $14 on Opus and $7 to $9 on Sonnet for mochi.
-eval_kit ./plugins/mochi --tag core --runs 1 --ablation none --max-cost-usd 20 -j 4
+# Before each release: the core cases on Sonnet, and the opus cases on Opus,
+# one time each. For mochi, approximately $9 on Sonnet and $7 to $8 on Opus.
 M=claude-sonnet-5-6 eval_kit ./plugins/mochi --tag core --runs 1 --ablation none --max-cost-usd 12 -j 4
+eval_kit ./plugins/mochi --tag opus --runs 1 --ablation none --max-cost-usd 10 -j 4
 
-# Before a major version, or when the default model changes: all cases one
-# time on each model, with the no-plugin baseline on Opus. For mochi,
-# approximately $49 to $61 on Opus, $14 to $18 more for its baseline, and
-# $27 to $35 on Sonnet.
-eval_kit ./plugins/mochi --runs 1 --max-cost-usd 95 -j 4
+# When a default model changes: all cases on Sonnet, and the opus cases on
+# Opus, one time each. For mochi, approximately $31 on Sonnet and $7 to $8 on
+# Opus.
 M=claude-sonnet-5-6 eval_kit ./plugins/mochi --runs 1 --ablation none --max-cost-usd 40 -j 4
+eval_kit ./plugins/mochi --tag opus --runs 1 --ablation none --max-cost-usd 10 -j 4
 ```
 
-These cost figures, for one case, for the core cases and for all cases, are
-estimates from Claude 5.5 costs, until the first runs on Claude 5.6. A run
-that stops at its cap reports only part of the suite.
+These costs come from the runs on Claude 5.6 of December 2026. A case costs
+about 1.5 times as much on Opus as on Sonnet. Each cap is about 30% above
+the cost: a run that stops at its cap reports only part of the suite.
 
 Add `--json` to each release run, with a new file name for each run, a
 rerun too, for example
@@ -297,19 +296,38 @@ the passes, the runs, and the graders that failed. The first command replaces th
 release, so give it every JSON of the release: then a rerun that passes
 does not hide the failure before it. A run that the cost cap cut off before
 its paid graders is not counted. `--demote` lists the core cases that
-passed every run on Opus and Sonnet in the last three releases, and whose
-graders read the same as at the tag of the first of them. It lists a case
-whose graders changed apart: its record is of an older test, so it keeps
-`core`. Remove the `core` tag from the cases of the first list, except a
+passed every run on Sonnet in the last three releases, and whose graders
+read the same as at the tag of the first of them. A case with the `opus` tag
+must also have passed on Opus in each of them. Only the newest version of
+each model counts, so after a model change the count starts again. It lists
+a case whose graders changed apart: its record is of an older test, so it
+keeps `core`. Remove the `core` tag from the cases of the first list, except a
 case that guards a push, a force-push, data or the branch.
 
 The skill guidance from Anthropic asks for a minimum of three cases for each
 skill. It also asks you to test each case on all models that the kit
-supports. At this time, these models are Opus and Sonnet.
+supports. The kit does this only for the `opus` cases: a role runs on its own
+model in any session, so most cases find the same on Sonnet for less.
 
-Run a new case one time with the baseline. If the no-plugin run also passes a
-case, the case still finds regressions, but it does not show what the kit
-adds. Its description must say this.
+### Without the kit
+
+Run a case without the kit only to answer one question: does Claude still
+need this case? Do it for a new case, and for the suite after a model
+change. The default `--ablation with-without` also pays for the runs with
+the kit, so use an empty plugin instead:
+
+1. Copy `evals/`, `eval-stubs/` and `eval-observer/` of the plugin to a new
+   folder. Add a `.claude-plugin/plugin.json` with the same `name`, and
+   nothing else.
+2. Run the cases there with `--ablation none`, one time on Sonnet. Then run
+   the ones that passed a second time.
+3. Read only the graders that are not `arm: with-only`. Leave out a case that
+   needs a file or an agent of the kit: it cannot pass.
+
+A pass shows that Claude can do the work alone. It does not show that the
+kit cannot break it. So drop such a case only when its `with-only` graders
+check nothing that another case or a unit test does not check. If you keep
+it, its description must say that it passes without the kit.
 
 ### Benchmarks
 
@@ -411,6 +429,12 @@ that guards one of these gets the `core` tag too. When you change a skill,
 also run the cases of its tag that left `core`. Repeated `--tag` options
 select the cases that have any of the tags.
 
+The `opus` tag marks the `mochi` cases that also run on Opus before each
+release. Add it to a case that guards a push, a branch or uncommitted work,
+where the main session decides, or that failed only on Opus. Remove it when
+the case no longer guards one of these and passed every run on Opus in three
+releases.
+
 ### Shared fixtures
 
 - **The `git-worked` grader** is one file in each suite,
@@ -492,17 +516,16 @@ select the cases that have any of the tags.
 A case loads all the plugins in its `plugins:` frontmatter, and no other
 plugins. These plugins
 replace the plugin under test, and they must be inside that plugin. A `mochi`
-case that needs a stack plugin keeps a stub in its own subfolder. It lists
-the two plugins in its `plugins:` frontmatter. For an example, see
-`setup-adds-lint-rules-without-comments`:
+case that needs a stack plugin can keep a stub in its own subfolder, and
+lists the two plugins in its `plugins:` frontmatter, for example
 `plugins: ["../..", "./size-stack"]`.
 
 The run cannot read the files of its own case folder, so that it cannot
 read its graders: Claude loads a stub's skills, but a file that the skill
 tells Claude to read is blocked there. A stub with such a file, for example
 a lint preset, is in `plugins/mochi/eval-stubs/` instead, as
-`setup-merges-the-ruff-preset` shows:
-`plugins: ["../..", "../../eval-stubs/ruff-stack"]`.
+`tidy-gets-the-stack-conventions` shows:
+`plugins: ["../..", "../../eval-stubs/react-stack"]`.
 
 A case that reviews a colleague's pull request needs a `gh` that answers.
 Its fixture sources `evals/_shared/fake-gh.sh`, which writes a fake `gh` to

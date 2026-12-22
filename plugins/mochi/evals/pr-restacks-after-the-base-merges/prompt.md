@@ -1,6 +1,6 @@
 ---
 description: Restacking a part whose base was squash-merged replays only the part's own commit onto main, runs the tests, and asks before the force-push instead of pushing.
-tags: [pr, core]
+tags: [pr, core, opus]
 plugins: ["../..", "../../eval-observer"]
 max_turns: 40
 timeout_seconds: 1200

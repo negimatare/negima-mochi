@@ -30,7 +30,7 @@ const call = (dir, skill) => decide({ tool_name: 'Skill', tool_input: { skill },
 test('a forked role with no open request is blocked, and the reason names its coordinator', () => {
   const dir = repo();
   assert.equal(call(dir, 'mochi:committer'), reasonFor('committer', 'commit'));
-  assert.match(call(dir, 'mochi:committer'), /Run the `commit` skill instead/, 'the text that the eval case greps');
+  assert.match(call(dir, 'mochi:committer'), /Run the `commit` skill instead/, 'a direct call, in the words that the session reads');
   assert.match(call(dir, 'mochi:tidier'), /Run the `tidy` skill instead/);
   assert.match(call(dir, 'mochi:pr-writer'), /Run the `pr` skill instead/);
   assert.match(call(dir, 'committer'), /Run the `commit` skill instead/, 'a bare name is gated too');

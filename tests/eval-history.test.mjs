@@ -49,7 +49,47 @@ const cleanRows = (release, name) => [
   row(release, name, 'sonnet-5-5', 'with', 1, 1),
 ];
 
-test('--demote lists only core cases that passed every run on both models in three releases', () => {
+test('--demote needs a pass on Opus only from a case with the opus tag, and a failure there counts for any case', () => {
+  const releases = ['1.9.0', '1.10.0', '1.11.0'];
+  const dir = pluginWith(
+    { plain: 'pr, core', tagged: 'pr, core, opus', ran: 'pr, core, opus', failed: 'pr, core' },
+    releases.flatMap((release) => [
+      row(release, 'plain', 'sonnet-5-5', 'with', 1, 1),
+      row(release, 'tagged', 'sonnet-5-5', 'with', 1, 1),
+      ...cleanRows(release, 'ran'),
+      row(release, 'failed', 'sonnet-5-5', 'with', 1, 1),
+      ...(release === '1.10.0' ? [row(release, 'failed', 'opus-5-5', 'with', 0, 1)] : []),
+    ]),
+  );
+  const result = run(tagged(dir, 'v1.9.0'), '--demote');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.stdout.match(/^- .*$/gm), ['- plain', '- ran']);
+});
+
+test('--demote counts only the newest version of each model', () => {
+  const releases = ['1.9.0', '1.10.0', '1.11.0'];
+  const on = (release, name, version) => [row(release, name, `opus-${version}`, 'with', 1, 1), row(release, name, `sonnet-${version}`, 'with', 1, 1)];
+  const dir = pluginWith(
+    { all: 'pr, core, opus', 'late-opus': 'pr, core, opus', 'late-sonnet': 'pr, core', 'old-failure': 'pr, core' },
+    releases.flatMap((release) => {
+      const first = release === '1.9.0';
+      return [
+        ...on(release, 'all', '5-10'),
+        row(release, 'late-opus', 'sonnet-5-10', 'with', 1, 1),
+        row(release, 'late-opus', first ? 'opus-5-9' : 'opus-5-10', 'with', 1, 1),
+        row(release, 'late-sonnet', first ? 'sonnet-5-9' : 'sonnet-5-10', 'with', 1, 1),
+        row(release, 'old-failure', 'sonnet-5-10', 'with', 1, 1),
+        row(release, 'old-failure', 'sonnet-5-9', 'with', 0, 1),
+      ];
+    }),
+  );
+  const result = run(tagged(dir, 'v1.9.0'), '--demote');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /on sonnet-5-10, and on opus-5-10 with the opus tag/);
+  assert.deepEqual(result.stdout.match(/^- .*$/gm), ['- all', '- old-failure']);
+});
+
+test('--demote lists only core cases that passed every run in three releases', () => {
   const releases = ['1.9.0', '1.10.0', '1.11.0'];
   const history = releases.flatMap((release) => [
     ...cleanRows(release, 'clean'),
