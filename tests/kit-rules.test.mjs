@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -12,7 +12,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const copy = () => {
   const dir = mkdtempSync(join(tmpdir(), 'kit-rules-test-'));
   for (const path of ['.claude-plugin', 'plugins', 'CLAUDE.md', 'CONTRIBUTING.md', 'README.md', 'CHANGELOG.md', 'docs', 'extras'])
-    cpSync(join(ROOT, path), join(dir, path), { recursive: true, verbatimSymlinks: true, filter: (from) => !from.includes('/evals/results') });
+    cpSync(join(ROOT, path), join(dir, path), { recursive: true, verbatimSymlinks: true, filter: (from) => !from.includes('/evals/results') && !from.includes('/benchmarks/results') });
   return dir;
 };
 const edit = (dir, path, change) => writeFileSync(join(dir, path), change(readFileSync(join(dir, path), 'utf8')));
@@ -184,6 +184,21 @@ test('an eval case off the layout is named', () => {
     `${evals}/tidy-removes-comments-that-restate-the-code/case.yaml: name is tidy-removes-comments, not its folder.`,
     `plugins/mochi/evals: 2 cases have the smoke tag; CONTRIBUTING gives it to one.`,
   ]);
+});
+
+test('a benchmark case off the layout is named, and its Markdown is no docs example', () => {
+  const dir = copy();
+  const bench = 'plugins/mochi/benchmarks/review-finds-the-seeded-bugs-in-a-large-branch';
+  const link = `${bench}/graders/git-worked.md`;
+  rmSync(join(dir, link));
+  symlinkSync('../../_shared/git-worked.md', join(dir, link));
+  edit(dir, `${bench}/case.yaml`, (text) => text.replace(/^name: .*$/m, 'name: review-benchmark'));
+  edit(dir, `${bench}/base/README.md`, (text) => `${text}\n\`\`\`bash\ngit tag -s v2.0.0\n\`\`\`\n`);
+  assert.deepEqual(checks.evalLayout(dir), [
+    `${bench}/case.yaml: name is review-benchmark, not its folder.`,
+    `${link}: not a link to ../../../evals/_shared/git-worked.md.`,
+  ]);
+  assert.deepEqual(checks.docVersions(dir), []);
 });
 
 test('a real version in a docs example is named', () => {

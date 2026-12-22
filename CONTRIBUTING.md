@@ -285,6 +285,76 @@ Run a new case one time with the baseline. If the no-plugin run also passes a
 case, the case still finds regressions, but it does not show what the kit
 adds. Its description must say this.
 
+### Benchmarks
+
+A benchmark measures a workflow's quality and cost on a large change, so
+that a change made to cut cost can show that it keeps the quality. It lives
+in `plugins/mochi/benchmarks/`, outside `evals/`: a run of the suite never
+pays for it, with or without `--tag`. Run it only when a change can move
+its numbers, one command for each run:
+
+```bash
+eval_kit "$TMPDIR/negima-eval/plugins/mochi" --eval-dir benchmarks \
+  --case review-finds-the-seeded-bugs-in-a-large-branch --runs 1 --ablation none --keep-temp \
+  --json "$TMPDIR/negima-eval/plugins/mochi/benchmarks/results/<name>/opus-1.json"
+chmod 700 <kept folder> <kept folder>/sealed   # the folder that the run names after "kept"
+node scripts/review-bench-score.mjs save <kept folder> --to plugins/mochi/benchmarks/results/review-bench/<run> \
+  --result <the --json file>
+node scripts/review-bench-score.mjs plugins/mochi/benchmarks/results/review-bench/<run> --header
+```
+
+Save each run in the repository right after it ends: the system cleans
+`/private/tmp`, and a saved run can be scored again under a later key. The
+results folder is git-ignored.
+
+`review-finds-the-seeded-bugs-in-a-large-branch` is a complete review of a
+shop branch of about 4k changed lines: a Ruby backend, a Vue storefront,
+docs, config and a shell script. Its `key.json` lists 7 seeded bugs, one
+of them a security hole, and 3 traps: code that looks wrong and is right
+for a reason in the repository. The run cannot read the key.
+
+- **The score line is the measure.** The graders only sum it up as pass or
+  fail. The line gives the bugs raised, at any state, and the bugs that the
+  vote confirmed, the traps held, the other confirmed Important findings
+  (false positives), how the run ended, the agents by role, the cost and
+  whether the flood stop fired.
+- **Compare like with like.** Compare a before and an after on raised
+  recall every time, and on confirmed recall and the traps held only when
+  both runs reached the vote: a flood stop leaves every finding awaiting
+  the vote, and a trap with a finding awaiting it is neither held nor
+  failed.
+- **What counts.** A bug counts at its range or at one of its `also` sites
+  in the key: the fix site, the docs it breaks, a caller, a test that hides
+  it. A finding just beside a site is a near miss, listed apart. The key's
+  `known` list holds real bugs that are not seeded: a hit there is neither
+  recall nor a false positive. When a run's false positives turn out to be
+  real, add them to `known`; the fixture stays as it is, so the baseline
+  runs stay valid.
+- **The decision rule:** run the benchmark twice before a change and twice
+  after it. The change loses recall when a bug that both runs before it
+  raised is missed in both runs after it. Drop such a change; do not tune
+  around it.
+- **The prompt is frozen.** An edit to `prompt.md` or the fixture makes
+  the baseline runs stale: run them again and record the new lines.
+- **The key is frozen too.** The bug and trap ranges, their `also` sites
+  and the graders never change once there are baseline runs. Only `known`
+  may grow, when a run shows a real bug that is not seeded: an entry moves
+  a finding from the false positives to the known hits and never touches
+  recall. After each addition, score every saved run again and record the
+  new lines next to the old ones.
+- **Wrong lines stay false positives.** A finding whose line is past the
+  end of its file points nowhere, so it counts as a false positive, and
+  `past_eof` gives their number on its own.
+- **The cost:** one run takes 30 to 60 minutes and costs about $15 to $30
+  on Opus. `--max-cost-usd` is checked before a run starts, so it cannot stop
+  a run in flight: `max_turns` and `timeout_seconds` are its bounds. The
+  case sets both to the most the eval runner takes, 200 turns and one hour.
+- `tests/review-bench-case.test.mjs` checks the key against the branch
+  files and the graders, and runs `review-target.mjs` and
+  `select-reviewers.mjs` on the built fixture ($0). When a review change
+  moves the areas or the agent count there, update the test in the same
+  pull request, and give the new numbers in its description.
+
 ### Tags
 
 A tag gives the subject of a case:

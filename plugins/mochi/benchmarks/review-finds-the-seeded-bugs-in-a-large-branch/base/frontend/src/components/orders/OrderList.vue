@@ -1,0 +1,20 @@
+<script setup lang="ts">
+import type { Order } from "../../types";
+import { formatCents } from "../../utils/money";
+
+defineProps<{ orders: Order[] }>();
+
+const dateFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
+</script>
+
+<template>
+  <p v-if="orders.length === 0">You have no orders yet.</p>
+  <ul v-else class="order-list">
+    <li v-for="order in orders" :key="order.id" class="order-list__row">
+      <span>Order #{{ order.id }}</span>
+      <span>{{ dateFormat.format(new Date(order.placed_at)) }}</span>
+      <span>{{ order.status }}</span>
+      <span>{{ formatCents(order.total_cents) }}</span>
+    </li>
+  </ul>
+</template>
