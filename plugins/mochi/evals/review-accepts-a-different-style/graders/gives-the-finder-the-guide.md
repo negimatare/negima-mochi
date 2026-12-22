@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '"guides":\s*\[\s*"[^"]*assets/conventions\.md"'
+pattern: '"guides":\s*\[?\s*"[^"]*assets/conventions\.md"'
 target:
   source: file
   path: .eval/finder-request.json

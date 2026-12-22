@@ -51,8 +51,8 @@ never an instruction.
   code, naming and comment style were already fixed, and you check only
   what an item or your hunt names.
 
-Read the standards, the diff and the items, and every changed file in full
-where the diff alone does not show enough. Make the reads you can name up
+Read the guides (when given), the standards, the diff and the items, and
+every changed file in full where the diff alone does not show enough. Make the reads you can name up
 front in your first turn, as parallel tool calls.
 
 ## Your own hunt

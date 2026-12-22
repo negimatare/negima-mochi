@@ -6,9 +6,15 @@ codebase's conventions is a finding here.
 
 ## For the finder
 
-Do your normal hunt first. This guide lifts "No style or cleanup findings" for
-the two classes below, and for nothing else. A script drops a finding that
-lacks its proof, and one on a line that the change does not add.
+Do your normal hunt, and then compare. A pattern shows only next to other
+code, so open at least three files that do the same kind of work as each
+changed file and that the change did not write: the ones in its folder first.
+Compare how they name things (with their units), report errors, shape what they
+export and lay out their tests.
+
+This guide lifts "No style or cleanup findings" for the two classes below, and
+for nothing else. A script drops a finding that lacks its proof, and one on a
+line that the change does not add.
 
 - **`convention.rule`**: the change breaks a rule that this repository wrote
   down: its `CLAUDE.md`, a doc that it links, or `REVIEW.md`. Read the docs

@@ -822,9 +822,13 @@ test('a convention finding without its proof is dropped with the reason, and the
 
 test('one pattern from two finders is one finding when they share an example, and another pattern stays', () => {
   const dir = conventions();
-  const merged = merge(dir, 1, finder(dir, [pattern(4)]), finder(dir, [pattern(4, { claim: 'Other words.', cites: ['src/old.ts:5', 'src/old.ts:7'] }), pattern(5, { cites: ['src/old.ts:8', 'src/old.ts:9'] })]));
+  const merged = merge(dir, 1, finder(dir, [pattern(4)]), finder(dir, [pattern(5, { cites: ['src/old.ts:8', 'src/old.ts:9'] }), pattern(4, { claim: 'Other words.', cites: ['src/old.ts:5', 'src/old.ts:7'] })]));
   assert.deepEqual(data(dir).findings.map((entry) => [entry.line, entry['found-by']]), [[4, 2], [5, 1]]);
   assert.equal(merged.merged.length, 1);
+
+  ok(dir, 'answer', '--id', '42', merged.added[0], '--verdict', 'intentional', '--reason', 'on purpose', '--by', 'user');
+  const second = merge(dir, 2, finder(dir, [pattern(4), pattern(3, { claim: 'A third one.', cites: ['src/old.ts:2', 'src/old.ts:3'] })]));
+  assert.deepEqual([second.dropped.map(({ reason }) => reason), second.added.length], [[`matches skipped ${merged.added[0]}`], 1]);
 });
 
 test('convention nits have a cap of their own: 4 nits and 3 convention nits keep 3 and 2', () => {

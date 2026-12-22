@@ -233,8 +233,8 @@ JSON
   `notes` (the user's notes; "the tidy skill already ran on every commit"
   when the caller says so, as `/mochi:build` does). Text that another person
   wrote (their pull request body) goes in `quoted`, not in `params`. On a
-  colleague's pull request, also `guides`
-  (`${CLAUDE_SKILL_DIR}/assets/conventions.md`).
+  colleague's pull request, also
+  `guides: ["${CLAUDE_SKILL_DIR}/assets/conventions.md"]`.
 - One `security-reviewer` request when the area's `security` is not null,
   with the same `params`, without `guides`, plus `boundary` (the area's
   `boundary` list and its `security` reason).
@@ -243,7 +243,7 @@ JSON
   `diff` (the whole change of every file, written as above from
   `since --whole`, to `$TMPDIR/review-spec-whole.diff`), `sources` (each
   spec's short name, for example `#12`), `standards` (as for a finder) and
-  `guides` (`${CLAUDE_SKILL_DIR}/assets/spec-check.md`). `quoted`: each spec as
+  `guides: ["${CLAUDE_SKILL_DIR}/assets/spec-check.md"]`. `quoted`: each spec as
   `{ "source": "<its short name>", "file": "<its saved file>" }`, and the pull
   request's title and body. Never give it `prior`: in a later round, give it
   `requirements`, the list that `since` printed. `Spec` is an area of the
@@ -293,10 +293,10 @@ it is), `diff` (its area's whole-change file), `standards`
 (`${CLAUDE_PLUGIN_ROOT}/principles/core.md` and the owning `CLAUDE.md` of each of the area's files (the nearest one above each file, each one once)),
 and `may-run-tests: true`. Never give
 a verifier the finder's result, another vote, or your own view. A claim with
-a `requirement` also gets `guides` (`${CLAUDE_SKILL_DIR}/assets/spec-check.md`)
+a `requirement` also gets `guides: ["${CLAUDE_SKILL_DIR}/assets/spec-check.md"]`
 and `spec` (the saved files of step 1), and its `diff` is the spec check's. A
-claim of class `convention.rule` gets `guides`
-(`${CLAUDE_SKILL_DIR}/assets/conventions.md`). Launch
+claim of class `convention.rule` gets
+`guides: ["${CLAUDE_SKILL_DIR}/assets/conventions.md"]`. Launch
 every verifier in one message, as `mochi:verifier`,
 each on its own `model` and `effort`, and run `role-result-check.mjs` on
 each. Record the folders whose check passed, and only those, with
