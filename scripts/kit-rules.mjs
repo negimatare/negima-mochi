@@ -344,8 +344,8 @@ export const checks = {
   },
 
   // The persona packs: display names only, so each must name roles that
-  // exist (or are reserved for a later plugin), and the default pack, the
-  // face of the kit, names every role and agent of mochi.
+  // exist (or are reserved for a later plugin), and give every role and agent
+  // of mochi a name and the tagline that the banner shows.
   personas(root) {
     const dir = 'plugins/mochi/personas';
     const problems = [];
@@ -379,8 +379,7 @@ export const checks = {
       }
       if (`${pack.id}.json` !== file) problems.push(`${path}: id is ${pack.id}, not its file name.`);
       for (const role of Object.keys(pack.roles)) if (!known.has(role)) problems.push(`${path}: ${role} is no role of roles.json, no agent and not in reserved-roles.json.`);
-      if (pack.id === 'sekiro')
-        for (const role of [...new Set([...roles, ...agents])]) if (!pack.roles[role]) problems.push(`${path}: the default pack has no name for ${role}.`);
+      for (const role of new Set([...roles, ...agents])) if (!pack.roles[role]?.tagline) problems.push(`${path}: no ${pack.roles[role] ? 'tagline' : 'name'} for ${role}.`);
     }
     if (!packs.includes('sekiro.json')) problems.push(`${dir}: no sekiro.json, the default pack.`);
     return problems.sort();

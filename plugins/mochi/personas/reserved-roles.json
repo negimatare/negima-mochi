@@ -1,4 +1,4 @@
 {
-  "description": "Role IDs that the packs name before a plugin has the role: the roles of Cardinal and the Library, and stacker until roles.json has it (drop it from this list then).",
-  "roles": ["stacker", "intake", "test-author", "approver", "scout", "synthesizer", "spec-writer"]
+  "description": "Role IDs that the packs name before a plugin has the role: the roles of Cardinal and the Library.",
+  "roles": ["intake", "test-author", "approver", "scout", "synthesizer", "spec-writer"]
 }
