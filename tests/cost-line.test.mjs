@@ -24,7 +24,9 @@ const make = (repo, role, run, time, model = null) => {
   assert.deepEqual(problems, []);
   return folder;
 };
-const line = (repo, args, cwd = repo) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8' });
+// Bare role IDs, unless a test asks for a pack.
+const line = (repo, args, cwd = repo, pack = 'none') =>
+  spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: tempDir('cost-line-home-'), MOCHI_PERSONA_PACK: pack } });
 
 test('role-step writes spawn.json with the time and the model, and keeps the model out of the request', () => {
   const repo = tempDir('cost-line-');
@@ -126,4 +128,16 @@ test("a builder started with the build_model's --model is counted on that model,
   make(repo, 'builder', '20261218-shop', '10:00:00', 'sonnet/high');
   make(repo, 'builder', '20261218-shop', '10:30:00', 'opus/medium');
   assert.equal(line(repo, ['--since', '2026-12-18T10:00:00Z']).stdout.trim(), 'Agents: 2 — builder 2 (sonnet/high, opus/medium)');
+});
+
+test('the line names each role through the persona pack, and the default pack is sekiro', () => {
+  const repo = tempDir('cost-line-');
+  sh(repo, 'git init -q');
+  make(repo, 'finder', 'r1', '10:00:00', 'sonnet/high');
+  make(repo, 'finder', 'r1', '10:00:01', 'sonnet/high');
+  const args = ['--since', '2026-12-18T10:00:00Z', '--also', 'bar-raiser=opus'];
+  assert.equal(line(repo, args, repo, 'sekiro').stdout.trim(), 'Agents: 3 — Ashina no Tengu · finder 2 (sonnet/high 2), Maboroshi Ochō · bar-raiser 1 (opus)');
+  assert.equal(line(repo, args, repo, 'halo').stdout.trim(), 'Agents: 3 — 117649 Despondent Pyre · finder 2 (sonnet/high 2), 05-032 Mendicant Bias · bar-raiser 1 (opus)');
+  assert.equal(line(repo, args, repo, '').stdout.trim(), 'Agents: 3 — Ashina no Tengu · finder 2 (sonnet/high 2), Maboroshi Ochō · bar-raiser 1 (opus)');
+  assert.equal(line(repo, args).stdout.trim(), 'Agents: 3 — finder 2 (sonnet/high 2), bar-raiser 1 (opus)');
 });

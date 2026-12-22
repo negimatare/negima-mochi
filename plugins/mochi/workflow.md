@@ -34,3 +34,14 @@ request or a comment, a force-push, an install, a switch of the branch,
 another person's pull request, a migration or a change of local
 infrastructure, a question on intent or scope, and a conflict with
 `CLAUDE.md`.
+
+## Launch labels
+
+For a role that runs as an agent, `role-step.mjs` prints a `label:` line
+after the step folder. Start that Agent's description with the label, then
+` — ` and the detail that the skill gives:
+`Ashina no Tengu · finder (opus/medium) — TypeScript server/`. A skill's
+examples show the label of the persona pack `none`
+(`finder (opus/medium) — …`). The name is for the person only: the prompt
+is the step folder alone, and the label never goes into a prompt, a
+request, a result or a commit.

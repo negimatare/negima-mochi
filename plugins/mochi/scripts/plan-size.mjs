@@ -12,7 +12,7 @@
 //   `(~<n> lines)`.
 // - ships: the text of the `- Ships:` line of `## Risks and open questions`,
 //   or null when the plan has none (a plan written before the line).
-// - split: true for more than 6 slices, more than 400 lines, or a Ships line
+// - split: true for more than 6 slices, more than 650 lines, or a Ships line
 //   that is not "together" (any letter case, with a final period or not):
 //   "together, except slice 3 …" names an order. reasons names each, as
 //   `slices`, `lines` and `ships`.
@@ -26,7 +26,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const MAX_SLICES = 6;
-const MAX_LINES = 400;
+const MAX_LINES = 650;
 const TOGETHER = /^together\.?$/i;
 
 const section = (text, name) => {

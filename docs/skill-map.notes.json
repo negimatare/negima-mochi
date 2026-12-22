@@ -16,6 +16,7 @@
       "commit",
       "committer",
       "pr-writer",
+      "stacker",
       "dependencies"
     ],
     "agent": [
@@ -111,6 +112,9 @@
     },
     "split": {
       "sub": "Cut a big plan into parts"
+    },
+    "stacker": {
+      "sub": "Status, restack, owner, create, link: pr-stack.mjs (Haiku)"
     }
   },
   "edges": {
@@ -186,9 +190,6 @@
     "review -> commit": {
       "when": "the fix round changed files, or you commit uncommitted files first"
     },
-    "review -> pr": {
-      "when": "a fix belongs to the unmerged part below: it reads the stack check, and names /mochi:pr to push"
-    },
     "pr -> commit": {
       "when": "tracked files have uncommitted changes"
     },
@@ -215,6 +216,15 @@
     },
     "split -> plan": {
       "note": "its plan format, challenge, and view"
+    },
+    "pr -> stacker": {
+      "when": "a stacked branch: one forked call to restack, and one to put a new PR in the stack"
+    },
+    "review -> stacker": {
+      "when": "a stacked branch: which part owns a cited line, and the restack after a fix on the part below"
+    },
+    "build -> stacker": {
+      "when": "a part of a split: whether the part below is merged or pushed"
     }
   }
 }

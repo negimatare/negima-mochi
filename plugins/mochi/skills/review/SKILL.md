@@ -335,18 +335,17 @@ scripts and of git status.
    `findings-file.mjs answer --id <id> <finding id> --verdict intentional|not-worth-it --reason "<the user's reason>" --by user`.
    Only you pass `--by user`, and only for the user's own decision.
 3. **The owning part.** On a stacked branch (its base is not the default
-   branch), a cited line belongs to the part below when all three hold. For
-   an inherited flaw, test the line of the original, not this part's copy.
-
-   - `git blame -L <line>,<line> -- <path>` gives a commit that is an
-     ancestor of the base: `git merge-base --is-ancestor <sha> <ref>` for
-     `<base ref>`, and for the local `<base>` when it exists, which can hold
-     a fix not pushed yet. Either one counts. Exit code 1 means "not an
-     ancestor"; any other failure is an error to report, not an answer;
-   - that commit is not an ancestor of `origin/<default>`, so the line is
-     not from the default branch;
-   - the base's pull request is not merged (`gh pr view <base> --json state`;
-     without `gh`, ask).
+   branch), call the stacker with `command: "owner"`, `lines`: the
+   `<path>:<line>` of each picked finding, and `merged` when the arguments
+   say whether the base's pull request is merged. For an inherited flaw,
+   give the line of the original, not this part's copy. To call it, run
+   `node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs stacker --run <id>-r<n>-stack --head "$(git rev-parse HEAD)" --base <base> --repo "$(git rev-parse --show-toplevel)" --stdin`
+   with `{ "params": { ... } }` in a quoted heredoc, run the `stacker` skill
+   with the step folder that it prints, then
+   `node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <step folder>`,
+   and read `result.json`. A failed check, or `FAILED`: show the error and
+   stop. `NEEDS-INFO`: ask, then write a new request with the answer. A
+   line whose `owner` is `base` belongs to the part below.
 
    When the arguments say `for a build of <plan path>`, as `/mochi:build`
    does, fix such a finding on this branch with the other fixes, and name in
@@ -354,12 +353,12 @@ scripts and of git status.
    findings split in two: those of the part below go to a fix round on the
    base first, then the others on this branch. Ask one time before you
    switch to the base, unless the user already agreed. Run items 4 to 6 on
-   the base with "no push", then switch back and restack this branch onto
-   it: `gh stack rebase --no-trunk` when the stack check of
-   `${CLAUDE_PLUGIN_ROOT}/skills/pr/SKILL.md` step 6 passes, else
-   `git rebase <base>`. On a conflict, stop and show it, as that step does.
-   Give `/mochi:pr` as the next step: it asks one time, then pushes the base
-   and the restacked branches.
+   the base with "no push", then switch back and call the stacker with
+   `command: "restack"` and `merged: false`. On `ESCALATE` (a conflict),
+   show its reason and stop. From the restack on, each commit request on
+   this branch adds "; no pull" and never "; push": a pull would undo the
+   restack. Give `/mochi:pr` as the next step: it asks one time, then
+   pushes the base and the restacked branches.
 4. **The builder.** Run `findings-file.mjs picked --id <id> --ids <the picked IDs>`.
    For the paths of its findings, run
    `node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs <paths>` and

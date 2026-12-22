@@ -1,5 +1,5 @@
 ---
-name: 05-032-mendicant-bias
+name: bar-raiser
 description: "Bar-raiser: challenges a plan before implementation — would it work end to end, is every load-bearing fact real, is it the simplest thing that solves the stated problem, and does it follow the project's principles. Does not write code. Spawned by the mochi plan, split, and build skills."
 tools: Read, Grep, Glob, Bash
 color: purple
