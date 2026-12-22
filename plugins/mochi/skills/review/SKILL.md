@@ -241,7 +241,8 @@ JSON
   spec's short name, for example `#12`), `standards` (as for a finder) and
   `guides` (`${CLAUDE_SKILL_DIR}/assets/spec-check.md`). `quoted`: each spec as
   `{ "source": "<its short name>", "file": "<its saved file>" }`, and the pull
-  request's title and body. Never give it `prior`. `Spec` is an area of the
+  request's title and body. Never give it `prior`: in a later round, give it
+  `requirements`, the list that `since` printed. `Spec` is an area of the
   findings file, with its states. In a later round, run it again only when it
   is not `done`, or when `since` lists a file and a `spec.*` finding is open
   or fixed.
@@ -271,6 +272,8 @@ file: mapped to the file's line, or kept with no line and a note. Name them
 in the report, each with its note. Its `now-met` names the open spec findings
 whose requirement the code now meets: record each one with
 `findings-file.mjs answer --id <id> <finding id> --verdict fixed --reason "met since round <n>"`.
+Its `not-mentioned` names the open and skipped ones whose requirement the
+check did not have at all: they stay as they are, and the report says so.
 
 **The vote.** Run `findings-file.mjs candidates --id <id> --round <n> --agents '${user_config.review_agents}'`.
 Add its `agents.voters` (the most verifiers the vote can start: every
@@ -314,7 +317,9 @@ autonomous mode.
 ## 6. Report and record
 
 Mark each area of the round with `findings-file.mjs area --id <id> "<name>"
---state done`. Then run `findings-file.mjs render --id <id>` and read the
+--state done`, but leave `Spec` as `current` when its check did not end `DONE`
+or its result failed the check, and say that the specs were not checked. Then
+run `findings-file.mjs render --id <id>` and read the
 Markdown it writes.
 Then show the user, in this order:
 

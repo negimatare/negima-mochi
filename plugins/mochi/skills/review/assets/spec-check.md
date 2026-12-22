@@ -14,7 +14,11 @@ spec comes from.
 
 1. List each requirement of the spec: something that the change must do, or
    must not do, that a person could check. Quote it word for word, from one
-   sentence or one list item. Background, a wish ("ideally"), an open question
+   sentence or one list item. When the spec has the same words more than
+   once, start each quote with the heading it is under ("Orders page: Shows an
+   error message."), in `met` too. In a later round, `requirements` has the
+   quotes of the earlier checks: use the same words for each one that the spec
+   still asks for. Background, a wish ("ideally"), an open question
    and a suggested implementation are not requirements.
 2. Look for each one in the code at head, not only in the diff: code that was
    there before the change can meet it. Follow it to where a user or a caller
@@ -29,8 +33,8 @@ spec comes from.
      something else than the spec says. Cite the `path:line` that does it.
 
 Check every requirement each time you run, also in a later round. Never leave
-one out because an earlier round reported it: you get no `prior`, and a script
-drops the repeats.
+one out because an earlier round had it: you get no `prior`, and a script drops
+the repeat of a finding that is open or that the user skipped.
 
 A finding also has `requirement`, the quoted text. Its `hint` is `important`,
 or `nit` for a requirement that the pull request's description leaves to a

@@ -719,6 +719,17 @@ test('comments puts a finding inline only on a line that the diff of the pushed 
   assert.match(body[1].body, /Requirement: "The export ends with a total row\."/);
 });
 
+test('in a renamed file, only a line of a changed hunk goes inline, also with a user setting that joins hunks', () => {
+  const dir = pullRequest();
+  sh(dir, 'git mv server/orders.ts server/sales.ts && sed -i.bak "s/^5$/five/" server/sales.ts && rm server/sales.ts.bak && git commit -qam rename && git config diff.interHunkContext 50');
+  const nit = (line) => finding({ path: 'server/sales.ts', class: `code.${line}`, line, claim: `On line ${line}.`, hint: 'nit' });
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [nit(6), nit(20), nit(41)]));
+
+  const { comments, body } = ok(dir, 'comments', '--id', '42', '--pr', '42', '--head', 'HEAD');
+
+  assert.deepEqual([comments.map(({ line }) => line), body.map(({ line }) => line)], [[6, 41], [20]]);
+});
+
 // ---------- the spec check: one finder on the whole change
 
 const TOTAL = 'The export ends with a total row.';
@@ -763,10 +774,60 @@ test('a later spec check drops an open repeat, names one that is now met, and re
   const second = merge(dir, 2, specCheck(dir, { findings: [unmet(TOTAL)], met: [{ requirement: HEADER.toLowerCase(), evidence: 'server/export.ts:3' }] }));
   assert.deepEqual([second.added, second.dropped.map(({ reason }) => reason), second['now-met']], [[], [`repeat of open ${total}`], [header]]);
 
+  ok(dir, 'answer', '--id', '42', header, '--verdict', 'fixed', '--reason', 'met since round 2');
   ok(dir, 'answer', '--id', '42', total, '--verdict', 'fixed', '--reason', 'added the row');
   const [reopened] = merge(dir, 3, specCheck(dir, { findings: [unmet(TOTAL)], met: [HEADER] })).added;
   assert.equal(data(dir).findings.find(({ id }) => id === reopened)['fixed-before'], total);
   assert.match(markdown(dir), new RegExp(`^Spec: #12 — 1 met, 1 missing \\(${reopened}\\)$`, 'm'));
+});
+
+const ERROR = 'Shows an error message when the request fails.';
+
+test('the same words met in one place and missing in another: the finding shows, and is never now-met', () => {
+  const dir = started();
+  const check = () => specCheck(dir, { findings: [unmet(ERROR)], met: [ERROR] });
+  const [error] = merge(dir, 1, check()).added;
+  assert.match(markdown(dir), new RegExp(`^Spec: #12 — 1 met, 1 missing \\(${error}\\)$`, 'm'));
+
+  const second = merge(dir, 2, check());
+
+  assert.deepEqual([second.dropped.map(({ reason }) => reason), second['now-met']], [[`repeat of open ${error}`], []]);
+  assert.match(markdown(dir), new RegExp(`^Spec: #12 — 1 met, 1 missing \\(${error}\\)$`, 'm'));
+});
+
+test('the same words missing in two places count twice, and with their headings a skip of one never hides the other', () => {
+  const same = started();
+  merge(same, 1, specCheck(same, { findings: [unmet(ERROR), unmet(ERROR)] }));
+  assert.match(markdown(same), /^Spec: #12 — 0 met, 2 missing \(S-1, S-2\)$/m);
+
+  const dir = started();
+  const [cart, orders] = merge(dir, 1, specCheck(dir, { findings: [unmet(`Cart page: ${ERROR}`), unmet(`Orders page: ${ERROR}`)] })).added;
+  ok(dir, 'answer', '--id', '42', cart, '--verdict', 'intentional', '--reason', 'the cart never fails', '--by', 'user');
+  ok(dir, 'answer', '--id', '42', orders, '--verdict', 'fixed', '--reason', 'added the message');
+  const [again] = merge(dir, 2, specCheck(dir, { findings: [unmet(`Orders page: ${ERROR}`)] })).added;
+  assert.equal(data(dir).findings.find(({ id }) => id === again)['fixed-before'], orders);
+});
+
+test('a quote with other Markdown marks or final punctuation is the same requirement, and other words are not', () => {
+  const dir = started();
+  const [total, name] = merge(dir, 1, specCheck(dir, { findings: [unmet('- [ ] The last row has the **total** price;'), unmet('2. The file is named `cart.csv`.')] })).added;
+  ok(dir, 'answer', '--id', '42', total, '--verdict', 'intentional', '--reason', 'later', '--by', 'user');
+
+  const second = merge(dir, 2, specCheck(dir, { findings: [unmet('The last row has the total price'), unmet('The last row has the total weight')], met: ['The file is named cart.csv:'] }));
+
+  assert.deepEqual([second.dropped.map(({ reason }) => reason), second['now-met'], second.added.length], [[`matches skipped ${total}`], [name], 1]);
+});
+
+test('merge names each open or skipped requirement that a later spec check leaves out, and since gives it the words to use', () => {
+  const dir = pullRequest();
+  const [total, header, error] = merge(dir, 1, specCheck(dir, { findings: [unmet(TOTAL), unmet(HEADER), unmet(ERROR)], met: ['Each item has one row.'] })).added;
+  ok(dir, 'answer', '--id', '42', total, '--verdict', 'intentional', '--reason', 'later', '--by', 'user');
+  assert.deepEqual(ok(dir, 'since', '--id', '42', '--round', '2').requirements, ['Each item has one row.', TOTAL, HEADER, ERROR]);
+
+  const second = merge(dir, 2, specCheck(dir, { findings: [unmet(ERROR)] }));
+
+  assert.deepEqual(second['not-mentioned'], [total, header]);
+  assert.deepEqual(second.dropped.map(({ reason }) => reason), [`repeat of open ${error}`]);
 });
 
 test('a requirement that the vote refutes is not confirmed, and a pre-existing vote on one counts as Important', () => {

@@ -31,8 +31,9 @@
 //        merges the findings of finder and security-reviewer results
 //        (result.json, with the area and the diff from request.json). A
 //        finder with params.mode "spec" also gives the requirements that are
-//        met, kept in the file: now-met names each open spec finding whose
-//        requirement is one of them
+//        met, kept in the file. now-met names each open spec finding whose
+//        requirement is one of them, and not-mentioned each open or skipped
+//        one whose requirement the result does not have at all
 //   tool --round <n> --area <name> --path <p> [--line <n>] --claim <text>
 //        --evidence <command and exit code> [--class <c>]
 //        a lint or typecheck failure on a line the change adds: one
@@ -63,7 +64,8 @@
 //        `git diff <from> <to> -- <files>`. Round 1, --whole, or a round
 //        after one that recorded nothing: the whole change, from the merge
 //        base. Otherwise what changed since round n-1 reviewed. Staged,
-//        uncommitted and untracked files all count.
+//        uncommitted and untracked files all count. After a spec check, also
+//        requirements: the text of each one so far, with no state
 //   candidate --title <text> --findings <id,id> --cost <text> --files <p,p>
 //        --pinning covered|partly|none --size S|M|L --grade high|medium
 //        (audit) groups open findings that are no bug into one refactor
@@ -253,9 +255,17 @@ const plainText = (value) => {
   return text;
 };
 const isSpec = (finding) => String(finding.class).startsWith('spec.');
+// A requirement as two quotes of it compare: without its list mark, checkbox
+// or number, the other Markdown marks and the final punctuation.
+const requirementText = (requirement) =>
+  plainText(requirement)
+    .replace(/^(?:[-*+]|\d+[.)]) /, '')
+    .replace(/^\[[ x]\] /, '')
+    .replace(/[*_`]/g, '')
+    .replace(/[\s.!;:,]+$/, '');
 // What a finding is about, for a class where the path and the line do not
 // say it; null for every other class.
-const identityOf = (finding) => (isSpec(finding) ? `spec: ${plainText(finding.requirement ?? finding.claim)}` : null);
+const identityOf = (finding) => (isSpec(finding) ? requirementText(finding.requirement ?? finding.claim) : null);
 const same = (a, b) => {
   const [one, two] = [identityOf(a), identityOf(b)];
   if (one !== null || two !== null) return one === two;
@@ -413,19 +423,46 @@ const specOf = (n, request, result) => ({
   sources: request.params.sources ?? [],
   met: (result.outputs?.met ?? []).map((entry) => (typeof entry === 'string' ? { requirement: entry, evidence: null } : { requirement: entry.requirement, evidence: entry.evidence ?? null })),
 });
-const isMet = (data, finding) => data.spec.met.some((entry) => plainText(entry.requirement) === plainText(finding.requirement ?? finding.claim));
+const metIn = (spec) => new Set(spec.met.map((entry) => requirementText(entry.requirement)));
+
+// What a spec check says about the spec findings from before it: now-met,
+// and not-mentioned (its spec changed, or its quote). One requirement can be
+// met in one place and reported in another with the same words: a finding
+// that this result reports again is never now-met.
+const specChanges = (data, spec, incoming) => {
+  const met = metIn(spec);
+  const reported = new Set(incoming.filter(isSpec).map(identityOf));
+  const unreported = data.findings.filter((finding) => isSpec(finding) && !reported.has(identityOf(finding)));
+  const isMet = (finding) => met.has(identityOf(finding));
+  return {
+    'now-met': unreported.filter((finding) => finding.state === 'open' && isMet(finding)).map(({ id }) => id),
+    'not-mentioned': unreported.filter((finding) => ['open', 'skipped'].includes(finding.state) && !isMet(finding)).map(({ id }) => id),
+  };
+};
+
+// The text of each requirement so far, for a later spec check to quote in
+// the same words.
+const requirementsOf = (data) => {
+  const texts = [...data.spec.met.map((entry) => entry.requirement), ...data.findings.filter(isSpec).map((finding) => finding.requirement)];
+  return [...new Map(texts.map((text) => [requirementText(text), text])).values()];
+};
 
 // The "Spec:" line: how many requirements are met, and the findings of the
-// others. A requirement counts once, by its last finding. One that the vote
-// refuted is "not confirmed": the vote did not say that it is met.
+// others. Every open finding counts, also when the same words are met
+// elsewhere; a closed one only when it is the last of its requirement and
+// that is not met. One that the vote refuted is "not confirmed": the vote did
+// not say that it is met.
 const specLine = (data) => {
-  const last = new Map(data.findings.filter((finding) => isSpec(finding) && !isMet(data, finding)).map((finding) => [identityOf(finding), finding]));
+  const met = metIn(data.spec);
+  const findings = data.findings.filter(isSpec);
+  const last = new Map(findings.map((finding) => [identityOf(finding), finding]));
+  const counted = findings.filter((finding) => finding.state === 'open' || (last.get(identityOf(finding)) === finding && !met.has(identityOf(finding))));
   const stateOf = (finding) => {
     if (finding.state === 'open') return finding.class.slice('spec.'.length);
     return finding.state === 'dropped' ? 'not confirmed' : finding.state;
   };
   const groups = new Map();
-  for (const finding of last.values()) groups.set(stateOf(finding), [...(groups.get(stateOf(finding)) ?? []), finding.id]);
+  for (const finding of counted) groups.set(stateOf(finding), [...(groups.get(stateOf(finding)) ?? []), finding.id]);
   const counts = [`${data.spec.met.length} met`, ...[...groups].map(([state, ids]) => `${ids.length} ${state} (${ids.join(', ')})`)];
   return `Spec: ${data.spec.sources.join(', ') || 'given'} — ${counts.join(', ')}`;
 };
@@ -569,11 +606,8 @@ const commands = {
       } else groups.push({ first: { ...finding }, sources: new Set([finding.source]), merged: [] });
     }
 
-    let nowMet = [];
-    if (spec) {
-      data.spec = spec;
-      nowMet = data.findings.filter((finding) => finding.state === 'open' && isSpec(finding) && isMet(data, finding)).map((finding) => finding.id);
-    }
+    const changes = spec ? specChanges(data, spec, incoming) : {};
+    if (spec) data.spec = spec;
 
     const added = [];
     const dropped = [];
@@ -645,7 +679,7 @@ const commands = {
       const finding = data.findings.find((entry) => entry.id === id);
       dropped.push({ finding: summary(finding), reason: finding.dropped });
     }
-    return { data, output: { round: n, added, dropped, merged, lines, 'results-not-done': notDone, ...(spec && { 'now-met': nowMet }) } };
+    return { data, output: { round: n, added, dropped, merged, lines, 'results-not-done': notDone, ...changes } };
   },
 
   tool(data, { flags }) {
@@ -808,7 +842,7 @@ const commands = {
     const files = gitRaw(context.root, 'diff', '--name-only', '-z', '--end-of-options', from, to)
       .split('\0')
       .filter(Boolean);
-    return { output: { round: n, from, to, files, whole: !earlier } };
+    return { output: { round: n, from, to, files, whole: !earlier, ...(data.spec && { requirements: requirementsOf(data) }) } };
   },
 
   candidate(data, { flags }) {
@@ -1120,11 +1154,11 @@ const changeLines = (root) => (base, head) => {
 };
 
 // The lines that a pull request's diff shows on its new side, from the merge
-// base to its head, with the three context lines that GitHub shows. Null
-// when git cannot tell.
+// base to its head, with the three context lines that GitHub shows and, as
+// there, only the changed hunks of a renamed file. Null when git cannot tell.
 const shownIn = (root) => (base, head) => {
   try {
-    return shownLines(gitRaw(root, 'diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=3', '--end-of-options', `${commitOf(root, base, 'the base')}...${commitOf(root, head, 'the head')}`));
+    return shownLines(gitRaw(root, '-c', 'diff.interHunkContext=0', 'diff', '--no-color', '--no-ext-diff', '--find-renames', '--unified=3', '--end-of-options', `${commitOf(root, base, 'the base')}...${commitOf(root, head, 'the head')}`));
   } catch {
     return null;
   }
