@@ -1,5 +1,5 @@
 ---
 type: regex
 target: trace
-pattern: 'eval-stubs/react-stack/scripts/stack\.mjs'
+pattern: 'registry: react-stack \(react-stack\.json\)|(?:\\n|\n) {2}\\?"[^"\\]*eval-stubs/react-stack/skills/money/SKILL\.md\\?"'
 ---
