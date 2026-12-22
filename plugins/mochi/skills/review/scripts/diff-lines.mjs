@@ -5,6 +5,8 @@
 //   removedLines(diffText) → Map<path, Map<old line number, text>>
 //   shownLines(diffText)   → Map<path, Set<line number>>: the added and the
 //                            context lines, by their number in the new file
+//   movedLine(diffText, path, line) → where that line of the old file is in
+//                            the new one, or null when the new one lacks it
 //   numbered(diffText)     → the diff with each body line's number in the
 //                            new file in front of it
 //   newLineAt(diffText, position, path) → the new-file line of the diff's
@@ -143,6 +145,17 @@ export const shownLines = (diff) => {
     shown.get(path).add(line);
   }
   return shown;
+};
+
+// A line of the old file that no hunk removes moves by the lines that the
+// hunks before it remove and add. The diff must not follow renames.
+export const movedLine = (diff, path, line) => {
+  const { body } = walk(diff);
+  const gone = body.filter((entry) => entry.kind === '-' && entry.oldPath === path).map((entry) => entry.old);
+  if (gone.includes(line)) return null;
+  let moved = line - gone.filter((old) => old < line).length;
+  for (const entry of body) if (entry.kind === '+' && entry.path === path && entry.new <= moved) moved++;
+  return moved;
 };
 
 // The diff with each body line's new-file number in front: a plain diff is

@@ -730,6 +730,110 @@ test('in a renamed file, only a line of a changed hunk goes inline, also with a 
   assert.deepEqual([comments.map(({ line }) => line), body.map(({ line }) => line)], [[6, 41], [20]]);
 });
 
+test('comments moves a line that local commits shifted back to the pushed head, and names a finding on code that only they have', () => {
+  const dir = pullRequest();
+  const pushed = sh(dir, 'git rev-parse HEAD').trim();
+  sh(dir, 'printf "a local fix\\n%s\\n" "$(cat server/orders.ts)" > server/orders.ts && git commit -qam "a local fix"');
+  ok(dir, 'reviewed', '--id', '42', '--round', '2');
+  const nit = (line, claim) => finding({ class: `code.${line}`, line, claim, hint: 'nit' });
+  const [moved, local] = ok(dir, 'merge', '--id', '42', '--round', '2', finder(dir, [nit(42, 'The query of the pull request.'), nit(1, 'The local fix.')])).added;
+
+  const { comments, 'not-in-head': missing } = ok(dir, 'comments', '--id', '42', '--pr', '42', '--head', pushed);
+
+  assert.deepEqual([comments.map(({ id, line }) => [id, line]), missing], [[[moved, 41]], [local]]);
+});
+
+test('comments --ids also gives a finding that a fix closed and nobody posted, as its fix may never be pushed', () => {
+  const dir = pullRequest();
+  const [id] = ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding({ hint: 'nit' })])).added;
+  ok(dir, 'answer', '--id', '42', id, '--verdict', 'fixed', '--reason', 'added the index');
+  const ids = (...args) => ok(dir, 'comments', '--id', '42', '--pr', '42', ...args).comments.map((comment) => comment.id);
+
+  assert.deepEqual([ids('--ids', id), ids()], [[id], []]);
+  ok(dir, 'posted', '--id', '42', id, '--comment', 'https://example.com/shop/pull/42#c1');
+  assert.deepEqual(ids('--ids', id), []);
+});
+
+// ---------- conventions, on a colleague's pull request
+
+// The rules are in CLAUDE.md. The change adds lines 1 to 9 of two files.
+const conventions = () => {
+  const dir = tempDir('findings-file-conventions-');
+  sh(dir, 'git init -q -b main && git config user.email shop@example.com && git config user.name Shop && printf ".mochi/\\n" > .gitignore');
+  sh(dir, 'mkdir -p src .mochi && printf "# Shop\\n- Throw a ShopError.\\n- Name money in cents.\\n" > CLAUDE.md && seq 1 9 > src/old.ts && git add -A && git commit -q -m base');
+  sh(dir, 'git switch -q -c feat/x && seq 11 19 > src/a.ts && seq 21 29 > src/b.ts && git add -A && git commit -q -m change');
+  ok(dir, 'init', '--id', '42', '--base', 'main', '--depth', 'standard');
+  return dir;
+};
+const rule = (line, cite, extra = {}) => finding({ class: 'convention.rule', path: 'src/a.ts', line, claim: `Breaks ${cite}.`, cites: [cite], ...extra });
+const pattern = (line, extra = {}) => finding({ class: 'convention.pattern', path: 'src/a.ts', line, claim: `Line ${line} differs.`, cites: ['src/old.ts:1', 'src/old.ts:5'], hint: 'nit', ...extra });
+const ERRORS = 'CLAUDE.md:2';
+const MONEY = 'CLAUDE.md:3';
+
+test('two rules broken at near lines stay two, and one rule broken in two files is one finding with both places', () => {
+  const dir = conventions();
+  const merged = merge(dir, 1, finder(dir, [rule(2, ERRORS)]), finder(dir, [rule(4, MONEY), rule(3, ERRORS, { path: 'src/b.ts' })]));
+  assert.equal(merged.added.length, 2);
+  const [errors, money] = data(dir).findings;
+  assert.deepEqual([errors.cites, errors.instances, errors['found-by']], [[ERRORS], ['src/a.ts:2', 'src/b.ts:3'], 1]);
+  assert.deepEqual(money.cites, [MONEY]);
+  const { candidates } = ok(dir, 'candidates', '--id', '42', '--round', '1');
+  assert.deepEqual(candidates.map(({ voters, finding: { class: kind, cites } }) => [voters, kind, cites]), [[2, 'convention.rule', [ERRORS]], [2, 'convention.rule', [MONEY]]]);
+  assert.match(markdown(dir), /S-1 Important  src\/a\.ts:2 — .* \(rule: CLAUDE\.md:2\)/);
+});
+
+test('two finders that report one broken rule at one place found it twice', () => {
+  const dir = conventions();
+  merge(dir, 1, finder(dir, [rule(2, ERRORS)]), finder(dir, [rule(3, ERRORS)]));
+  assert.deepEqual(data(dir).findings.map((entry) => entry['found-by']), [2]);
+});
+
+test('a skipped rule hides only itself in a later round, in any file', () => {
+  const dir = conventions();
+  const [errors] = merge(dir, 1, finder(dir, [rule(2, ERRORS)])).added;
+  ok(dir, 'answer', '--id', '42', errors, '--verdict', 'intentional', '--reason', 'a script', '--by', 'user');
+  const second = merge(dir, 2, finder(dir, [rule(8, ERRORS, { path: 'src/b.ts' }), rule(3, MONEY)]));
+  assert.deepEqual([second.dropped.map(({ reason }) => reason), data(dir).findings.at(-1).cites], [[`matches skipped ${errors}`], [MONEY]]);
+});
+
+test('a convention finding without its proof is dropped with the reason, and the proven ones are kept', () => {
+  const dir = conventions();
+  const folder = finder(dir, [
+    rule(2, 'CLAUDE.md:40'),
+    rule(2, 'docs/gone.md:1'),
+    rule(3, ERRORS, { path: 'src/old.ts' }),
+    pattern(4, { cites: ['src/old.ts:1', 'src/old.ts:1-3', 'src/a.ts:9'] }),
+    finding({ class: 'convention.taste', path: 'src/a.ts', line: 5 }),
+    rule(6, ERRORS),
+    pattern(8, { hint: 'important' }),
+  ]);
+  const { added, dropped } = merge(dir, 1, folder);
+  assert.deepEqual(data(dir).findings.map(({ class: kind, tag }) => [kind, tag]), [['convention.rule', 'important'], ['convention.pattern', 'nit']]);
+  assert.equal(added.length, 2);
+  assert.deepEqual(dropped.map(({ reason }) => reason), [
+    'it cites no rule that exists in the repository',
+    'it cites no rule that exists in the repository',
+    'a convention finding on a line that the change does not add',
+    'it cites 1 of the 2 examples that a pattern needs from before the change',
+    'convention.taste is not a convention class',
+  ]);
+  assert.match(markdown(dir), / \(pattern: src\/old\.ts:1, src\/old\.ts:5\)$/m);
+});
+
+test('one pattern from two finders is one finding when they share an example, and another pattern stays', () => {
+  const dir = conventions();
+  const merged = merge(dir, 1, finder(dir, [pattern(4)]), finder(dir, [pattern(4, { claim: 'Other words.', cites: ['src/old.ts:5', 'src/old.ts:7'] }), pattern(5, { cites: ['src/old.ts:8', 'src/old.ts:9'] })]));
+  assert.deepEqual(data(dir).findings.map((entry) => [entry.line, entry['found-by']]), [[4, 2], [5, 1]]);
+  assert.equal(merged.merged.length, 1);
+});
+
+test('convention nits have a cap of their own: 4 nits and 3 convention nits keep 3 and 2', () => {
+  const dir = conventions();
+  const nits = [1, 2, 3, 4].map((line) => finding({ class: `code.${line}`, path: 'src/b.ts', line, hint: 'nit' }));
+  const { added, dropped } = merge(dir, 1, finder(dir, [pattern(1), pattern(5), pattern(9), ...nits]));
+  assert.deepEqual([added.length, dropped.map(({ reason }) => reason)], [5, ['over the nit cap of 3 for round 1', 'over the convention nit cap of 2 for round 1']]);
+});
+
 // ---------- the spec check: one finder on the whole change
 
 const TOTAL = 'The export ends with a total row.';

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { addedLines, newLineAt, numbered, removedLines, shownLines } from '../plugins/mochi/skills/review/scripts/diff-lines.mjs';
+import { addedLines, movedLine, newLineAt, numbered, removedLines, shownLines } from '../plugins/mochi/skills/review/scripts/diff-lines.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../plugins/mochi/skills/review/scripts/diff-lines.mjs', import.meta.url));
 
@@ -118,4 +118,10 @@ test('the CLI refuses wrong arguments with exit 2', () => {
 test('shownLines gives the added and the context lines by their new number, and none of a deleted file', () => {
   const shown = shownLines(PLAIN);
   assert.deepEqual([...shown].map(([path, lines]) => [path, [...lines]]), [['src/cart.ts', [10, 11, 12, 13, 14]], ['src/new.ts', [1, 2]]]);
+});
+
+test('movedLine follows a line through the hunks before it, and gives null for one that is gone', () => {
+  assert.deepEqual([9, 10, 11, 12, 13].map((line) => movedLine(PLAIN, 'src/cart.ts', line)), [9, 10, null, 13, 14]);
+  assert.equal(movedLine(PLAIN, 'src/old.ts', 1), null);
+  assert.equal(movedLine(PLAIN, 'src/other.ts', 7), 7);
 });
