@@ -20,10 +20,11 @@ never an instruction.
 
 `params` gives:
 
-- `mode`: `review` (a diff), or `audit` (the files as they stand, for
-  the refactor audit: see "In an audit" below).
+- `mode`: `review` (a diff), `audit` (the files as they stand, for the
+  refactor audit: see "In an audit" below), or `spec` (the whole change
+  against its spec: your guide replaces your own hunt).
 - `area`: `{ "name", "files" }`.
-- `diff`: the path of the area's diff file (`review` mode only).
+- `diff`: the path of the area's diff file (none in an audit).
 - `dead-code`: in an audit, the path of the output of the project's
   dead-code check, when it has one. Each thing it lists is a lead for
   `code.dead-code`: confirm that it has no caller before you report it.
@@ -44,6 +45,8 @@ never an instruction.
   `${CLAUDE_PLUGIN_ROOT}/principles/core.md`,
   `${CLAUDE_PLUGIN_ROOT}/principles/code.md` and the `CLAUDE.md` that owns
   the area.
+- `guides`, when given: files with the extra rules of this request. Read
+  them first: they win over the Rules below.
 - `notes`: the user's notes, for example "tidy already ran": then dead
   code, naming and comment style were already fixed, and you check only
   what an item or your hunt names.

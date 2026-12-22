@@ -52,6 +52,13 @@ only coordinates, and a role does each heavy step.
 - **A plan splits above about 650 lines, not 400.** Build and plan suggest
   `/mochi:split` when the slices' estimates add up to more than 650 lines.
   The limit of six slices and the Ships line stay as they were.
+- **A review checks the change against its spec.** `/mochi:review` reads the
+  ticket, URL or file that you name, or what the pull request links, and
+  says for each requirement whether it is met, missing or different. A
+  requirement that is not met is a finding, also when no file is to blame.
+  The check is one more agent, and only when there is a spec.
+- **No comment makes GitHub refuse a review.** A script now decides which
+  findings can be inline comments. The others go in the text of the review.
 - **Review fixes run through the roles.** On your own change, the findings
   that you pick go to the builder in fix mode, which judges and fixes each
   one; the tidier and the committer follow, as for a slice. A script records

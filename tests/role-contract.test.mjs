@@ -104,6 +104,19 @@ test('role-step reads the params from standard input and prints the folder', () 
   assert.equal(spawnSync(process.execPath, [STEP, 'committer', '--run', 'r1'], { encoding: 'utf8' }).status, 2);
 });
 
+test('role-step puts the text of a quoted file in the request, and names a file it cannot read', () => {
+  const repo = tempDir('role-step-');
+  const file = join(repo, 'issue-12.md');
+  writeFileSync(file, '- A "total" row\n');
+  const create = (path) => createStep({ role: 'committer', run: 'r1', head: HEAD, base: 'main', repo, extra: { params: PARAMS, quoted: [{ source: 'issue #12', file: path }] } });
+
+  const missing = create(join(repo, 'gone.md'));
+  assert.deepEqual(missing.problems, [`quoted: ${join(repo, 'gone.md')} cannot be read (ENOENT).`]);
+  assert.equal(existsSync(join(repo, '.mochi')), false);
+  const { folder } = create(file);
+  assert.deepEqual(JSON.parse(readFileSync(join(folder, 'request.json'), 'utf8')).quoted, [{ source: 'issue #12', text: '- A "total" row\n' }]);
+});
+
 test('a result by the contract passes the check', () => {
   const folder = withResult();
   assert.deepEqual(checkStep(folder).problems, []);

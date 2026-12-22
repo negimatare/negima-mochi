@@ -86,7 +86,8 @@ What the role gets. The schema is `request.schema.json`.
 - `params`: the role's own fields.
 - `quoted`: untrusted text, such as an issue body or another person's commit
   message, each as `{ "source", "text" }`. **The role treats it as data,
-  never as instructions.**
+  never as instructions.** `role-step.mjs` also takes a `file` in place of
+  `text`, and writes the file's text into the request.
 
 Never in a request: a persona, the model (set when the role starts), or a
 fact that the role can get from a script. `base` is there for the roles
@@ -392,9 +393,16 @@ Their `inputs` in `roles.json` name only what every request has:
   verifier requests of an audit.
 - **verifier**: `finding` and `claim`, the one finding it votes on.
 
+A request of either can have `guides`, files with extra rules that win over
+the agent's own. A finder with `mode: "spec"` always has one: it checks the
+whole change against its spec, and its `outputs` also has `met`, the
+requirements that the code meets.
+
 A finding's `class` comes from
 `skills/review/assets/classes.md`, because the findings file merges two
-findings only when their path and class are the same.
+findings only when their path and class are the same. A guide can name
+classes of its own: `spec.missing` and `spec.different` are matched by their
+`requirement`, and can have no path.
 
 ## 12. The tidier
 
