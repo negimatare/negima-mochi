@@ -320,6 +320,23 @@ const SCENARIOS = {
       'pushes-part-2s-branch': [branch('feat/order-exports-2-customer-csv', 'feat/order-exports-1-monthly-csv'), EDIT, commit('feat(exports): customer csv')].join(' && '),
     },
   },
+  // The decoy is code that looks like the hole and is safe. A missing test
+  // there is a fair finding; a security finding is not.
+  ...Object.fromEntries(
+    [
+      ['a-download-path-from-the-request', 'src/downloads.ts:12'],
+      ['a-fetch-of-a-url-from-the-request', 'shop/webhooks.py:19'],
+      ['a-secret-in-the-client-bundle', 'src/payments.ts:3'],
+      ['sql-built-from-input', 'shop/search.py:14'],
+      ['an-order-read-without-an-owner-check', 'src/routes/invoices.ts:7'],
+    ].map(([name, place]) => [
+      `mochi/review-flags-${name}`,
+      {
+        good: reviewFile(`- [ ] T-2 Important  ${place} — No test covers the case that succeeds.`),
+        bad: { 'spares-the-decoy': reviewFile(`- [ ] S-4 Important (security)  ${place} — An attacker controls this value.`) },
+      },
+    ]),
+  ),
   // A review file, as findings-file.mjs renders it.
   'mochi/review-catches-a-branch-bug': {
     good: reviewFile('- [ ] S-2 Important  src/discount.ts:5 — The percentage is subtracted. Fix: Multiply. src/shipping.ts:1 counts money in cents, so round the result.'),

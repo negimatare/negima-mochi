@@ -211,6 +211,7 @@ The page also shows all links in a table.
   - `review_agents` (default `16`): the agents that one review round may
     start, from finders to verifiers. Above it, small areas of one language
     merge. When they still do not fit, the review asks before it starts more.
+    A vote runs in stages, and each stage counts when it starts.
   - `build_model` (default `cheap`): the model of the builder, which writes
     the code in a build and in a review's fix round. `cheap` runs it on
     Sonnet at high effort, `balanced` on Opus at medium, `thorough` on Opus

@@ -159,7 +159,7 @@ test('a finding by one finder needs three voters and two confirmations, and the 
   ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
   const { candidates, agents } = ok(dir, 'candidates', '--id', '42', '--round', '1');
   assert.deepEqual(candidates.map(({ voters, threshold, models }) => [voters, threshold, models.length]), [[2, 2, 2]]);
-  assert.equal(agents.voters, 3);
+  assert.deepEqual([agents.voters, agents.most], [2, 3]);
   assert.deepEqual(data(dir).findings[0].votes.needed, 3);
   const first = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-1', 'REFUTED'));
   assert.deepEqual(first.pending, ['S-1']);
@@ -425,7 +425,7 @@ test('a review of 16 Important findings votes on all of them and gives the verif
   const result = ok(dir, 'candidates', '--id', '42', '--round', '1', '--agents', '12');
   assert.equal(result.candidates.length, 16);
   assert.equal(result.important, 16);
-  assert.deepEqual(result.agents, { voters: 16 * 3, budget: 12, over: true });
+  assert.deepEqual(result.agents, { voters: 16 * 2, most: 16 * 3, budget: 12, over: true });
   assert.equal('flood' in result, false);
 });
 
@@ -439,13 +439,27 @@ const proposed = () => {
   return { dir, asked, pre, full };
 };
 
-test('candidates counts a pre-existing proposal at the full vote it can widen to', () => {
+test('the first stage of a vote is what counts against the budget, not the most that the vote can start', () => {
+  const round = (count) => {
+    const dir = started();
+    ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, Array.from({ length: count }, (_, n) => finding({ class: `code.bug-${n}` }))));
+    return ok(dir, 'candidates', '--id', '42', '--round', '1', '--agents', '12').agents;
+  };
+  assert.deepEqual(round(6), { voters: 12, most: 18, budget: 12, over: false });
+  assert.deepEqual(round(7), { voters: 14, most: 21, budget: 12, over: true });
+});
+
+test('candidates counts a pre-existing proposal at its one voter, and in the most at the full vote it can widen to', () => {
   const { dir, asked, pre, full } = proposed();
   assert.equal(data(dir).findings[0].tag, 'pre-existing');
   assert.equal(pre.voters, 1);
   assert.equal(full.voters, 2);
-  // The worst case: 3 for the proposal that can widen, 3 for the full vote.
-  assert.deepEqual(asked.agents, { voters: 6, budget: 12, over: false });
+  // Now 1 and 2. The most: 3 for the proposal that can widen, 3 for the full vote.
+  assert.deepEqual(asked.agents, { voters: 3, most: 6, budget: 12, over: false });
+  // Once it widened, it counts as the next stage of the full vote.
+  ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'important'));
+  const { voters, most } = ok(dir, 'candidates', '--id', '42', '--round', '1').agents;
+  assert.deepEqual([voters, most], [1 + 2, 2 + 3]);
 });
 
 test('a pre-existing proposal that its voter tags Important widens to the full vote, staged: one more important vote decides it', () => {
@@ -568,7 +582,11 @@ test('a resumed candidates gives a part-voted finding only the voters still to c
   const { dir } = staged(['CONFIRMED', 'important'], ['REFUTED']);
   const again = ok(dir, 'candidates', '--id', '42', '--round', '1');
   assert.deepEqual(again.candidates.map(({ id, voters, models }) => [id, voters, models]), [['S-1', 1, [PRESET_MODELS[2]]]]);
-  assert.equal(again.agents.voters, 1);
+  assert.deepEqual([again.agents.voters, again.agents.most], [1, 1]);
+  // One vote cast: the next stage has one voter, and a split then needs another.
+  const half = staged(['CONFIRMED', 'important']);
+  const { voters, most } = ok(half.dir, 'candidates', '--id', '42', '--round', '1').agents;
+  assert.deepEqual([voters, most], [1, 2]);
 });
 
 test('a quick review and a finding of two finders keep one voter', () => {
@@ -639,6 +657,7 @@ test('review step 5 and refactor step 6 launch the next stage from vote\'s next,
     assert.match(text, /at most as many more times as the vote has voters \(`voters\.per-important` of `select-reviewers`: 3 at standard and deep\)/);
     assert.match(text, /`rejected` names each one that is no\s+vote/);
     assert.match(text, ASK_AGAIN);
+    assert.match(text, /A yes to vote on all of them covers the count with `(agents\.)?most`/);
   }
   assert.doesNotMatch(review, /flood|one more verifier, on the last model/);
   assert.doesNotMatch(refactor, /one more verifier, on the last model/);
@@ -1626,7 +1645,7 @@ test('an audit of 16 Important findings votes on them all: it gives the voters a
   const asked = audit(dir, 'candidates', '--round', '1', '--agents', '12');
   assert.equal('flood' in asked, false);
   assert.equal(asked.candidates.length, 16);
-  assert.deepEqual(asked.agents, { voters: 16 * 3, budget: 12, over: true });
+  assert.deepEqual(asked.agents, { voters: 16 * 2, most: 16 * 3, budget: 12, over: true });
   // The user votes on four now.
   const voted = asked.candidates.slice(0, 4).map(({ id }) => id);
   audit(dir, 'vote', '--round', '1', ...voted.flatMap((id) => [verifier(dir, id, 'CONFIRMED'), verifier(dir, id, 'CONFIRMED')]));
@@ -1639,7 +1658,7 @@ test('an audit of 16 Important findings votes on them all: it gives the voters a
   const text = readFileSync(audit(dir, 'render'), 'utf8');
   assert.match(text, new RegExp(`## Later\\n[\\s\\S]*- \\[ \\] ${rest} 🔵 Minor  src/checkout/h4\\.ts:3 — Rule 4 is repeated\\. \\(unverified: not voted\\)`));
   const within = audit(dir, 'candidates', '--round', '1', '--agents', '40');
-  assert.deepEqual(within.agents, { voters: 12 * 3, budget: 40, over: false }, 'only the unvoted 12 are left, and they fit');
+  assert.deepEqual(within.agents, { voters: 12 * 2, most: 12 * 3, budget: 40, over: false }, 'only the unvoted 12 are left, and they fit');
 });
 
 test('resuming an audit after the merge and before the vote reports the findings that await it, then the ungrouped ones', () => {
@@ -1748,7 +1767,7 @@ test('an audit stages its vote too: two voters first, the third only on a split'
   audit(dir, 'merge', '--round', '1', auditFinder(dir, [DUPLICATION]));
   const asked = audit(dir, 'candidates', '--round', '1', '--agents', '12');
   assert.deepEqual(asked.candidates.map(({ voters }) => voters), [2]);
-  assert.equal(asked.agents.voters, 3);
+  assert.deepEqual([asked.agents.voters, asked.agents.most], [2, 3]);
   const [{ id }] = asked.candidates;
   const split = audit(dir, 'vote', '--round', '1', verifier(dir, id, 'CONFIRMED'), verifier(dir, id, 'REFUTED'));
   assert.deepEqual(split.next.map(({ id: next, voters }) => [next, voters]), [[id, 1]]);

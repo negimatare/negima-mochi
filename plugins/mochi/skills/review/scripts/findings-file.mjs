@@ -46,10 +46,12 @@
 //   candidates --round <n> [--agents <n>]
 //        the findings that need a vote, each with the voters of its first
 //        stage (2 of a vote of 3 with a threshold of 2: the third runs only
-//        when they leave the result open), and agents { voters, budget,
-//        over }: the most verifiers the vote can start, against
-//        review_agents (--agents). A one-voter pre-existing proposal counts
-//        at the preset's full voters, the most it can widen to.
+//        when they leave the result open), and agents { voters, most,
+//        budget, over }: the verifiers that start now, the most that the
+//        vote can start over all its stages, and review_agents (--agents).
+//        over compares only the ones that start now. For a one-voter
+//        pre-existing proposal, voters has 1 and most has the preset's full
+//        voters, to which it can widen.
 //   vote --round <n> <step folder>...
 //        records verifier results (params.finding names the finding):
 //        confirmed, refuted, pending, widened (IDs: a one-voter
@@ -864,21 +866,21 @@ const commands = {
       if (finding.votes) continue;
       finding.votes = { ...voteSize(finding, preset), confirmed: 0, refuted: 0, list: [], decided: null };
     }
-    // The most verifiers that the vote can start, so the one question before
-    // it covers every stage and a proposal that widens.
-    const voters = pending.reduce((sum, finding) => sum + (canWiden(data, finding, preset) ? preset.voters.length : finding.votes.needed - finding.votes.list.length), 0);
+    // The first stage, or what a part-voted finding still needs. A file from
+    // before review_models has no tier: cheap.
+    const stages = pending.map((finding) => nextOf(data, finding, preset));
+    const voters = stages.reduce((sum, stage) => sum + stage.voters, 0);
+    const most = pending.reduce((sum, finding) => sum + (canWiden(data, finding, preset) ? preset.voters.length : finding.votes.needed - finding.votes.list.length), 0);
     const budget = readSetting('agents', flags.agents).value;
     return {
       data,
       output: {
         round: n,
         important,
-        agents: { voters, budget, over: voters > budget },
-        candidates: pending.map((finding) => ({
+        agents: { voters, most, budget, over: voters > budget },
+        candidates: pending.map((finding, index) => ({
           id: finding.id,
-          // The first stage, or what a part-voted finding still needs. A
-          // file from before review_models has no tier: cheap.
-          ...nextOf(data, finding, preset),
+          ...stages[index],
           threshold: finding.votes.threshold,
           finding: { id: finding.id, path: finding.path, line: finding.line, ...(finding['line-note'] && { 'line-note': finding['line-note'] }), claim: finding.claim, evidence: finding.evidence, ...(identityOf(finding) !== null && { class: finding.class, requirement: finding.requirement, cites: finding.cites }) },
         })),
