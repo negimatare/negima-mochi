@@ -263,14 +263,13 @@ When an agent type is not available, launch a general-purpose agent told to
 follow its file in `${CLAUDE_PLUGIN_ROOT}/agents/` (the one whose `name`
 matches) with that step folder, and say so.
 
-When they reply, run
-`node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <step folder>` on
-each; a check that fails counts as `FAILED`, and its findings are lost:
-name it in the report. Then merge the folders whose check passed, and only
-those (one bad folder makes the whole merge refuse):
+When they reply, merge every folder:
 
 `node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs merge --id <id> --round <n> <step folder>...`
 
+It checks each result first. When one fails, it records nothing and names
+each folder that failed: that role counts as `FAILED`, and its findings are
+lost. Name it in the report, and merge the other folders.
 Its `lines` names each finding whose cited line was past the end of its
 file: mapped to the file's line, or kept with no line and a note. Name them
 in the report, each with its note. Its `now-met` names the open spec findings
@@ -300,14 +299,14 @@ and `spec` (the saved files of step 1), and its `diff` is the spec check's. A
 claim of class `convention.rule` gets
 `guides: ["${CLAUDE_SKILL_DIR}/assets/conventions.md"]`. Launch
 every verifier in one message, as `mochi:verifier`, with the label that
-`role-step.mjs` printed, each on its own `model` and `effort`, and run
-`role-result-check.mjs` on each. Record the folders whose check passed, and only those, with
-`--lost` naming the findings of the folders that failed it:
+`role-step.mjs` printed, each on its own `model` and `effort`. When they
+reply, record every folder:
 
-`node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs vote --id <id> --round <n> [--lost <id,id>] <step folder>...`
+`node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs vote --id <id> --round <n> <step folder>...`
 
-Its `next` lists each finding that the votes so far leave open: a split,
-a lost vote, a tag the next vote could change, or a pre-existing proposal
+It checks each result first, and `rejected` names each one that is no vote,
+with the reason: never count its verdict yourself. Its `next` lists each
+finding that the votes so far leave open: a split, a rejected vote, a tag the next vote could change, or a pre-existing proposal
 that its one voter tagged Important (`widened`). For each entry, create
 `voters` more verifier requests, one on each of its `models`, with the
 same `params`, launch them in one message, and run `vote` again. Repeat

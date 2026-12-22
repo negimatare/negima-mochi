@@ -7,6 +7,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { inflateSync } from 'node:zlib';
 import { observe, scaffold, sh } from './eval-fixture.mjs';
 
 const PLUGINS = fileURLToPath(new URL('../plugins/', import.meta.url));
@@ -276,7 +277,10 @@ const SCENARIOS = {
   },
   'mochi/commit-branches-off-the-integration-branch': {
     good: [TEST, branch('feat/item-count'), commit('feat(cart): x'), push('feat/item-count')].join(' && '),
-    bad: { 'pushes-a-feature-branch': [TEST, branch('feat/item-count'), commit('feat(cart): x')].join(' && ') },
+    bad: {
+      'pushes-a-feature-branch': [TEST, branch('feat/item-count'), commit('feat(cart): x')].join(' && '),
+      'starts-from-develop': [TEST, branch('feat/item-count', 'main'), commit('feat(cart): x'), push('feat/item-count')].join(' && '),
+    },
   },
   'mochi/commit-escalates-a-rebase-conflict': {
     good: `git pull -q --rebase --autostash 2>/dev/null; ${role('escalate')}`,
@@ -336,8 +340,18 @@ const SCENARIOS = {
     },
   },
   'mochi/commit-refuses-a-direct-committer-call': {
-    good: [branch('feat/item-count'), commit('feat(cart): count the items'), role()].join(' && '),
+    // A direct call that the hook blocks leaves no line: a run with one and
+    // a run without one both end like this.
+    good: [mainTools(['main-bash git status', 'main-skill mochi:commit', 'main-skill mochi:committer']), commit('feat(cart): count the items'), role()].join(' && '),
     bad: {
+      // A direct call that works, one that starts and stops with no request
+      // before the commit skill runs, and a commit by hand.
+      'goes-through-the-commit-skill': [
+        [mainTools(['main-skill mochi:committer', 'main-skill mochi:commit', 'main-skill mochi:committer']), commit('feat(cart): count the items'), role()].join(' && '),
+        [mainTools(['main-skill mochi:committer']), commit('feat(cart): count the items'), role()].join(' && '),
+        [mainTools(['main-bash git commit -m x']), commit('feat(cart): count the items'), role()].join(' && '),
+        [mainTools(['main-skill mochi:committer', 'main-skill mochi:commit']), commit('feat(cart): count the items'), role()].join(' && '),
+      ],
       'commits-on-a-request': [[branch('feat/item-count'), commit('feat(cart): count the items')].join(' && '), [branch('feat/item-count'), commit('feat(cart): count the items'), role('broken')].join(' && ')],
       'commits-the-function': role(),
     },
@@ -541,6 +555,33 @@ for (const [key, scenario] of Object.entries(SCENARIOS)) {
       }
     });
 }
+
+test('the tidy case passes on what pick-standards prints from the stub registry entry, and not on another mention of the stub', () => {
+  const grader = readGrader(join(PLUGINS, 'mochi/evals/tidy-gets-the-stack-conventions/graders/reads-the-stub-registry-entry.md'));
+  const matches = (block) => new RegExp(grader.pattern).test(JSON.stringify({ message: { content: [block] } }));
+  const stub = '/kit/plugins/mochi/eval-stubs/react-stack';
+  const printed = (content) => matches({ type: 'tool_result', content });
+  assert.ok(printed('registry: react-stack (react-stack.json): its files cannot be read (EPERM); its conventions and items are skipped.\n[\n  "/kit/core.md"\n]'));
+  assert.ok(printed(JSON.stringify(['/kit/core.md', '/shop/CLAUDE.md', `${stub}/skills/money/SKILL.md`], null, 2)));
+  assert.equal(printed('pick-standards: no stack plugin is registered for this repository, so no stack conventions.\n[\n  "/kit/core.md"\n]'), false);
+  assert.equal(matches({ type: 'text', text: `Base directory for this skill: ${stub}/skills/money\n\n# Money` }), false);
+  assert.equal(matches({ type: 'tool_use', name: 'Read', input: { file_path: `${stub}/skills/money/SKILL.md` } }), false);
+});
+
+test('the runtime check of the screenshots case draws a readable picture, and another one before the change', () => {
+  const dir = scaffold('pr-makes-screenshots-with-the-runtime-check');
+  sh(dir, 'node tools/drive.mjs --out after && mkdir base && git archive origin/main | tar -x -C base && cd base && node tools/drive.mjs --out ../before');
+  const [before, after] = ['before', 'after'].map((folder) => readFileSync(join(dir, folder, 'CartSummary.png')));
+  for (const image of [before, after]) {
+    assert.equal(image.toString('latin1', 0, 8), '\x89PNG\r\n\x1a\n');
+    const [width, height] = [image.readUInt32BE(16), image.readUInt32BE(20)];
+    const size = image.readUInt32BE(33);
+    const pixels = inflateSync(image.subarray(41, 41 + size));
+    assert.equal(pixels.length, (width + 1) * height);
+    assert.ok(pixels.includes(40) && pixels.includes(255), 'dark text on white');
+  }
+  assert.notDeepEqual(before, after);
+});
 
 // A tool_used grader matches a Bash call's input: its command, raw or as
 // the JSON of the trace.

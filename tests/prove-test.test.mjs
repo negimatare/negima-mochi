@@ -63,7 +63,7 @@ test('a test that fails on the mutant gives the failure and its output', () => {
   const { json } = prove(dir, [SOURCE, mutant, ...TEST]);
   assert.equal(json.before, 'pass');
   assert.equal(json.after, 'fail');
-  assert.notEqual(json.exitCode, 0);
+  assert.ok(json.exit > 0, String(json.exit));
   assert.match(json.output, /planted/);
   unchanged(dir, original);
 });

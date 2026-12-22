@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ENV, scaffold, sh, tempDir } from './eval-fixture.mjs';
 import { plant } from './registry-fixture.mjs';
+import { DEFAULTS } from '../plugins/mochi/skills/review/scripts/review-settings.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../plugins/mochi/skills/review/scripts/select-reviewers.mjs', import.meta.url));
 const EVALS = fileURLToPath(new URL('../plugins/mochi/evals/', import.meta.url));
@@ -551,7 +552,7 @@ test('with no settings, a sensitive path gets a standard review on cheap models,
   assert.deepEqual(json.settings, {
     ceiling: { value: 'standard', from: 'default' },
     models: { value: 'cheap', from: 'default' },
-    agents: { value: 12, from: 'default' },
+    agents: { value: DEFAULTS.agents, from: 'default' },
   });
 });
 
@@ -565,7 +566,7 @@ test('a placeholder that was not filled in takes the default', () => {
   const { json } = withHead(dir, ['--ceiling', '${user_config.review_depth}', '--models', '${user_config.review_models}', '--agents', '${user_config.review_agents}']);
   assert.equal(json.depth, 'standard');
   assert.equal(json.settings.ceiling.from, 'default');
-  assert.equal(json.settings.agents.value, 12);
+  assert.equal(json.settings.agents.value, DEFAULTS.agents);
 });
 
 test('a depth that the request asks for is not capped', () => {

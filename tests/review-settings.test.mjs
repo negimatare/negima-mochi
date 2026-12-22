@@ -16,13 +16,13 @@ test('a valid option is used as it is', () => {
 test('a missing, empty or unfilled value takes the cheap default', () => {
   for (const raw of [undefined, '', '  ', '${user_config.review_depth}']) assert.deepEqual(readSetting('ceiling', raw), { value: 'standard', from: 'default' });
   assert.deepEqual(readSetting('models', '${user_config.review_models}'), { value: 'cheap', from: 'default' });
-  assert.deepEqual(readSetting('agents', ''), { value: 12, from: 'default' });
+  assert.deepEqual(readSetting('agents', ''), { value: DEFAULTS.agents, from: 'default' });
 });
 
 test('a value that is not valid takes the default, and says what it got', () => {
   assert.deepEqual(readSetting('ceiling', 'full'), { value: 'standard', from: 'default (got "full" for review_depth)' });
   assert.equal(readSetting('models', 'opus').value, 'cheap');
-  for (const raw of ['41', '2', '12.5', 'many', '-4']) assert.equal(readSetting('agents', raw).value, 12, raw);
+  for (const raw of ['41', '2', '12.5', 'many', '-4']) assert.equal(readSetting('agents', raw).value, DEFAULTS.agents, raw);
 });
 
 test('the defaults match the plugin manifest', () => {

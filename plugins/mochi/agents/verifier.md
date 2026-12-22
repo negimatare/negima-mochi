@@ -105,7 +105,10 @@ Write `result.json` in the step folder with a Bash heredoc:
 ```
 
 `verdict` is `CONFIRMED` or `REFUTED`. `evidence` is your own: the
-`path:line` that settles it, or the command you ran with its exit code.
+`path:line` that settles it, or the command you ran with its exit code, as
+`{ "command": "<the command>", "exit": 0 }`. When `exit` is `null` (a
+timeout), cite a `path:line` instead. An entry takes no other field than
+these and a `note`: with another field, your vote does not count.
 `status` is `DONE`, or `FAILED` when a tool failed. Add no other field.
 Then reply with one line only:
 

@@ -4,6 +4,6 @@
 
 **Evidence:** A `git grep` of the name across the repository that shows no caller outside tests, the `git log -S<name> --oneline -3` output that shows whether it was left behind or is about to be wired, and the reason no convention wires it. When you cannot tell whether the package is published, say so in the evidence.
 
-**Important when:** The code looks used, so a reader or a caller relies on it, but nothing reaches it. Plain dead code that misleads no one is cleanup, not a finding.
+**Important when:** The code looks used, so a reader or a caller relies on it, but nothing reaches it. Plain dead code that misleads no one is cleanup, not a finding, not even a nit: for example, an exported constant that nothing reads.
 
 **Why:** Code that looks wired but is not makes people believe a behaviour exists that never runs.

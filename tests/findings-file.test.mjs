@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -46,12 +46,26 @@ const data = (dir, id = '42') => {
 };
 
 let steps = 0;
-// A step folder as the role contract writes it: request.json and result.json.
+// A step folder as the role contract writes it: request.json and result.json,
+// in a run of its own, so that a step number stays at two digits.
+const HEAD = 'abc1234';
+const NEEDS = { verifier: { claim: { claim: 'the finding' } }, builder: { standards: [] }, finder: { standards: [] }, 'security-reviewer': { standards: [] } };
 const step = (dir, role, params, result) => {
-  const folder = join(dir, '.mochi/runs/r', `${String(++steps).padStart(2, '0')}-${role}`);
+  const run = `r${++steps}`;
+  const name = `01-${role}`;
+  const folder = join(dir, '.mochi/runs', run, name);
   mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, 'request.json'), JSON.stringify({ contract: 1, role, step: folder, repo: dir, params }));
-  writeFileSync(join(folder, 'result.json'), JSON.stringify({ contract: 1, role, status: 'DONE', ...result }));
+  const known = { contract: 1, role, step: name, head: HEAD };
+  writeFileSync(join(folder, 'request.json'), JSON.stringify({ ...known, run, repo: dir, base: 'main', inputs: { prior: [] }, params: { ...NEEDS[role], ...params }, quoted: [] }));
+  writeFileSync(join(folder, 'result.json'), JSON.stringify({ ...known, status: 'DONE', verdict: null, summary: 'done', outputs: {}, evidence: [{ path: 'server/orders.ts:41' }], questions: [], escalation: null, ...result }));
+  return folder;
+};
+// A verifier's result as Sonnet 5.6 wrote it: an evidence field that the
+// contract does not have.
+const spoil = (folder) => {
+  const file = join(folder, 'result.json');
+  const result = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...result, evidence: [{ command: 'node --test', exitCode: 0 }] }));
   return folder;
 };
 const finding = (extra = {}) => ({
@@ -498,12 +512,53 @@ test('a nit and an important confirm take the third vote for the tag, and a seco
   assert.deepEqual([data(dir).findings[0].tag, data(dir).findings[0].votes.list.length], ['nit', 3]);
 });
 
-test('--lost gives a finding with every vote lost its first stage again; a finding left out of the vote gets none', () => {
+test('a vote whose result fails its check is not recorded, its finding gets its next voters, and the good votes of the call count', () => {
+  const dir = started('quick');
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding(), finding({ class: 'bug.logic', line: 42 })]));
+  const { candidates } = ok(dir, 'candidates', '--id', '42', '--round', '1');
+  const bad = spoil(verifier(dir, 'S-2', 'CONFIRMED'));
+  const result = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-1', 'CONFIRMED'), bad);
+  assert.deepEqual([result.confirmed, result.pending], [['S-1'], ['S-2']]);
+  assert.deepEqual(result.next, [{ id: 'S-2', voters: 1, models: candidates[1].models }]);
+  assert.deepEqual(result.rejected.map(({ step: folder, id }) => [folder, id]), [[bad, 'S-2']]);
+  assert.match(result.rejected[0].problems.join('\n'), /evidence\[0\]: has an unknown field "exitCode"/);
+  assert.deepEqual(data(dir).findings.map(({ votes }) => [votes.list.length, votes.decided]), [[1, 'confirmed'], [0, null]]);
+  assert.deepEqual(ok(dir, 'open', '--id', '42').findings.map(({ id, awaiting }) => [id, awaiting]), [['S-1', undefined], ['S-2', 'the vote']]);
+  // Its next voter still decides it.
+  assert.deepEqual(ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, 'S-2', 'CONFIRMED')).confirmed, ['S-2']);
+});
+
+test('a verifier that wrote no result, or no JSON, is a rejected vote too', () => {
+  const dir = started();
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding()]));
+  ok(dir, 'candidates', '--id', '42', '--round', '1');
+  const [silent, broken] = [verifier(dir, 'S-1', 'CONFIRMED'), verifier(dir, 'S-1', 'CONFIRMED')];
+  rmSync(join(silent, 'result.json'));
+  writeFileSync(join(broken, 'result.json'), '{ "verdict": ');
+  const result = ok(dir, 'vote', '--id', '42', '--round', '1', silent, broken);
+  assert.deepEqual(result.rejected.map(({ problems }) => problems.join().match(/missing|not valid JSON/)?.[0]), ['missing', 'not valid JSON']);
+  assert.deepEqual(result.next.map(({ id, voters }) => [id, voters]), [['S-1', 2]]);
+});
+
+test('merge refuses every folder of a call with a result that fails its check, names each one, and merges the good ones without them', () => {
+  const dir = started();
+  const good = finder(dir, [finding()]);
+  const bad = [finder(dir, [finding({ line: 42, class: 'bug.logic' })]), finder(dir, [])];
+  for (const folder of bad) writeFileSync(join(folder, 'result.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(folder, 'result.json'), 'utf8')), head: 'fffffff' }));
+  const refused = run(dir, 'merge', '--id', '42', '--round', '1', good, ...bad);
+  assert.equal(refused.status, 1);
+  for (const folder of bad) assert.ok(refused.stderr.includes(`${folder}: result.json: head is "fffffff"`), refused.stderr);
+  assert.ok(!refused.stderr.includes(good), refused.stderr);
+  assert.deepEqual(data(dir).findings, []);
+  assert.deepEqual(ok(dir, 'merge', '--id', '42', '--round', '1', good).added, ['S-1']);
+});
+
+test('a finding with every vote rejected gets its first stage again; a finding left out of the vote gets none', () => {
   const dir = started();
   ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding(), finding({ class: 'bug.logic', line: 42 })]));
   const { candidates } = ok(dir, 'candidates', '--id', '42', '--round', '1');
   assert.deepEqual(candidates.map(({ id }) => id), ['S-1', 'S-2']);
-  const result = ok(dir, 'vote', '--id', '42', '--round', '1', '--lost', 'S-1');
+  const result = ok(dir, 'vote', '--id', '42', '--round', '1', spoil(verifier(dir, 'S-1', 'CONFIRMED')), spoil(verifier(dir, 'S-1', 'REFUTED')));
   assert.deepEqual(result.next, [{ id: 'S-1', voters: 2, models: candidates[0].models }]);
   assert.deepEqual(result.pending, ['S-1']);
   assert.equal(data(dir).findings[1].votes.list.length, 0);
@@ -582,7 +637,7 @@ test('review step 5 and refactor step 6 launch the next stage from vote\'s next,
   for (const text of [review, refactor]) {
     assert.match(text, /Its `next` lists each finding that the votes( so far)? leave open/);
     assert.match(text, /at most as many more times as the vote has voters \(`voters\.per-important` of `select-reviewers`: 3 at standard and deep\)/);
-    assert.match(text, /--lost <id,id>/);
+    assert.match(text, /`rejected` names each one that is no\s+vote/);
     assert.match(text, ASK_AGAIN);
   }
   assert.doesNotMatch(review, /flood|one more verifier, on the last model/);
@@ -1667,7 +1722,8 @@ test('judged refuses a fixed verdict with no changed file, a missing or extra ve
   refuse(builder(dir, [id], [{ id, verdict: 'fixed', reason: 'done' }], { changed: [] }), new RegExp(`${id} is fixed, but the builder changed no file`));
   refuse(builder(dir, [id], [], { changed: [] }), new RegExp(`${id} has no verdict`));
   refuse(builder(dir, [id], [{ id, verdict: 'wrong', reason: 'x' }, { id: 'S-7', verdict: 'wrong', reason: 'x' }], { changed: [] }), /S-7 has a verdict but was not in the request/);
-  refuse(builder(dir, [id], [{ id, verdict: 'wrong', reason: 'x' }], { status: 'ESCALATE', verdict: 'needs-judgment' }), /ESCALATE needs-judgment, not DONE with FINDINGS-JUDGED/);
+  refuse(builder(dir, [id], [{ id, verdict: 'wrong', reason: 'x' }], { status: 'FAILED', verdict: null }), /FAILED, not DONE with FINDINGS-JUDGED/);
+  refuse(spoil(builder(dir, [id], [{ id, verdict: 'wrong', reason: 'x' }], { changed: [] })), /nothing is recorded, as these results fail role-result-check:\n.*unknown field "exitCode"/);
   refuse(builder(dir, [id], [{ id, verdict: 'wrong', reason: 'x' }], { file: join(dir, '.mochi/reviews/REV-20260101-7.json') }), /its findings file is .*REV-20260101-7\.json/);
   refuse(step(dir, 'finder', { findings: { file: fileOf(dir), ids: [id] } }, { verdict: 'FINDINGS-JUDGED', outputs: { findings: [] } }), /role finder is not the builder/);
   assert.equal(data(dir).findings[0].state, 'open', 'nothing was recorded');
@@ -1701,13 +1757,13 @@ test('an audit stages its vote too: two voters first, the third only on a split'
   assert.equal(auditData(dir).findings[0].votes.list.length, 3);
 });
 
-test('a widened finding with one lost vote still ends decided within one pass for each voter', () => {
+test('a widened finding with one rejected vote still ends decided within one pass for each voter', () => {
   const { dir, pre } = proposed();
   const passes = [];
   // The first stage: its one voter tags it important, and it widens.
   passes.push(ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'important')));
   // Pass 1: the verifier fails its check. Pass 2: pre-existing, so the tag is open. Pass 3: important.
-  passes.push(ok(dir, 'vote', '--id', '42', '--round', '1', '--lost', pre.id));
+  passes.push(ok(dir, 'vote', '--id', '42', '--round', '1', spoil(verifier(dir, pre.id, 'CONFIRMED', 'important'))));
   passes.push(ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'pre-existing')));
   passes.push(ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'important')));
   assert.deepEqual(passes.map(({ next }) => next.map(({ voters }) => voters)), [[1], [1], [1], []]);

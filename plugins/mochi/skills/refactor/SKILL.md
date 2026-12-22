@@ -3,7 +3,7 @@ name: refactor
 description: Restructure existing code in an area (a package, a folder, or a feature) against the project's rules — audit it with the review's finders, checklist items and votes, let the user pick what is worth fixing, and plan behaviour-preserving refactors that /mochi:build implements. Use when the user asks to refactor, restructure, clean up, or pay down debt in existing code, not only the current change.
 argument-hint: "[area: folder, package, or feature] [goal or constraints in plain words]"
 disable-model-invocation: true
-allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/findings-file.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/select-reviewers.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *)
+allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/findings-file.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/select-reviewers.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *)
 ---
 
 # Refactor an area
@@ -96,10 +96,10 @@ verifiers that vote on each finding before the user sees it.
    (`finder (sonnet/medium) — audit api/billing`). When an agent type is not
    available, launch a general-purpose agent told to follow its file in
    `${CLAUDE_PLUGIN_ROOT}/agents/` with that step folder.
-5. Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <step folder>`
-   on each, then merge the folders whose check passed:
+5. Merge every folder:
    `findings-file.mjs merge --kind audit --id <area-slug> --round 1 <step folder>...`.
-   Name each folder that failed its check in the report.
+   It checks each result first. When one fails, it records nothing and names
+   each folder that failed: name it in the report, and merge the others.
 6. **The vote.** Run `findings-file.mjs candidates --kind audit --id <area-slug> --round 1`.
    Its `agents` gives the verifiers that the vote starts (`voters`) and
    the budget. Add `voters` to the agents that this audit already ran
@@ -116,14 +116,14 @@ verifiers that vote on each finding before the user sees it.
    as it is), `standards` (`${CLAUDE_PLUGIN_ROOT}/principles/core.md` and
    the owning `CLAUDE.md` of each of the area's files (the nearest one above each file, each one once)) and `may-run-tests: true`. An audit has no diff:
    give none. Never give a verifier the finder's result or another vote.
-   Launch every verifier in one message as `mochi:verifier`, run
-   `role-result-check.mjs` on each, and record the folders that passed,
-   with `--lost` naming the findings of the folders that failed:
-   `findings-file.mjs vote --kind audit --id <area-slug> --round 1 [--lost <id,id>] <step folder>...`.
-   Its `next` lists each finding that the votes leave open: create
-   `voters` more verifier requests for each entry, one on each of its
-   `models`, launch them in one message, and run `vote` again, while
-   `next` is not empty, at most as many more times as the vote has voters
+   Launch every verifier in one message as `mochi:verifier`, and record
+   every folder:
+   `findings-file.mjs vote --kind audit --id <area-slug> --round 1 <step folder>...`.
+   It checks each result first, and `rejected` names each one that is no
+   vote: never count its verdict yourself. Its `next` lists each finding
+   that the votes leave open: create `voters` more verifier requests for
+   each entry, one on each of its `models`, launch them in one message,
+   and run `vote` again, while `next` is not empty, at most as many more times as the vote has voters
    (`voters.per-important` of `select-reviewers`: 3 at standard and
    deep). Before you launch them, add them to the agents of this audit: when the total is above the budget
    (or above the count the user said yes to, when they said yes to more),

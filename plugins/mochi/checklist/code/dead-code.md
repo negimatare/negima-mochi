@@ -4,6 +4,6 @@
 
 **Evidence:** The `path:line` of the definition, and the search that found no caller (the tool's line, or the grep and its result).
 
-**Important when:** Never: plain dead code is a nit. Code that looks used but is never reached is `code.looks-wired-but-dead`.
+**Important when:** Never: in an audit, plain dead code is a nit. In a review it is no finding at all, not even a nit: the tidier removes it. Code that looks used but is never reached is `code.looks-wired-but-dead`.
 
 **Why:** Dead code is read, kept up to date and tested for nothing, and it hides what the area really does.

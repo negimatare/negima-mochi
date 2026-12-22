@@ -14,7 +14,7 @@ const ROLES_FILE = resolve(dirname(fileURLToPath(import.meta.url)), '../../../ro
 export const DEPTHS = ['quick', 'standard', 'deep'];
 export const TIERS = ['cheap', 'balanced', 'thorough'];
 export const AGENTS = { min: 3, max: 40 };
-export const DEFAULTS = { ceiling: 'standard', models: 'cheap', agents: 12, build: 'cheap' };
+export const DEFAULTS = { ceiling: 'standard', models: 'cheap', agents: 16, build: 'cheap' };
 
 const OPTION = { ceiling: 'review_depth', models: 'review_models', agents: 'review_agents', build: 'build_model' };
 const notGiven = (raw) => raw === undefined || raw === null || String(raw).trim() === '' || /^\$\{user_config\.[A-Za-z0-9_]+\}$/.test(String(raw).trim());
