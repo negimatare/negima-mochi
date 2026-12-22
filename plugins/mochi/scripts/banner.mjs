@@ -1,12 +1,13 @@
 // The SessionStart banner: the mochi with a persona of the session's pack, its
-// tagline, and the versions of the installed mochi plugins. `systemMessage`
-// reaches the person but not Claude's context, so the banner costs no tokens.
+// tagline, where the work stands, and the versions of the installed mochi
+// plugins. `systemMessage` reaches the person but not Claude's context, so the banner costs no tokens.
 // A part that cannot be read is left out: the banner never stops a session.
 import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chosenPack, resolvePack } from './persona.mjs';
+import { workStatus } from './work-status.mjs';
 
 const WIDTH = 75;
 // Claude Code puts 5 columns before each line of a hook's message.
@@ -95,9 +96,9 @@ const boldItalic = (text) =>
 const TITLE = boldItalic('NEGIMA MOCHI');
 
 // The banner's lines. persona: { role, name, tagline, accent } or null;
-// versions: "Mochi 1.x.y · React 1.x.y"; update: the newer release, or null;
+// status: the lines of workStatus, which only the box has room for; versions: "Mochi 1.x.y · React 1.x.y"; update: the newer release, or null;
 // columns: the terminal's width, or undefined when nothing gives it.
-export const drawBanner = ({ persona, versions, update, columns, plain, face = 'normal' }) => {
+export const drawBanner = ({ persona, status = [], versions, update, columns, plain, face = 'normal' }) => {
   // Each reset also drops the grey that Claude Code gives hook messages, so
   // the text sets its own colours, readable on dark and light themes alike.
   const paint = (code, text) => (plain || !text ? text : `\x1b[${code}m${text}\x1b[0m`);
@@ -122,6 +123,8 @@ export const drawBanner = ({ persona, versions, update, columns, plain, face = '
     const line = '─'.repeat(WIDTH - 4 - columnsOf(start) - columnsOf(end));
     return `${paint(BROWN, `${left}─`)}${start}${paint(BROWN, line)}${paint(code, end)}${paint(BROWN, `─${right}`)}`;
   };
+  if (rows.length && status.length) rows.push([[BROWN, '─'.repeat(inner)]]);
+  rows.push(...status.map((line) => [['2', clip(line, inner)]]));
   const top = Math.floor((icon.length - rows.length) / 2);
   const side = paint(BROWN, '│');
   return [
@@ -238,6 +241,7 @@ const main = async () => {
   const latest = await latestRelease();
   const lines = drawBanner({
     persona: pickPersona(resolvePack(chosenPack()), kitRoles(), Math.random()),
+    status: workStatus(projectDir),
     versions: versions.map(([plugin, version]) => `${label(plugin)} ${version}`).join(' · '),
     update: latest && versions.some(([, version]) => isOlder(version, latest)) ? latest : null,
     columns: Number(process.env.COLUMNS) || undefined,

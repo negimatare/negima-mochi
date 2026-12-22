@@ -194,6 +194,17 @@ test('text that is too long or has control characters keeps the box whole', () =
   assert.ok(lines.some((line) => /“\[31mx+…/.test(line)), lines.join('\n'));
 });
 
+test('the status lines go under the persona, or alone, and a long Japanese branch ends in …', () => {
+  const status = ['Branch feat/' + '返品'.repeat(20), 'Plan   store-returns, slice 2 of 3'];
+  const both = draw({ persona: { ...NAMELESS, tagline: 'Welcome.' }, status });
+  assert.deepEqual([...new Set(both.map(columnsOf))], [75]);
+  assert.match(both.join('\n'), /Itamae · finder .*\n.*“Welcome\.” .*\n.* ─{50} .*\n.*Branch feat\/(返品)+返?… .*\n.*Plan   store-returns, slice 2 of 3 /);
+  const alone = draw({ status: [status[1]] });
+  assert.deepEqual([...new Set(alone.map(columnsOf))], [75]);
+  assert.match(alone[3], /Plan   store-returns/);
+  assert.doesNotMatch(alone.slice(1, -1).join(''), /─/);
+});
+
 test('the box shows from 80 columns and when no width is known; below 80 the same persona shows with no box', () => {
   for (const columns of [80, undefined]) assert.match(draw({ persona: NAMELESS, columns })[0], /^╭/, String(columns));
   const narrow = draw({ persona: NAMELESS, columns: 79 });
@@ -226,8 +237,11 @@ test('the session shows the pack of its option: a shipped one, none, or one of y
   const shown = (pack, env) => run(dirs, { env: { CLAUDE_PLUGIN_OPTION_PERSONA_PACK: pack, ...env } });
   assert.match(shown('halo'), /[A-Z]\S* · (?:[a-z]+-?)+ +│\n│.*“.+”/);
   assert.match(shown('izakaya'), /Itamae · builder/);
+  spawnSync('git', ['init', '-q', '-b', 'feat/tea', dirs.project]);
+  spawnSync('git', ['-C', dirs.project, '-c', 'user.name=shop', '-c', 'user.email=shop@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'base']);
   const none = shown('none');
   assert.equal(versionsOf(none), 'Mochi 1.2.0');
+  assert.match(none, /Branch feat\/tea/);
   assert.doesNotMatch(none, / · |“/);
   assert.match(shown('izakaya', { COLUMNS: '79' }), /Mochi 1\.2\.0\n[^╭]*Itamae · builder/);
 });

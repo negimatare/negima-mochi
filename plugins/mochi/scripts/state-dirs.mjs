@@ -20,7 +20,8 @@
 // folder is the same file on the disk as <root>/<name> (device and inode),
 // or, while that folder does not exist, whose name folds to it in Unicode
 // case. `sub` checks a folder inside it the same way, for example
-// '.mochi/registry'. A project must not track the kit's state folders.
+// '.mochi/registry', and `gitOptions` adds options to the git call, for
+// example a timeout. A project must not track the kit's state folders.
 // Outside a git repository, only the paths are checked; any other git
 // error is thrown.
 import { execFileSync } from 'node:child_process';
@@ -47,13 +48,14 @@ const statOrNull = (path) => {
 const folds = (text) => text.toUpperCase().toLowerCase();
 // Every tracked path, with no pathspec, so that no pathspec setting
 // (GIT_LITERAL_PATHSPECS, case, Unicode) changes what it matches.
-const trackedPaths = (root) => {
+const trackedPaths = (root, options) => {
   try {
     return execFileSync('git', ['--no-literal-pathspecs', '-c', 'core.quotePath=false', 'ls-files', '-z'], {
       cwd: root,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       maxBuffer: 256 << 20,
+      ...options,
     })
       .split('\0')
       .filter(Boolean);
@@ -62,7 +64,7 @@ const trackedPaths = (root) => {
     throw error;
   }
 };
-const trackedAt = (root, name) => {
+const trackedAt = (root, name, options) => {
   const own = statOrNull(join(root, name));
   const verdicts = new Map();
   const isIt = (first) => {
@@ -73,11 +75,11 @@ const trackedAt = (root, name) => {
     }
     return verdicts.get(first);
   };
-  return trackedPaths(root).filter((path) => isIt(path.split('/')[0]));
+  return trackedPaths(root, options).filter((path) => isIt(path.split('/')[0]));
 };
 
-export const hostileState = (root, name, sub = null) => {
-  const tracked = trackedAt(root, name);
+export const hostileState = (root, name, sub = null, gitOptions = {}) => {
+  const tracked = trackedAt(root, name, gitOptions);
   if (tracked.length) return `git tracks ${tracked[0]}, and a project must not track the kit's ${name} folder`;
   const realRoot = realOrNull(root) ?? root;
   for (const folder of [name, ...(sub ? [sub] : [])]) {
