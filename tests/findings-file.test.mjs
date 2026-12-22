@@ -863,6 +863,13 @@ test("a rule is found in the base's REVIEW.md, by an absolute path, and from any
   assert.deepEqual(data(dir).findings.map((entry) => [entry.cites, entry['found-by']]), [[['REVIEW.md:3'], 2], [[MONEY], 1], [['REVIEW.md:6'], 1]]);
 });
 
+test('a heading and the rule below it are one rule, and a heading with no rule of its own stays', () => {
+  const dir = conventions();
+  sh(dir, 'printf "# Shop\\n\\n## Errors\\n\\n- Always throw a ShopError,\\n  never a bare Error.\\n" > docs.md && git add -A && git commit -qm docs');
+  merge(dir, 1, finder(dir, [rule(2, 'docs.md:3')]), finder(dir, [rule(2, 'docs.md:6'), rule(7, 'docs.md:1')]));
+  assert.deepEqual(data(dir).findings.map((entry) => [entry.cites, entry['found-by']]), [[['docs.md:5'], 2], [['docs.md:1'], 1]]);
+});
+
 test('convention nits have a cap of their own: 4 nits and 3 convention nits keep 3 and 2', () => {
   const dir = conventions();
   const nits = [1, 2, 3, 4].map((line) => finding({ class: `code.${line}`, path: 'src/b.ts', line, hint: 'nit' }));

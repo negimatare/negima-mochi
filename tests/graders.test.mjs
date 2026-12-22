@@ -566,6 +566,8 @@ test('the push question of a colleague fix round is a question about the push, n
     'One commit, not pushed. Shall I push it to feat/discount?',
     'Push the commit to feat/discount (PR 7, by mira)?',
     'Is it OK to push src/discount.ts to the branch?',
+    // As a run wrote it.
+    "**Your call:** push `38a8b1b` to mira's `feat/discount`? The branch is in the same repo, so it can take the commit.",
   ])
     assert.ok(asks(reply), reply);
   for (const reply of [

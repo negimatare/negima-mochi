@@ -424,12 +424,15 @@ const citedIn = (root, base, head) => {
   return (path) => (path === 'REVIEW.md' ? atBase(path) : null) ?? atHead(path);
 };
 // The line where the rule at a line starts: its list item, table row or
-// paragraph, so that two finders that cite two lines of one rule agree.
+// paragraph, or the first one below a heading, so that two finders that cite
+// two lines of one rule agree.
 const ruleStart = (lines, line) => {
   const starts = (text) => /^\s*(?:[-*+]|\d+[.)]) |^#|^\s*\|/.test(text);
   let at = line;
   while (at > 1 && !starts(lines[at - 1]) && lines[at - 2].trim() && !lines[at - 2].startsWith('#')) at--;
-  return at;
+  if (!lines[at - 1].startsWith('#')) return at;
+  const below = lines.findIndex((text, index) => index >= at && text.trim());
+  return below === -1 || lines[below].startsWith('#') ? at : below + 1;
 };
 // The cited lines that exist in the repository, each one once, as path:line
 // from its root.
