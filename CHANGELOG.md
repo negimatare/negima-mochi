@@ -107,6 +107,9 @@ only coordinates, and a role does each heavy step.
   A verifier whose result is missing or broken casts no vote, and the
   finding gets another verifier. Before, a review could confirm a finding
   on a result that had failed its check.
+- **A review does not report plain dead code.** The tidier removes it, so
+  the review leaves it out, also as a nit. Code that looks used but is never
+  reached is still a finding.
 
 ### For contributors
 
