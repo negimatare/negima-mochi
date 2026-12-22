@@ -257,7 +257,7 @@ test('the session shows the pack of its option: a shipped one, none, or one of y
   mkdirSync(packs, { recursive: true });
   writeFileSync(join(packs, 'izakaya.json'), JSON.stringify({ format: 1, id: 'izakaya', title: 'Izakaya', credit: '', roles: { builder: { name: 'Itamae' } } }));
   const shown = (pack, env) => run(dirs, { env: { CLAUDE_PLUGIN_OPTION_PERSONA_PACK: pack, ...env } });
-  assert.match(shown('halo'), /[A-Z]\S* · (?:[a-z]+-?)+ +│\n│.*“.+”/);
+  assert.match(shown('halo'), /[A-Z]\S* · [a-z-]+ +│\n│.*“.+”/);
   assert.match(shown('izakaya'), /Itamae · builder/);
   gitInit(dirs.project, 'feat/tea');
   const none = shown('none');
