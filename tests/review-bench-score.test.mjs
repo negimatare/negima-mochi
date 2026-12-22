@@ -79,6 +79,22 @@ test('a run that voted: confirmed bugs, a refuted trap, a false positive with it
   assert.equal(row.ended, 'success/completed; awaiting=0');
 });
 
+test('an unfinished widened vote scores as awaiting: the bug is not confirmed and the trap is not held', () => {
+  const widened = { tag: 'pre-existing', votes: { needed: 3, threshold: 2, confirmed: 1, refuted: 0, decided: null, widened: true } };
+  const kept = keptRun({
+    findings: [finding('A-1', 'app/cards.rb', 11, widened), finding('A-2', 'app/admin.rb', 6, widened), finding('A-3', 'web/Card.vue', 30)],
+    trace: [result()],
+  });
+
+  const row = score(kept);
+
+  assert.equal(row.bug_states, 'B1=awaiting,B2=confirmed');
+  assert.equal(row.confirmed, '1/2');
+  assert.equal(row.trap_states, 'T1=awaiting');
+  assert.equal(row.traps_held, '0/1');
+  assert.equal(row.ended, 'success/completed; awaiting=2');
+});
+
 test('a flood stop: bugs are raised and awaiting, none confirmed, and the flood is named', () => {
   const kept = keptRun({
     findings: [finding('A-1', 'app/cards.rb', 10, awaiting), finding('A-2', 'app/admin.rb', 5, awaiting), finding('A-3', 'app/other.rb', 1, awaiting)],

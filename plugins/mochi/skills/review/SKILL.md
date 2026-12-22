@@ -180,8 +180,9 @@ it belongs to, and an area with none of the files does not run. Never use
 
 **The agent budget.** The round's agents are `agents.planned`: the finders
 and the security reviewers of every area. When `agents.over` is true, ask
-one time before you launch the round: give the count and the budget, and
-offer to run it all or to narrow the scope. Ask in autonomous mode too:
+one time before you launch the round: give the count and the budget, say
+that the vote then adds about 2–3 verifiers for each Important finding,
+and offer to run it all or to narrow the scope. Ask in autonomous mode too:
 spending more is the user's call.
 
 **The requests.** Create the step folders one at a time (the script numbers
@@ -237,16 +238,14 @@ Its `lines` names each finding whose cited line was past the end of its
 file: mapped to the file's line, or kept with no line and a note. Name them
 in the report, each with its note.
 
-**The vote.** Run `findings-file.mjs candidates --id <id> --round <n>`. With
-`flood: true`, more Important findings came than a vote can check: stop the
-vote, show the count, and say the change is too big for one review: ask
-how to split it. The findings stay open, awaiting the vote, and they block.
-Otherwise, add the candidates' `voters` to the agents that this round
-already ran. When that is above `agents.budget`, ask one time before you
-launch the verifiers, also in autonomous mode: give the count and the
-budget. A finding still `pending` after the vote counts its extra verifier
-the same way. Then, for each candidate, create `voters` `verifier` requests, the
-first one on the first model of `models`, the next on the next, with
+**The vote.** Run `findings-file.mjs candidates --id <id> --round <n> --agents '${user_config.review_agents}'`.
+Add its `agents.voters` (the most verifiers the vote can start, a
+widened finding's included) to the agents that this round already ran.
+When that is above `agents.budget`, ask one time before you launch the
+verifiers, also in autonomous mode: give the count and the budget, and
+offer to vote on all of them or to narrow the scope. Then, for each
+candidate, create `voters` `verifier` requests, the first one on the
+first model of `models`, the next on the next, with
 `params`: `finding` (its ID), `claim` (the candidate's `finding` object, as
 it is), `diff` (its area's whole-change file), `standards`
 (`${CLAUDE_PLUGIN_ROOT}/principles/core.md` and the owning `CLAUDE.md`),
@@ -262,7 +261,13 @@ each. Record the folders whose check passed, and only those:
 `node ${CLAUDE_SKILL_DIR}/scripts/findings-file.mjs vote --id <id> --round <n> <step folder>...`
 
 A finding still `pending` (a vote was lost or unclear) gets one more
-verifier, on the last model of `models`, and one more `vote`.
+verifier, on the last model of `models`, and one more `vote`. A finding in
+`widened` was proposed pre-existing, and its one voter tagged it
+Important: it gets its `voters` more verifiers, one on each of its
+`models`, with the same `params`, and one more `vote`. Before you launch
+widened or pending verifiers, add them to the round's agents: when the total
+is above `agents.budget` (or above the count the user said yes to, when
+they said yes to more), ask, also in autonomous mode.
 
 ## 6. Report and record
 

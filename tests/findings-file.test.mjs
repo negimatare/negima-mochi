@@ -400,12 +400,108 @@ test('nits over the cap of 3 per round are dropped, the ones found by more finde
   assert.equal(data(dir).findings.find(({ id }) => id === 'S-3').state, 'dropped');
 });
 
-test('more Important findings than the flood limit stop the vote', () => {
+test('a review of 16 Important findings votes on all of them and gives the verifiers against the budget', () => {
   const dir = started();
   const many = Array.from({ length: 16 }, (_, n) => finding({ class: `code.bug-${n}` }));
   ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, many));
-  const result = ok(dir, 'candidates', '--id', '42', '--round', '1');
-  assert.deepEqual([result.flood, result.important, result.limit, result.candidates], [true, 16, 15, []]);
+  const result = ok(dir, 'candidates', '--id', '42', '--round', '1', '--agents', '12');
+  assert.equal(result.candidates.length, 16);
+  assert.equal(result.important, 16);
+  assert.deepEqual(result.agents, { voters: 16 * 3, budget: 12, over: true });
+  assert.equal('flood' in result, false);
+});
+
+// A pre-existing proposal (line 12 is no added line) next to a full-vote
+// finding, both found by one finder.
+const proposed = () => {
+  const dir = started();
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding({ line: 12 }), finding({ class: 'bug.logic', line: 41 })]));
+  const asked = ok(dir, 'candidates', '--id', '42', '--round', '1', '--agents', '12');
+  const [pre, full] = ['S-1', 'S-2'].map((id) => asked.candidates.find((entry) => entry.id === id));
+  return { dir, asked, pre, full };
+};
+
+test('candidates counts a pre-existing proposal at the full vote it can widen to', () => {
+  const { dir, asked, pre, full } = proposed();
+  assert.equal(data(dir).findings[0].tag, 'pre-existing');
+  assert.equal(pre.voters, 1);
+  assert.equal(full.voters, 3);
+  assert.deepEqual(asked.agents, { voters: 6, budget: 12, over: false });
+});
+
+test('a pre-existing proposal that its voter tags Important widens to the full vote, and two more important votes decide it', () => {
+  const { dir, pre, full } = proposed();
+  const first = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'important'));
+  assert.deepEqual(first.confirmed, []);
+  assert.deepEqual(first.widened, [{ id: pre.id, voters: 2, models: full.models.slice(1) }]);
+  const waiting = data(dir).findings.find(({ id }) => id === pre.id);
+  assert.deepEqual([waiting.tag, waiting.votes.needed, waiting.votes.threshold, waiting.votes.decided, waiting.votes.widened], ['pre-existing', 3, 2, null, true]);
+  const second = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'important'), verifier(dir, pre.id, 'CONFIRMED', 'important'));
+  assert.deepEqual([second.confirmed, second.widened], [[pre.id], []]);
+  const decided = data(dir).findings.find(({ id }) => id === pre.id);
+  assert.deepEqual([decided.tag, decided.votes.decided, decided.votes.list.length], ['important', 'confirmed', 3]);
+});
+
+test('a widened finding with one important and one pre-existing confirm stays pre-existing', () => {
+  const { dir, pre } = proposed();
+  ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'important'));
+  const second = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'pre-existing'));
+  assert.deepEqual(second.confirmed, [pre.id]);
+  const decided = data(dir).findings.find(({ id }) => id === pre.id);
+  assert.deepEqual([decided.tag, decided.votes.decided], ['pre-existing', 'confirmed']);
+});
+
+test('a widened finding that the next two voters refute is dropped', () => {
+  const { dir, pre } = proposed();
+  ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'important'));
+  const second = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'REFUTED'), verifier(dir, pre.id, 'REFUTED'));
+  assert.deepEqual(second.refuted, [pre.id]);
+  const dropped = data(dir).findings.find(({ id }) => id === pre.id);
+  assert.deepEqual([dropped.state, dropped.votes.decided], ['dropped', 'refuted']);
+});
+
+test('a pre-existing proposal confirmed pre-existing is decided at one voter', () => {
+  const { dir, pre } = proposed();
+  const result = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'pre-existing'));
+  assert.deepEqual([result.confirmed, result.widened], [[pre.id], []]);
+  const decided = data(dir).findings.find(({ id }) => id === pre.id);
+  assert.deepEqual([decided.tag, decided.votes.needed, decided.votes.list.length], ['pre-existing', 1, 1]);
+});
+
+test('a finding that two finders found is decided at one voter, even when the voter tags a pre-existing proposal important', () => {
+  const dir = started();
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding({ line: 12 })]), finder(dir, [finding({ line: 12 })]));
+  const { candidates } = ok(dir, 'candidates', '--id', '42', '--round', '1');
+  assert.equal(candidates[0].voters, 1);
+  const result = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, candidates[0].id, 'CONFIRMED', 'important'));
+  assert.deepEqual([result.confirmed, result.widened], [[candidates[0].id], []]);
+  const decided = data(dir).findings[0];
+  assert.deepEqual([decided['found-by'], decided.tag, decided.votes.decided], [2, 'important', 'confirmed']);
+});
+
+test('a quick review never widens: its preset has one voter', () => {
+  const dir = started('quick');
+  ok(dir, 'merge', '--id', '42', '--round', '1', finder(dir, [finding({ line: 12 })]));
+  const { candidates } = ok(dir, 'candidates', '--id', '42', '--round', '1');
+  const result = ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, candidates[0].id, 'CONFIRMED', 'important'));
+  assert.deepEqual([result.confirmed, result.widened], [[candidates[0].id], []]);
+  assert.equal(data(dir).findings[0].tag, 'important');
+});
+
+test('a widened finding keeps its full vote when a resume raises the depth', () => {
+  const { dir, pre } = proposed();
+  ok(dir, 'vote', '--id', '42', '--round', '1', verifier(dir, pre.id, 'CONFIRMED', 'important'));
+  const resumed = ok(dir, 'init', '--id', '42', '--base', 'origin/main', '--depth', 'deep');
+  assert.equal(resumed.raised, true);
+  const waiting = data(dir).findings.find(({ id }) => id === pre.id);
+  assert.deepEqual([waiting.votes.needed, waiting.votes.threshold, waiting.votes.widened, waiting.votes.decided], [3, 2, true, null]);
+});
+
+test('review step 5 asks before widened or pending verifiers take the round over the budget, or over the count the user said yes to', () => {
+  const skill = readFileSync(fileURLToPath(new URL('../plugins/mochi/skills/review/SKILL.md', import.meta.url)), 'utf8');
+  const step = skill.split('## 5. Run the round')[1].split('## 6.')[0];
+  assert.match(step.replace(/\s+/g, ' '), /Before you launch widened or pending verifiers, add them to the round's agents: when the total is above `agents\.budget` \(or above the count the user said yes to, when they said yes to more\), ask, also in autonomous mode\./);
+  assert.doesNotMatch(step, /flood/);
 });
 
 test('a round over the round cap exits 1', () => {
@@ -1054,12 +1150,12 @@ test('an audit keeps every nit: five structural nits from two finders all stay, 
   assert.doesNotMatch(text, /## Dropped/);
 });
 
-test('an audit of 16 Important findings has no flood stop: it gives the voters against the budget, and an unvoted finding stays unverified', () => {
+test('an audit of 16 Important findings votes on them all: it gives the voters against the budget, and an unvoted finding stays unverified', () => {
   const dir = audited();
   const many = Array.from({ length: 16 }, (_, n) => finding({ class: 'code.duplication', path: `src/checkout/h${n}.ts`, line: 3, claim: `Rule ${n} is repeated.` }));
   audit(dir, 'merge', '--round', '1', auditFinder(dir, many));
   const asked = audit(dir, 'candidates', '--round', '1', '--agents', '12');
-  assert.equal(asked.flood, false);
+  assert.equal('flood' in asked, false);
   assert.equal(asked.candidates.length, 16);
   assert.deepEqual(asked.agents, { voters: 16 * 3, budget: 12, over: true });
   // The user votes on four now.

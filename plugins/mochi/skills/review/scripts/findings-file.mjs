@@ -35,11 +35,17 @@
 //        a lint or typecheck failure on a line the change adds: one
 //        Important finding from the tool, decided without a vote
 //   candidates --round <n> [--agents <n>]
-//        the findings that need a vote, with the voters each needs. An
-//        audit has no flood stop: it gives agents { voters, budget, over },
-//        the budget being review_agents (--agents).
+//        the findings that need a vote, with the voters each needs, and
+//        agents { voters, budget, over }: the verifiers the vote can start,
+//        against review_agents (--agents). A one-voter pre-existing
+//        proposal counts at the preset's full voters, the most it can widen
+//        to.
 //   vote --round <n> <step folder>...
-//        records verifier results (params.finding names the finding)
+//        records verifier results (params.finding names the finding):
+//        confirmed, refuted, pending (a vote lost or unclear), and widened
+//        { id, voters, models }: a one-voter pre-existing proposal that its
+//        voter tagged important, which now needs the preset's full vote,
+//        on the next models of its voters
 //   reviewed --round <n> [--head <sha>]
 //        records what round n reviews: the commit --head names, else the
 //        working tree as a tree ID (uncommitted and untracked files in it).
@@ -271,6 +277,12 @@ const voteSize = (finding, preset) => {
   const shortcut = (finding['found-by'] >= 2 || finding.tag === 'pre-existing') && preset.voters.length > 1;
   return { needed: shortcut ? 1 : preset.voters.length, threshold: shortcut ? 1 : preset.threshold };
 };
+// A finding that one finder saw and the merge proposed pre-existing gets one
+// voter. When that voter tags it important, one vote would make it
+// Important: it widens to the preset's full vote instead.
+const canWiden = (data, finding, preset) =>
+  data.kind !== 'audit' && finding.tag === 'pre-existing' && finding['found-by'] < 2 && finding.votes?.needed === 1 && !finding.votes.widened && preset.voters.length > 1;
+const verifierModels = (data, specs) => specs.map((spec) => mapSpec(spec, 'verifier', readSetting('models', data.models).value));
 const awaitingVote = (finding) => finding.state === 'open' && needsVote(finding) && finding.votes?.decided !== 'confirmed';
 const summary = (finding) => `${finding.path}:${finding.line ?? '?'} ${finding.class}: ${finding.claim}`;
 
@@ -596,34 +608,26 @@ const commands = {
     const preset = PRESETS[data.depth];
     const pending = data.findings.filter((finding) => finding.round === n && awaitingVote(finding) && finding.votes?.decided !== 'refuted');
     const important = pending.filter((finding) => finding.tag === 'important').length;
-    const audit = data.kind === 'audit';
-    // A review with more Important findings than a vote can check is too big
-    // a change. An audit often has more: there, the agent budget decides.
-    if (!audit && important > PRESETS.flood) return { output: { round: n, flood: true, important, limit: PRESETS.flood, candidates: [] } };
     for (const finding of pending) {
       if (finding.votes) continue;
       finding.votes = { ...voteSize(finding, preset), confirmed: 0, refuted: 0, list: [], decided: null };
     }
+    // The verifiers that the vote can start, so the one question before it
+    // covers a proposal that widens.
+    const voters = pending.reduce((sum, finding) => sum + (canWiden(data, finding, preset) ? preset.voters.length : finding.votes.needed), 0);
+    const budget = readSetting('agents', flags.agents).value;
     return {
       data,
       output: {
         round: n,
-        flood: false,
         important,
-        limit: audit ? null : PRESETS.flood,
-        // The verifiers that the vote starts: an audit asks before it goes
-        // over review_agents.
-        ...(audit && (() => {
-          const voters = pending.reduce((sum, finding) => sum + finding.votes.needed, 0);
-          const budget = readSetting('agents', flags.agents).value;
-          return { agents: { voters, budget, over: voters > budget } };
-        })()),
+        agents: { voters, budget, over: voters > budget },
         candidates: pending.map((finding) => ({
           id: finding.id,
           voters: finding.votes.needed,
           threshold: finding.votes.threshold,
           // A file from before review_models has no tier: cheap.
-          models: preset.voters.slice(0, finding.votes.needed).map((spec) => mapSpec(spec, 'verifier', readSetting('models', data.models).value)),
+          models: verifierModels(data, preset.voters.slice(0, finding.votes.needed)),
           finding: { id: finding.id, path: finding.path, line: finding.line, ...(finding['line-note'] && { 'line-note': finding['line-note'] }), claim: finding.claim, evidence: finding.evidence },
         })),
       },
@@ -656,16 +660,28 @@ const commands = {
       finding.votes[verdict === 'CONFIRMED' ? 'confirmed' : 'refuted']++;
       touched.add(finding);
     }
+    const preset = PRESETS[data.depth];
     const confirmed = [];
     const refuted = [];
     const pending = [];
+    const widened = [];
     for (const finding of touched) {
       const { votes } = finding;
+      if (canWiden(data, finding, preset) && votes.confirmed >= votes.threshold && votes.list[0].tag === 'important') {
+        Object.assign(votes, { needed: preset.voters.length, threshold: preset.threshold, widened: true });
+        const models = verifierModels(data, preset.voters.slice(votes.list.length, votes.needed));
+        widened.push({ id: finding.id, voters: models.length, models });
+        continue;
+      }
       if (votes.confirmed >= votes.threshold) {
         votes.decided = 'confirmed';
         const support = {};
         for (const vote of votes.list.filter((entry) => entry.verdict === 'CONFIRMED')) support[vote.tag] = (support[vote.tag] ?? 0) + 1;
-        finding.tag = Object.keys(support).sort((a, b) => support[b] - support[a] || RANK[b] - RANK[a])[0];
+        const ranked = Object.keys(support).sort((a, b) => support[b] - support[a] || RANK[b] - RANK[a]);
+        // A widened finding is Important only on the threshold's votes for
+        // it; otherwise its proposal stands, or the other votes' tag.
+        const tag = votes.widened && (support.important ?? 0) < votes.threshold ? (ranked.find((entry) => entry !== 'important') ?? 'pre-existing') : ranked[0];
+        finding.tag = tag;
         confirmed.push(finding.id);
       } else if (votes.refuted > votes.needed - votes.threshold) {
         votes.decided = 'refuted';
@@ -676,7 +692,7 @@ const commands = {
       } else pending.push(finding.id);
     }
     const capped = data.kind === 'audit' ? [] : capNits(data, n, confirmed.filter((id) => data.findings.find((finding) => finding.id === id).tag === 'nit'));
-    return { data, output: { round: n, confirmed: confirmed.filter((id) => !capped.includes(id)), refuted, pending, 'over-nit-cap': capped, ignored } };
+    return { data, output: { round: n, confirmed: confirmed.filter((id) => !capped.includes(id)), refuted, pending, widened, 'over-nit-cap': capped, ignored } };
   },
 
   reviewed(data, { flags }, context) {
