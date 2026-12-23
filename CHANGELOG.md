@@ -120,6 +120,30 @@ only coordinates, and a role does each heavy step.
   vote runs in stages, and each stage counts when it starts. Before, a small
   review could stop to ask because of verifiers that it might never need.
 
+### mochi-react plugin
+
+- **A Bash command brings the conventions too.** In a session that starts
+  outside the package, for example at the root of a monorepo, a command that
+  names the package or a file in it now adds the conventions, also when the
+  command fails. Before, only the Read, Write and Edit tools did, and Claude
+  often reads and edits through Bash.
+- **ESLint runs on edits made through Bash.** It runs one time for each
+  config folder, on all the files that the command changed. Claude Code must
+  list these files: it does so in auto mode, or with
+  `"bashEditDiffEnabled": true` in your user settings.
+
+### mochi-python plugin
+
+- **A Bash command brings the conventions too.** In a session that starts
+  outside the package, for example at the root of a monorepo, a command that
+  names the project or a file in it now adds the conventions, also when the
+  command fails. Before, only the Read, Write and Edit tools did, and Claude
+  often reads and edits through Bash.
+- **Ruff runs on edits made through Bash.** It runs one time for each
+  project, on all the files that the command changed. Claude Code must list
+  these files: it does so in auto mode, or with
+  `"bashEditDiffEnabled": true` in your user settings.
+
 ### For contributors
 
 - **The eval observer records the main session's tools.** A hook writes
