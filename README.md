@@ -161,7 +161,8 @@ The page also shows all links in a table.
   lockfile does not need permission.
 - In a React + Fluent UI package, `mochi-react` adds its conventions to the
   context. It does this when a session starts in the package, or when Claude
-  reads, writes or edits a file that a convention covers. It runs ESLint `--fix`
+  reads, writes or edits a file that a convention covers. A Bash command that
+  names the package, or a file in it, counts too. It runs ESLint `--fix`
   after each edit. Before Claude ends a turn, it runs the verification of the
   package: the commands of its `CLAUDE.md` Verification block, or, without a
   block, `typecheck` and `test`.
@@ -170,6 +171,11 @@ The page also shows all links in a table.
   Claude ends a turn, it runs the commands of the Verification block, or,
   without a block, the type checker (pyright or mypy), the import-linter
   contracts and pytest.
+- The two plugins lint an edit that Claude makes through Bash only when Claude
+  Code lists the changed files. It does this in auto mode and in
+  `bypassPermissions` mode, when it tells Claude to edit through Bash. For the
+  other modes, set `"bashEditDiffEnabled": true` in your user settings. The list
+  is a beta of Claude Code and can miss a file.
 - The Verification block is the first `bash` block under
   `## Verification` in the nearest `CLAUDE.md`, as `/mochi:setup-project`
   writes it. Each command runs from the folder of that `CLAUDE.md`. Only the

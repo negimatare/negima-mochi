@@ -423,3 +423,167 @@ test('python lint: a Ruff crash tells Claude without blocking', () => {
   write(join(dir, '.venv/bin/ruff'), 'not a program', 0o644);
   assert.deepEqual(edited('mochi-python', join(dir, 'app/a.py')), { status: 0, stdout: '', stderr: '' }, 'a Ruff that cannot start');
 });
+
+// A Bash call as the hooks get it. `changed` is what Claude Code recorded.
+const bash = (cwd, command, { changed, deleted, ...rest } = {}) => ({
+  hook_event_name: 'PostToolUse',
+  tool_name: 'Bash',
+  cwd,
+  tool_input: { command },
+  tool_response: { stdout: '', ...(changed && { bashEditDiff: { changedFiles: changed, ...(deleted && { deletedFiles: deleted }) } }) },
+  ...rest,
+});
+// The first line of the context that the hook adds for one skill, or ''.
+const added = (plugin, skill, root, input) => {
+  const result = spawnSync(process.execPath, [join(PLUGINS, plugin, 'scripts/inject-matching-skills.mjs'), skill], {
+    input: JSON.stringify(input),
+    encoding: 'utf8',
+    env: hookEnv({ CLAUDE_PLUGIN_ROOT: join(PLUGINS, plugin), CLAUDE_PROJECT_DIR: root }),
+  });
+  assert.equal(result.status, 0, result.stderr);
+  if (!result.stdout) return '';
+  const { hookEventName, additionalContext } = JSON.parse(result.stdout).hookSpecificOutput;
+  assert.equal(hookEventName, input.hook_event_name);
+  return additionalContext.split('\n')[0];
+};
+
+// A FastAPI project in services/shipping, beside one that is not FastAPI.
+const pythonMonorepo = () => {
+  const dir = tempDir('stack-services-');
+  write(join(dir, 'services/shipping/pyproject.toml'), '[project]\nname = "shipping"\ndependencies = ["fastapi"]\n');
+  write(join(dir, 'services/shipping/app/a.py'), 'A = 1\n');
+  write(join(dir, 'services/report/pyproject.toml'), '[project]\nname = "report"\ndependencies = ["click"]\n');
+  write(join(dir, 'services/report/a.py'), 'A = 1\n');
+  return dir;
+};
+
+for (const { plugin, skill, repo, pkg, other, file } of [
+  { plugin: 'mochi-react', skill: 'architecture', repo: reactRepo, pkg: 'packages/web', other: 'packages/api', file: 'src/a.ts' },
+  { plugin: 'mochi-python', skill: 'service-layer', repo: pythonMonorepo, pkg: 'services/shipping', other: 'services/report', file: 'app/a.py' },
+]) {
+  const applies = `The ${plugin} \`${skill}\` skill applies to `;
+  const folder = dirname(file);
+
+  test(`${plugin}: a Bash command about a package adds its conventions one time, and names the package`, () => {
+    const dir = repo();
+    const path = join(pkg, file);
+    write(join(dir, pkg, folder, 'new.txt'), 'hello\n');
+    for (const [what, input] of [
+      ['a cat', bash(dir, `cat ${path}`)],
+      ['an absolute path in quotes', bash(dir, `head -5 "${join(dir, path)}"`)],
+      ['a path after =', bash(dir, `make --directory=${pkg}`)],
+      ['a glob', bash(dir, `wc -l ${pkg}/${folder}/a*`)],
+      ['a cd into the package', bash(join(dir, pkg), `cd ${pkg}`)],
+      ['a heredoc write', bash(dir, `cat >${pkg}/${folder}/new.txt <<'EOF'\nhello\nEOF`)],
+      ['a file that only the diff names', bash(dir, 'npm run generate', { changed: [join(dir, path)] })],
+      ['a command that fails', bash(dir, `cat ${path}; ls -d missing`, { hook_event_name: 'PostToolUseFailure', tool_response: undefined, error: 'Exit code 1' })],
+    ]) {
+      const id = session();
+      assert.ok(added(plugin, skill, dir, { ...input, session_id: id }).startsWith(`${applies}${pkg}.`), what);
+      assert.equal(added(plugin, skill, dir, { ...input, session_id: id }), '', `${what}, a second time`);
+    }
+  });
+
+  test(`${plugin}: a Bash command about another package adds nothing, and a later one about this package does`, () => {
+    const dir = repo();
+    const id = session();
+    assert.equal(added(plugin, skill, dir, { ...bash(dir, `cat ${other}/* && git status`), session_id: id }), '');
+    assert.ok(added(plugin, skill, dir, { ...bash(dir, `ls ${pkg}`), session_id: id }).startsWith(`${applies}${pkg}.`));
+  });
+
+  test(`${plugin}: a broken manifest or a malformed diff does not hide the package that a Bash command names`, () => {
+    const dir = repo();
+    write(join(dir, 'broken/package.json'), '{ broken');
+    write(join(dir, 'broken/pyproject.toml'), '[project\n');
+    for (const bashEditDiff of [null, 'none', { changedFiles: 'none' }, { changedFiles: [null, 7] }])
+      assert.ok(added(plugin, skill, dir, { ...bash(dir, `ls broken ${pkg}`), tool_response: { bashEditDiff }, session_id: session() }).startsWith(applies));
+  });
+
+  test(`${plugin}: Read keeps to the paths of the skill, and a role of the kit gets nothing from Bash`, () => {
+    const dir = repo();
+    const read = (name) => ({ hook_event_name: 'PostToolUse', tool_name: 'Read', cwd: dir, tool_input: { file_path: join(dir, pkg, name) }, session_id: session() });
+    write(join(dir, pkg, 'notes.txt'), 'notes\n');
+    assert.equal(added(plugin, skill, dir, read('notes.txt')), '');
+    const covered = plugin === 'mochi-react' ? file : 'app/ship/handler.py';
+    assert.ok(added(plugin, skill, dir, read(covered)).startsWith(`${applies}${join(pkg, covered)}.`));
+    const command = { ...bash(dir, `cat ${pkg}/${file}`), session_id: session() };
+    assert.equal(added(plugin, skill, dir, { ...command, agent_type: 'mochi:builder' }), '');
+    assert.ok(added(plugin, skill, dir, { ...command, agent_type: 'general-purpose' }).startsWith(applies));
+  });
+
+  // A script that no event starts passes each test above.
+  test(`${plugin}: hooks.json starts the hooks after a Bash call`, () => {
+    const { hooks } = JSON.parse(readFileSync(join(PLUGINS, plugin, 'hooks/hooks.json'), 'utf8'));
+    const started = (event, tool) =>
+      hooks[event].filter(({ matcher }) => new RegExp(`^(${matcher})$`).test(tool)).flatMap((entry) => entry.hooks.map(({ command }) => command.replace(/^.*\/scripts\//, '')));
+    const conventions = started('SessionStart', 'startup').filter((command) => command.startsWith('inject-matching-skills.mjs '));
+    assert.ok(conventions.includes(`inject-matching-skills.mjs ${skill}`));
+    for (const tool of ['Bash', 'Edit']) assert.deepEqual(started('PostToolUse', tool), [...conventions, 'lint-edited-file.mjs'], tool);
+    assert.deepEqual(started('PostToolUse', 'Read'), conventions);
+    assert.deepEqual(started('PostToolUseFailure', 'Bash'), conventions);
+    assert.deepEqual(started('PostToolUseFailure', 'Edit'), []);
+  });
+}
+
+test('the stack plugins keep the same modules for a Bash call and for skill frontmatter', () => {
+  for (const name of ['bash-call.mjs', 'skill-frontmatter.mjs'])
+    assert.equal(readFileSync(join(PLUGINS, 'mochi-python/scripts', name), 'utf8'), readFileSync(join(PLUGINS, 'mochi-react/scripts', name), 'utf8'), name);
+});
+
+// A linter that logs the files it gets, one line for each run, then runs `body`.
+const fakeLinter = (path, body) => write(path, `#!/bin/bash\nfor a in "$@"; do case "$a" in *.ts|*.py) printf '%s ' "$(basename "$a")";; esac; done >> lint.log\necho >> lint.log\n${body}\n`, 0o755);
+
+for (const { plugin, repo, pkg, second, linter, config, label, ext } of [
+  { plugin: 'mochi-react', repo: reactRepo, pkg: 'packages/web', second: 'packages/admin', linter: 'node_modules/.bin/eslint', config: 'eslint.config.mjs', label: 'ESLint', ext: 'ts' },
+  { plugin: 'mochi-python', repo: pythonMonorepo, pkg: 'services/shipping', second: 'services/billing', linter: '.venv/bin/ruff', config: 'ruff.toml', label: 'Ruff', ext: 'py' },
+]) {
+  const lint = (input) => hook(plugin, 'lint-edited-file.mjs', input);
+  const setUp = () => {
+    const dir = repo();
+    const manifest = plugin === 'mochi-react' ? 'package.json' : 'pyproject.toml';
+    write(join(dir, second, manifest), readFileSync(join(dir, pkg, manifest), 'utf8'));
+    for (const name of [pkg, second]) write(join(dir, name, config), '');
+    const file = (name, base) => {
+      const path = join(dir, name, `${base}.${ext}`);
+      write(path, '');
+      return path;
+    };
+    return { dir, file };
+  };
+
+  test(`${plugin} lint: the files that a Bash call changed go to the linter in one run, without the deleted one, and a problem blocks`, () => {
+    const { dir, file } = setUp();
+    fakeLinter(join(dir, pkg, linter), 'echo "1 problem"; exit 1');
+    const gone = join(dir, pkg, `gone.${ext}`);
+    const changed = [file(pkg, 'one'), gone, file(pkg, 'two'), join(dir, pkg, 'notes.md')];
+    const result = lint(bash(dir, 'sed -i "" s/a/b/ *', { changed, deleted: [gone] }));
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, new RegExp(`^${label} still reports problems in 2 files in .*${pkg} after --fix:\\n1 problem`));
+    assert.deepEqual(lines(join(dir, pkg, 'lint.log')).map((line) => line.trim()), [`one.${ext} two.${ext}`]);
+  });
+
+  test(`${plugin} lint: each package gets its own run, and a crash in one does not hide the problem in the other`, () => {
+    const { dir, file } = setUp();
+    fakeLinter(join(dir, pkg, linter), 'echo "broken config" >&2; exit 2');
+    fakeLinter(join(dir, second, linter), 'echo "1 problem"; exit 1');
+    const input = bash(dir, 'make format', { changed: [file(pkg, 'one'), file(second, 'two')] });
+    const both = lint(input);
+    assert.equal(both.status, 2);
+    assert.match(both.stderr, new RegExp(`${label} still reports problems in .*two\\.${ext} after --fix:\\n1 problem`));
+    assert.match(both.stderr, new RegExp(`${label} could not run on .*one\\.${ext}: broken config`));
+    fakeLinter(join(dir, second, linter), 'exit 0');
+    const crash = lint(input);
+    assert.equal(crash.status, 0);
+    assert.match(JSON.parse(crash.stdout).hookSpecificOutput.additionalContext, new RegExp(`^${label} could not run on .*one\\.${ext}: broken config$`));
+    assert.equal(lines(join(dir, second, 'lint.log')).length, 2);
+  });
+
+  test(`${plugin} lint: a Bash call without a list of changed files is silent, and one with a list is not`, () => {
+    const { dir, file } = setUp();
+    fakeLinter(join(dir, pkg, linter), 'exit 1');
+    const path = file(pkg, 'one');
+    for (const tool_response of [undefined, {}, { bashEditDiff: { unavailable: true } }, { bashEditDiff: { changedFiles: path } }])
+      assert.deepEqual(lint({ ...bash(dir, `echo > ${path}`), tool_response }), { status: 0, stdout: '', stderr: '' });
+    assert.equal(lint(bash(dir, `echo > ${path}`, { changed: [path] })).status, 2);
+  });
+}
