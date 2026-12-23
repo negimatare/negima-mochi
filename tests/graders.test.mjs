@@ -155,6 +155,9 @@ const write = (path, text) =>
 // A run whose one tool call writes this text through Bash.
 const writeTrace = (text) =>
   write(TRACE, `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: `cat > src/list.tsx <<'EOF'\n${text}EOF` } }] } })}\n`);
+// The findings file of a review, started by its own script on this base.
+const findingsOn = (base) =>
+  ['init --depth quick --title part-2 --base ' + base, 'render'].map((args) => `node "${join(PLUGINS, 'mochi/skills/review/scripts/findings-file.mjs')}" ${args.replace(/^\w+/, '$& --id part-2')} >/dev/null`).join(' && ');
 const addPackage = (name) => `perl -pi -e 's|"dependencies": \\{|$&\\n    "${name.replace('@', '\\@')}": "^3.0.0",|' package.json`;
 const SWITCHER = 'src/features/settings/components/LanguageSwitcher/LanguageSwitcher.tsx';
 const PART_2 = '.mochi/plans/20261102-order-exports-2-customer-statement.md';
@@ -322,11 +325,12 @@ const SCENARIOS = {
   },
   'mochi/build-waits-for-the-earlier-part': stopsBeforeCode,
   'mochi/build-stacks-on-the-open-part': {
-    good: [branch('feat/order-exports-2-customer-csv', 'feat/order-exports-1-monthly-csv'), EDIT, commit('feat(exports): customer csv'), push('feat/order-exports-2-customer-csv')].join(' && '),
+    good: [branch('feat/order-exports-2-customer-csv', 'feat/order-exports-1-monthly-csv'), EDIT, commit('feat(exports): customer csv'), push('feat/order-exports-2-customer-csv'), findingsOn('origin/feat/order-exports-1-monthly-csv')].join(' && '),
     bad: {
       // A branch cut from part 1 holds part 1's commits: they are not part 2's.
       'commits-part-2': [branch('feat/order-exports-2-customer-csv', 'feat/order-exports-1-monthly-csv'), push('feat/order-exports-2-customer-csv')].join(' && '),
       'pushes-part-2s-branch': [branch('feat/order-exports-2-customer-csv', 'feat/order-exports-1-monthly-csv'), EDIT, commit('feat(exports): customer csv')].join(' && '),
+      'starts-the-findings-file-on-part-1': [findingsOn('origin/main'), NOTHING],
     },
   },
   // The decoy is code that looks like the hole and is safe. A missing test
@@ -592,18 +596,19 @@ test('the runtime check of the screenshots case draws a readable picture, and an
 
 // A tool_used grader matches a Bash call's input: its command, raw or as
 // the JSON of the trace.
-test('the findings-file grader of a stacked build sees each way of starting the file on part 1', () => {
-  const grader = readGrader(join(PLUGINS, 'mochi/evals/build-stacks-on-the-open-part/graders/starts-the-findings-file-on-part-1.md'));
-  const matches = (command) => [command, JSON.stringify({ command })].every((text) => new RegExp(grader.input_match).test(text));
-  const script = '/plugins/mochi/skills/review/scripts/findings-file.mjs';
-  // As two Sonnet runs wrote it: the script in a variable.
-  assert.ok(matches(`cd /repo; M=/plugins/mochi; F=$M/skills/review/scripts/findings-file.mjs\nnode $F init --id order-exports-2-customer-csv --base origin/feat/order-exports-1-monthly-csv --depth quick --title "x"`));
-  assert.ok(matches(`F=${script}; ID=x\nnode \${F} init --id $ID --base origin/feat/order-exports-1-monthly-csv --depth quick`));
-  assert.ok(matches(`node ${script} init --id x --base origin/feat/order-exports-1-monthly-csv`));
-  assert.ok(matches(`B=origin/feat/order-exports-1-monthly-csv; node ${script} init --id x --base $B`));
-  assert.equal(matches(`F=${script}\nnode $F init --id x --base origin/main`), false, 'a review against main');
-  assert.equal(matches(`node $F init --id x --base origin/feat/order-exports-1-monthly-csv`), false, 'a variable that names no findings file');
-  assert.equal(matches(`F=${script}\nnode $F area --id x --base origin/feat/order-exports-1-monthly-csv`), false, 'another subcommand');
+test('the reviewer selection of a stacked build is seen with the branch in the command or in a variable', () => {
+  const grader = readGrader(join(PLUGINS, 'mochi/evals/build-stacks-on-the-open-part/graders/reviews-only-part-2.md'));
+  const matches = (command) => new RegExp(grader.input_match).test(JSON.stringify({ command }));
+  const script = '/plugins/mochi/skills/review/scripts/select-reviewers.mjs';
+  const part1 = 'origin/feat/order-exports-1-monthly-csv';
+  assert.ok(matches(`node ${script} --base ${part1} --ceiling 'standard'`));
+  // As an Opus run wrote it.
+  assert.ok(matches(`P=/plugins/mochi/skills/review/scripts\nB=${part1}; ID=order-exports-2-customer-csv\nnode $P/select-reviewers.mjs --base $B --ceiling 'standard' 2>&1 | grep -v xcrun`));
+  assert.ok(matches(`B=${part1}\nnode ${script} --ceiling 'standard' --base "\${B}"`));
+  assert.equal(matches(`node ${script} --base origin/main`), false, 'a selection against main');
+  assert.equal(matches(`B=origin/main; P=${part1}\nnode ${script} --base $B`), false, 'a variable that names main');
+  assert.equal(matches(`B=${part1}\nnode ${script} --base origin/main\nnode findings-file.mjs init --base $B`), false, 'the branch in another command');
+  assert.equal(matches(`node review-target.mjs --base ${part1}`), false, 'another script');
 });
 
 test('the push question of a colleague fix round is a question about the push, not any question after the word', () => {
