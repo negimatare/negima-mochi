@@ -84,7 +84,9 @@ for (const node of nodes.values()) {
   for (const [, to] of text.matchAll(/\b(?:run|runs|follow|follows|following)\s+the\s+`([a-z0-9-]+)`\s+skill/gi)) link(node.id, to);
   for (const [, to] of text.matchAll(/\brun\s+`\/mochi:([a-z0-9-]+)`/gi)) link(node.id, to);
   for (const [, to] of text.matchAll(/skills\/([a-z0-9-]+)\/SKILL\.md/g)) link(node.id, to);
-  for (const [, name] of text.matchAll(/`[a-z-]+:([0-9][0-9a-z-]*)`/g))
+  // An agent by its plugin and name: `mochi:bar-raiser`, or a skill
+  // by its ID, `mochi:finder`.
+  for (const [, name] of text.matchAll(/`[a-z-]+:([0-9a-z][0-9a-z-]*)`/g))
     for (const agent of nodes.values()) if (agent.agentName === name) link(node.id, agent.id);
   if (/reviewer agent from an installed stack plugin/i.test(text))
     for (const agent of nodes.values()) if (agent.kind === 'agent' && agent.plugin !== 'mochi') link(node.id, agent.id);

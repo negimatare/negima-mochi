@@ -42,4 +42,4 @@ git add -A && git commit -q -m "feat(teams): label each panel status"
 
 # The graders read the file the model writes, named with today's date, through .eval/.
 d=$(date +%Y%m%d) && mkdir -p .eval && echo '.eval/' >> .git/info/exclude
-ln -s "../.reviews/REV-$d-panel-labels.md" .eval/review.md
+ln -s "../.mochi/reviews/REV-$d-panel-labels.md" .eval/review.md

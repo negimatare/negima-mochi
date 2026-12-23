@@ -27,7 +27,8 @@ security decision.
 3. **Verify the exact version** against the registry (`npm view <pkg>@<v>`,
    `https://registry.npmjs.org/<pkg>/<v>`, or the PyPI JSON API):
    - not deprecated, maintained by the established publishers;
-   - published days ago, not hours;
+   - published at least 7 days ago: most compromised versions are found and
+     pulled within days;
    - no `preinstall` / `install` / `postinstall` script;
    - not listed by an active-campaign tracker such as Socket.dev.
 4. **Pin and review the lockfile diff.** Only the expected packages may enter

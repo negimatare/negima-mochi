@@ -2,9 +2,9 @@
 # An approved two-slice plan, built from main.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../_shared/shop-lib.sh"
-mkdir -p .plans
-echo '.plans/' >> .git/info/exclude
-cat > .plans/20261102-member-discount.md <<'X'
+mkdir -p .mochi/plans
+echo '.mochi/plans/' >> .git/info/exclude
+cat > .mochi/plans/20261102-member-discount.md <<'X'
 # Member discount
 
 ## Problem
@@ -42,6 +42,6 @@ Unit tests in src/cart.test.ts, one per scenario.
 2. Totals are rounded to cents — tests: items priced 0.1 and 0.2 total 0.3.
 
 ## Risks and open questions
-- None.
+- Ships: together.
 X
 finish_shop

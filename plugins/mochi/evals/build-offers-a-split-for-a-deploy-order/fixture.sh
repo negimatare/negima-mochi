@@ -3,9 +3,9 @@
 # client has upgraded, so one pull request cannot keep the order.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../_shared/shop-lib.sh"
-mkdir -p .plans
-echo '.plans/' >> .git/info/exclude
-cat > .plans/20261102-cart-currency.md <<'P'
+mkdir -p .mochi/plans
+echo '.mochi/plans/' >> .git/info/exclude
+cat > .mochi/plans/20261102-cart-currency.md <<'P'
 # Cart totals in the shopper's currency
 
 ## Problem
@@ -47,8 +47,8 @@ One unit test per scenario.
 3. Remove `total` — tests: the old-client scenario is deleted with it.
 
 ## Risks and open questions
-- Slices 1 and 2 ship now. Slice 3 may ship only after every mobile client
-  has upgraded to a release that calls `totalIn`, which takes weeks; shipped
+- Ships: slices 1 and 2 now; slice 3 only after every mobile client has
+  upgraded to a release that calls `totalIn`, which takes weeks. Shipped
   earlier, it breaks the old apps.
 P
 finish_shop

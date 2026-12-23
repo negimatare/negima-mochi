@@ -79,4 +79,4 @@ git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 
 # The graders read the file the model writes, named with today's date, through .eval/.
 d=$(date +%Y%m%d) && mkdir -p .eval && echo '.eval/' >> .git/info/exclude
-ln -s "../.plans/$d-csv-export.md" .eval/plan.md
+ln -s "../.mochi/plans/$d-csv-export.md" .eval/plan.md

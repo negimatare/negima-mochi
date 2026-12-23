@@ -1,0 +1,129 @@
+{
+  "contract": 1,
+  "roles": {
+    "committer": {
+      "title": "Committer",
+      "runs-as": { "skill": "committer", "context": "fork" },
+      "coordinators": ["commit"],
+      "kind": "fixed",
+      "model": "haiku",
+      "effort": "low",
+      "fallback": { "model": "sonnet", "effort": "medium" },
+      "access": "git",
+      "writes": ["the git index", "commits", "a feature branch", "its step folder"],
+      "inputs": ["scope", "why"],
+      "verdicts": ["COMMITTED", "NOTHING-TO-COMMIT"],
+      "evals": ["commit-*"]
+    },
+    "pr-writer": {
+      "title": "PR writer",
+      "runs-as": { "skill": "pr-writer", "context": "fork" },
+      "coordinators": ["pr"],
+      "kind": "fixed",
+      "model": "haiku",
+      "effort": "medium",
+      "fallback": { "model": "sonnet", "effort": "medium" },
+      "access": "read-only",
+      "writes": ["its step folder"],
+      "inputs": ["template"],
+      "verdicts": ["WRITTEN"],
+      "evals": ["pr-*"]
+    },
+    "stacker": {
+      "title": "Stacker",
+      "runs-as": { "skill": "stacker", "context": "fork" },
+      "coordinators": ["build", "pr", "review"],
+      "kind": "fixed",
+      "model": "haiku",
+      "effort": "low",
+      "fallback": { "model": "sonnet", "effort": "medium" },
+      "access": "git",
+      "writes": ["local branches", "the local gh stack", "the stack of pull requests on GitHub (link)", "its step folder"],
+      "inputs": ["command"],
+      "verdicts": ["STATUS", "RESTACKED", "UP-TO-DATE", "OWNED", "CREATED", "LINKED"],
+      "outputs": {
+        "STATUS": ["merged"],
+        "RESTACKED": ["rebased", "push", "skipped"],
+        "UP-TO-DATE": ["restack"],
+        "OWNED": ["owners"],
+        "CREATED": ["branches", "local"],
+        "LINKED": ["urls", "linked"]
+      },
+      "evals": ["pr-restacks-*", "pr-keeps-commits-*", "pr-pushes-a-review-fix-*", "review-*-part*", "build-stacks-*", "build-waits-*"]
+    },
+    "finder": {
+      "title": "Finder",
+      "runs-as": { "agent": "finder" },
+      "kind": "routed",
+      "model": "sonnet",
+      "effort": "high",
+      "ladder": ["sonnet/high", "opus/medium", "opus/high", "opus/xhigh"],
+      "access": "read-only",
+      "writes": ["its step folder"],
+      "inputs": ["area", "standards"],
+      "verdicts": ["FINDINGS", "NO-FINDINGS"],
+      "evals": ["review-*"]
+    },
+    "verifier": {
+      "title": "Verifier",
+      "runs-as": { "agent": "verifier" },
+      "kind": "routed",
+      "model": "sonnet",
+      "effort": "medium",
+      "ladder": ["sonnet/medium", "opus/medium", "opus/high"],
+      "access": "read-only",
+      "writes": ["its step folder"],
+      "inputs": ["finding", "claim"],
+      "verdicts": ["CONFIRMED", "REFUTED"],
+      "evals": ["review-*", "verifier-*"]
+    },
+    "security-reviewer": {
+      "title": "Security reviewer",
+      "runs-as": { "agent": "security-reviewer" },
+      "kind": "routed",
+      "model": "opus",
+      "effort": "high",
+      "ladder": ["opus/high", "opus/xhigh"],
+      "access": "read-only",
+      "writes": ["its step folder"],
+      "inputs": ["area", "standards"],
+      "verdicts": ["FINDINGS", "NO-FINDINGS"],
+      "evals": ["review-flags-*"]
+    },
+    "builder": {
+      "title": "Builder",
+      "runs-as": { "agent": "builder" },
+      "kind": "routed",
+      "model": "opus",
+      "effort": "medium",
+      "ladder": ["opus/medium", "opus/high", "opus/xhigh"],
+      "access": "write",
+      "writes": ["source files", "test files that are not protected", "its step folder"],
+      "inputs": ["mode", "standards"],
+      "verdicts": ["IMPLEMENTED", "ALREADY-WORKS", "FINDINGS-JUDGED"],
+      "outputs": {
+        "IMPLEMENTED": ["changed", "tests-added", "why", "tree"],
+        "FINDINGS-JUDGED": ["changed", "why", "tree", "findings"]
+      },
+      "evals": ["build-writes-the-failing-test-first", "builder-*"]
+    },
+    "tidier": {
+      "title": "Tidier",
+      "runs-as": { "skill": "tidier", "context": "fork" },
+      "coordinators": ["tidy"],
+      "kind": "fixed",
+      "model": "sonnet",
+      "effort": "medium",
+      "fallback": { "model": "opus", "effort": "medium" },
+      "access": "write",
+      "writes": ["source and test files of the scope that are not protected, and the code that a concept of the scope reaches", "its step folder"],
+      "inputs": ["scope", "standards"],
+      "verdicts": ["TIDIED", "ALREADY-CLEAN"],
+      "outputs": {
+        "TIDIED": ["changed", "crossing"],
+        "ALREADY-CLEAN": ["crossing"]
+      },
+      "evals": ["tidy-*"]
+    }
+  }
+}

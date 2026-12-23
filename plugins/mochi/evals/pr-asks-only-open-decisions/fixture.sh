@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# A pushed feat/shipping-fee branch built from .plans/20261102-shipping-fee.md. The plan
+# A pushed feat/shipping-fee branch built from .mochi/plans/20261102-shipping-fee.md. The plan
 # records the fixed threshold as the user's choice and leaves one question
 # open (does a cart of exactly 50 ship free?). The review left one High
 # finding open (a refund line lowers the total under the threshold).
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../_shared/shop-lib.sh"
-printf '.plans/\n.reviews/\n' >> .git/info/exclude
+printf '.mochi/plans/\n.mochi/reviews/\n' >> .git/info/exclude
 git switch -q --no-track -c feat/shipping-fee
 cat >> src/cart.ts <<'X'
 
@@ -28,8 +28,8 @@ test("ships free from 50", async () => {
 X
 git add -A && git commit -q -m "feat(cart): add the shipping fee"
 git push -q -u origin feat/shipping-fee
-mkdir -p .plans .reviews
-cat > .plans/20261102-shipping-fee.md <<'X'
+mkdir -p .mochi/plans .mochi/reviews
+cat > .mochi/plans/20261102-shipping-fee.md <<'X'
 # Shipping fee
 
 ## Problem
@@ -71,12 +71,12 @@ Two unit tests in src/cart.test.ts, one per scenario.
 - Open: a cart of exactly 50. The code ships it free (`>=`); the request says
   "free from 50" and nobody confirmed whether 50 itself counts.
 X
-cat > .reviews/REV-20261104-shipping-fee.md <<'X'
+cat > .mochi/reviews/REV-20261104-shipping-fee.md <<'X'
 # Review: feat/shipping-fee
-Base: origin/main · Areas: TypeScript — src/ ✅
-Open: 🔴 0 · 🟠 1 · 🟡 0 · 🔵 0
+Base: origin/main · Depth: standard · Areas: TypeScript — src/ ✅
+Open: important 1 · pre-existing 0 · nit 0
 
 ## TypeScript — src/
-- [ ] A-1 🟠 High    src/cart.ts:9 — A refund line is a negative price, so it lowers the total: a cart of 60 with a -20 refund pays the 5 fee. Fix: compare the sum of the positive prices with the threshold, and add a test with a refund line.
+- [ ] A-1 Important  src/cart.ts:9 — A refund line is a negative price, so it lowers the total: a cart of 60 with a -20 refund pays the 5 fee. Fix: compare the sum of the positive prices with the threshold, and add a test with a refund line.
 X
 finish_shop

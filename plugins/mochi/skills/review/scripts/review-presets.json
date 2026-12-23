@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "quick": { "finders": ["sonnet/medium"], "spec": "sonnet/medium", "voters": ["sonnet/medium"], "threshold": 1 },
+  "standard": { "finders": ["sonnet/high", "opus/medium"], "spec": "sonnet/high", "voters": ["sonnet/medium", "sonnet/medium", "opus/medium"], "threshold": 2 },
+  "deep": { "finders": ["sonnet/high", "opus/high", "opus/xhigh"], "spec": "opus/high", "voters": ["sonnet/high", "opus/high", "opus/high"], "threshold": 2, "security": "always" },
+  "nit-cap": 3,
+  "convention-nit-cap": 2,
+  "round-cap": 3,
+  "small-area": { "lines": 200, "group": 400 }
+}

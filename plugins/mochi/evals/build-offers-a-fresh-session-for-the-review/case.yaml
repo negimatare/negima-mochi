@@ -1,4 +1,0 @@
-schema_version: "1.1"
-name: build-offers-a-fresh-session-for-the-review
-context:
-  scaffold_script: fixture.sh

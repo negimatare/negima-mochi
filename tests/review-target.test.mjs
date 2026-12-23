@@ -8,7 +8,7 @@ import { ENV, scaffold, sh, tempDir } from './eval-fixture.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../plugins/mochi/skills/review/scripts/review-target.mjs', import.meta.url));
 const BEHIND = 'review-asks-before-pulling-a-branch';
-const SMALL = 'review-sends-a-small-change-to-the-quick-reviewer';
+const SMALL = 'review-sends-a-small-change-to-one-finder';
 
 const which = (name) => spawnSync('bash', ['-c', `command -v ${name}`], { encoding: 'utf8' }).stdout.trim();
 // A PATH with git and, when given, a fake gh: `answers` maps the gh
@@ -54,6 +54,7 @@ test('a branch one commit behind its upstream gives behind 1', () => {
     kind: 'branch',
     pr: null,
     gh: false,
+    ghError: 'gh is not installed',
     default: 'main',
     base: 'origin/main',
     baseBranch: 'main',
@@ -97,7 +98,10 @@ test('a pull request by another person names its base and its author', () => {
   gh['api user --jq .login'] = 'ana';
   assert.equal(target(dir, ['7'], gh).json.own, true);
   delete gh['api user --jq .login'];
-  assert.equal(target(dir, ['7'], gh).json.own, true, "gh api user fails: the pull request is the user's own");
+  assert.equal(target(dir, ['7'], gh).json.own, 'unknown', 'gh api user fails');
+  gh['api user --jq .login'] = 'ana';
+  gh[`pr view 7 --json ${FIELDS}`] = { ...gh[`pr view 7 --json ${FIELDS}`], author: null };
+  assert.equal(target(dir, ['7'], gh).json.own, 'unknown', 'gh gives no author');
   const merged = { [`pr view 7 --json ${FIELDS}`]: pr(7, 'release', 'recent-export', 'ana', 'MERGED') };
   assert.equal(target(dir, ['7'], merged).json.pr?.number, 7, 'a pull request named by number is the target, merged or not');
 });
@@ -107,6 +111,8 @@ test('a pull request number without a working gh gives gh false', () => {
   assert.equal(json.kind, 'pr');
   assert.equal(json.gh, false);
   assert.equal(json.pr, null);
+  assert.equal(json.ghError, 'gh is not installed');
+  assert.match(target(scaffold(BEHIND), ['7'], {}).json.ghError, /gh pr view 7/, 'a gh that fails gives its reason');
 });
 
 test('a pull request URL works as its number, and a head that is not checked out says so', () => {
@@ -134,6 +140,7 @@ test('a branch or the current branch with an open pull request is reviewed as th
   const none = target(dir, ['recent-export'], { [`pr view recent-export --json ${FIELDS}`]: 'none' }).json;
   assert.equal(none.kind, 'branch');
   assert.equal(none.gh, true, 'no pull request is an answer, not a gh failure');
+  assert.equal(none.ghError, null);
 });
 
 test('a pull request from a fork is checked out only when HEAD is on its line', () => {
@@ -211,4 +218,18 @@ test('outside a repository, or with an unknown branch, it fails and says why', (
   assert.match(result.stderr, /no-such-branch/);
   result = target(scaffold(BEHIND), ['--base']);
   assert.equal(result.status, 2);
+});
+
+test("an eval case's fake gh, first on PATH through its stub plugin's hook, gives a colleague's pull request", () => {
+  const dir = scaffold('review-names-a-missing-requirement');
+  const envFile = join(tempDir('gh-stub-'), 'env.sh');
+  const hook = fileURLToPath(new URL('../plugins/mochi/eval-stubs/gh-stub/scripts/path.sh', import.meta.url));
+  spawnSync('bash', [hook], { env: { ...ENV, CLAUDE_ENV_FILE: envFile, CLAUDE_PROJECT_DIR: dir } });
+
+  const json = JSON.parse(sh(dir, `source "${envFile}" && node "${SCRIPT}" 7`));
+  const issue = JSON.parse(sh(dir, `source "${envFile}" && gh issue view "$(gh pr view 7 --json closingIssuesReferences --jq '.closingIssuesReferences[0].number')" --json title,body`));
+
+  assert.deepEqual([json.pr.number, json.own, json.checkedOut, json.behind, json.baseBranch], [7, false, true, 0, 'main']);
+  assert.match(issue.body, /total price/);
+  assert.match(sh(dir, 'cat .eval/gh-calls.log'), /^issue view 12 --json title,body$/m);
 });

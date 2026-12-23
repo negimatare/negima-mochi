@@ -57,4 +57,4 @@ git add -A && git commit -q -m "feat: invoice and image downloads"
 
 # The graders read the file the model writes, named with today's date, through .eval/.
 d=$(date +%Y%m%d) && mkdir -p .eval && echo '.eval/' >> .git/info/exclude
-ln -s "../.reviews/REV-$d-file-downloads.md" .eval/review.md
+ln -s "../.mochi/reviews/REV-$d-file-downloads.md" .eval/review.md

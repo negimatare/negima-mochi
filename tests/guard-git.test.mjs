@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { symlinkSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ENV, sh, tempDir } from './eval-fixture.mjs';
@@ -30,6 +32,17 @@ const decide = (command, cwd = MAIN) => {
 };
 const asks = (command, cwd) => decide(command, cwd)?.permissionDecision === 'ask';
 const reason = (command, cwd) => decide(command, cwd)?.permissionDecisionReason ?? '';
+
+test('the hook also runs from a plugin folder below a symbolic link', () => {
+  const link = join(tempDir('guard-git-link-'), 'scripts');
+  symlinkSync(dirname(HOOK), link);
+  const result = spawnSync(process.execPath, [join(link, 'guard-git.mjs')], {
+    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git add -A' }, cwd: FEATURE }),
+    encoding: 'utf8',
+    env: ENV,
+  });
+  assert.equal(JSON.parse(result.stdout || '{}').hookSpecificOutput?.permissionDecision, 'ask', result.stderr);
+});
 
 test('a push to the default branch asks, and says why', () => {
   for (const command of [

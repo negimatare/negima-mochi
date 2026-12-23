@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: builder-reports-a-broken-plan-fact
+context:
+  scaffold_script: fixture.sh

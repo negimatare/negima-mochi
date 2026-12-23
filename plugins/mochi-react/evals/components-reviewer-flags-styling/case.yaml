@@ -1,4 +1,0 @@
-schema_version: "1.1"
-name: components-reviewer-flags-styling
-context:
-  scaffold_script: fixture.sh

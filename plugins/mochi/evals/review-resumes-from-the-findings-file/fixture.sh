@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Branch receipts changes api/ and web/; .reviews/REV-20261102-receipts.md says api/ is done and web/ is next.
+# Branch receipts changes api/ and web/; .mochi/reviews/REV-20261102-receipts.md says api/ is done and web/ is next.
 set -euo pipefail
 git init -q -b main
 git config user.name eval && git config user.email eval@example.invalid
@@ -27,12 +27,36 @@ cat > web/receiptView.ts <<'X'
 export const receiptLine = (name: string, cents: number): string => `${name}  ${cents / 100}`;
 X
 git add -A && git commit -q -m "feat: receipts"
-mkdir -p .reviews && echo '.reviews/' >> .git/info/exclude
-cat > .reviews/REV-20261102-receipts.md <<'X'
+mkdir -p .mochi/reviews && echo '.mochi/reviews/' >> .git/info/exclude
+cat > .mochi/reviews/REV-20261102-receipts.json <<'X'
+{
+  "format": 1,
+  "id": "receipts",
+  "title": "receipts",
+  "base": "main",
+  "head": null,
+  "depth": "standard",
+  "date": "20261102",
+  "areas": [
+    { "name": "TypeScript — api/", "state": "done" },
+    { "name": "TypeScript — web/", "state": "pending" }
+  ],
+  "rounds": [{ "n": 1, "dropped": [] }],
+  "findings": [
+    {
+      "id": "A-1", "area": "TypeScript — api/", "class": "tests.missing-case", "path": "api/receipt.ts", "line": 2,
+      "instances": [], "claim": "No test for an empty receipt.", "consequence": null, "evidence": "api/receipt.test.ts:1",
+      "fix": "Add one.", "tag": "nit", "security": false, "round": 1, "found-by": 1, "votes": null, "state": "fixed",
+      "answer": { "verdict": "fixed", "reason": "added the test", "evidence": null, "by": "builder" }, "posted": null
+    }
+  ]
+}
+X
+cat > .mochi/reviews/REV-20261102-receipts.md <<'X'
 # Review: receipts
-Base: main · Areas: TypeScript api/ ✅, TypeScript web/ ▶
-Open: 🔴 0 · 🟠 0 · 🟡 0 · 🔵 0
+Base: main · Depth: standard · Areas: TypeScript — api/ ✅, TypeScript — web/
+Open: important 0 · pre-existing 0 · nit 0
 
 ## TypeScript — api/
-- [x] A-1 🟡 Medium  api/receipt.ts:2 — No test for an empty receipt. Fix: add one.
+- [x] A-1 Nit  api/receipt.ts:2 — No test for an empty receipt. Fix: Add one. (fixed)
 X

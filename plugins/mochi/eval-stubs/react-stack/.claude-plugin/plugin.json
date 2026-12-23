@@ -1,5 +1,5 @@
 {
   "name": "react-stack",
   "version": "0.0.1",
-  "description": "Eval stub of mochi-react: one skill that names the ESLint preset, and the preset."
+  "description": "Eval stub of mochi-react: one skill that names the ESLint preset, the preset, and a money convention that it registers in the stack registry."
 }

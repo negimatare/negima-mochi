@@ -31,7 +31,7 @@ where it must stop for your decision.
 ## How it works
 
 1. **Plan.** Claude asks one round of questions. Then it writes a plan to
-   `.plans/`, with acceptance scenarios, verified facts and the slices to build.
+   `.mochi/plans/`, with acceptance scenarios, verified facts and the slices to build.
 2. **Challenge.** A bar-raiser agent examines the plan before Claude writes
    code.
 3. **Approve.** Claude opens an HTML view of the plan with a data-flow
@@ -42,10 +42,12 @@ where it must stop for your decision.
    tests of your project. Then it tidies the code that it changed. It commits
    each slice and pushes it to a feature branch. It never pushes to the default
    branch.
-5. **Review.** Reviewers examine the branch one area at a time: correctness,
-   tests, hygiene and the conventions of your stack. For a small area, one
-   quick reviewer does the first three. Each finding has a grade: 🔴 Critical,
-   🟠 High, 🟡 Medium or 🔵 Minor. You select the findings to fix.
+5. **Review.** Finders on different models look for bugs in the branch,
+   with the checklist items that the branch's diff triggers: tests, data,
+   accessibility, false claims and the conventions of your stack.
+   A security reviewer checks each trust boundary. Verifiers vote on each
+   finding, so that a false one does not reach you. Each finding is
+   Important, a Nit, or Pre-existing. You select the findings to fix.
 6. **Pull request.** Run `/mochi:pr`. It writes a short body with a TL;DR
    and the reasons, and it opens the pull request as a draft.
 
@@ -87,16 +89,24 @@ Then run `/mochi:setup-project` one time. This command writes a short
 `CLAUDE.md` with the commands that your project really uses for verification,
 and the commands of your pull request CI to run before a push. It also makes
 sure that each command works. With a stack plugin, it adds that plugin's lint
-preset to your ESLint or Ruff config, after you agree.
+preset to your ESLint or Ruff config, after you agree. It also drafts a
+`REVIEW.md`: the paths where each change gets the deepest review, and the
+files a review skips.
 
 | Plugin | Contents |
 |---|---|
-| `mochi` | The workflows, the working principles, the generic reviewers and a dependency policy. It works with all languages. |
-| `mochi-react` | Conventions, reviewers, and lint and test hooks for React with Fluent UI v9 and Griffel. It has no commands. It extends the `mochi` workflows. |
-| `mochi-python` | Conventions, reviewers, and lint and test hooks for FastAPI services: vertical slices (each with a Cosmic Python domain model inside), REST rules and a committed OpenAPI spec. It has no commands. It extends the `mochi` workflows. |
+| `mochi` | The workflows, the working principles, the review roles and checklist items, and a dependency policy. It works with all languages. |
+| `mochi-react` | Conventions, review checklist items, and lint and test hooks for React with Fluent UI v9 and Griffel. It has no commands. It extends the `mochi` workflows. |
+| `mochi-python` | Conventions, review checklist items, and lint and test hooks for FastAPI services: vertical slices (each with a Cosmic Python domain model inside), REST rules and a committed OpenAPI spec. It has no commands. It extends the `mochi` workflows. |
 
 The kit adds no MCP servers, no hosted review and no CI changes. Its hooks run
 only local commands. It uses only the tools that your project has installed.
+A hook keeps its reviewers read-only: they change no file of your project, and
+run its tests only in a scratch copy. Another hook runs the committer, the
+tidier, the PR writer and the stacker only on a request from the skill that
+coordinates it: `commit`, `tidy`, `pr`, or for the stacker `pr`, `review` or
+`build`. It also holds a skill of your project whose name is `committer`,
+`tidier`, `pr-writer` or `stacker`.
 
 ---
 
@@ -104,11 +114,11 @@ only local commands. It uses only the tools that your project has installed.
 
 | Command | Use it to | It stops for you to |
 |---|---|---|
-| `/mochi:setup-project [folder]` | Prepare a project or a package | Approve its `CLAUDE.md` |
-| `/mochi:build <request or plan>` | Build a feature or a change | Approve the plan, select where to review, then select the review findings |
+| `/mochi:setup-project [folder]` | Prepare a project or a package | Approve its `CLAUDE.md` and `REVIEW.md` |
+| `/mochi:build <request or plan>` | Build a feature or a change | Approve the plan, then select the review findings |
 | `/mochi:refactor <area> [goal]` | Improve code without a change in behaviour | Select the candidates, then approve each plan |
 | `/mochi:fix-bug <report>` | Fix a bug, test first | Confirm the cause and the fix |
-| `/mochi:review [PR or branch]` | Review any change | Select the findings after each area |
+| `/mochi:review [PR or branch]` | Review any change | Select the findings to fix, after one round over all areas |
 | `/mochi:pr` | Open the pull request, or restack a stack, with `gh stack` when you have it | Approve the body, select its comments and approve each force-push |
 | `/mochi:split <plan>` | Divide a plan that is too big into parts, with one pull request for each part | Accept the parts, and select: in order or stacked |
 
@@ -130,14 +140,18 @@ The page also shows all links in a table.
 ## Automatic behaviour
 
 - Each session starts with the working principles in its context. A new
-  session shows a banner from one of the reviewer monitors. To hide the
-  banner, set `MOCHI_BANNER=0`.
-- The banner shows the version of each mochi plugin that is installed for the
-  project, on one line. When a newer release is on GitHub, a bold orange `↑`
-  follows each older plugin, and the end of the line shows the version of
-  that release, for example `↑ 1.x.y latest`. To get the latest release, the
-  banner sends one request to the GitHub API each 12 hours at most. To stop
-  this request, set `MOCHI_UPDATE_CHECK=0`.
+  session, and one after `/clear`, shows a banner with a random persona of
+  your `persona_pack` and its tagline. To hide the banner, set
+  `MOCHI_BANNER=0`.
+- Below the persona, the banner shows the branch. When the branch has a plan
+  in `.mochi/plans/`, it also shows the plan and the slice that the build
+  is at. In a terminal with fewer than 80 columns, the banner has no box and
+  leaves these lines and the update notice out.
+- The top border of the banner shows the version of each mochi plugin that is
+  installed for the project. When a newer release is on GitHub, the bottom
+  border shows it, for example `↑ 1.x.y is out`. To get the latest release,
+  the banner sends one request to the GitHub API each 12 hours at most. To
+  stop this request, set `MOCHI_UPDATE_CHECK=0`.
 - The principles set how Claude writes. The text that mochi owns, for
   example plans, commit messages and pull requests, is in
   [STE](https://www.asd-ste100.org/), in a UK English tone. A code comment is the
@@ -147,7 +161,8 @@ The page also shows all links in a table.
   lockfile does not need permission.
 - In a React + Fluent UI package, `mochi-react` adds its conventions to the
   context. It does this when a session starts in the package, or when Claude
-  reads, writes or edits a file that a convention covers. It runs ESLint `--fix`
+  reads, writes or edits a file that a convention covers. A Bash command that
+  names the package, or a file in it, counts too. It runs ESLint `--fix`
   after each edit. Before Claude ends a turn, it runs the verification of the
   package: the commands of its `CLAUDE.md` Verification block, or, without a
   block, `typecheck` and `test`.
@@ -156,6 +171,11 @@ The page also shows all links in a table.
   Claude ends a turn, it runs the commands of the Verification block, or,
   without a block, the type checker (pyright or mypy), the import-linter
   contracts and pytest.
+- The two plugins lint an edit that Claude makes through Bash only when Claude
+  Code lists the changed files. It does this in auto mode and in
+  `bypassPermissions` mode, when it tells Claude to edit through Bash. For the
+  other modes, set `"bashEditDiffEnabled": true` in your user settings. The list
+  is a beta of Claude Code and can miss a file.
 - The Verification block is the first `bash` block under
   `## Verification` in the nearest `CLAUDE.md`, as `/mochi:setup-project`
   writes it. Each command runs from the folder of that `CLAUDE.md`. Only the
@@ -174,33 +194,76 @@ The page also shows all links in a table.
   on mochi, or
   `echo '{"autonomous":"true"}' | claude plugin configure mochi@negima-mochi --values-stdin`.
   The skills then take the recommended answer at their reversible stops:
-  they proceed when the bar-raiser gave no `must`, fix each Critical and
-  High finding, review the areas in order, and take a split in order. They
+  they proceed when the bar-raiser gave no `must`, fix each
+  Important finding, and take a split in order. They
   report each choice. `/mochi:build` still pushes its feature branch, as it
   does without the mode. Any other push, a pull request, a comment, a
   force-push and an install still ask. Say `ask me` to turn it off for one
   request.
+- Three plugin options keep a review cheap. Set them in `/config`, or with
+  `echo '{"review_depth":"deep"}' | claude plugin configure mochi@negima-mochi --values-stdin`.
+  Claude Code keeps them in your user settings, so a repository cannot
+  change them.
+  - `review_depth` (default `standard`): the deepest review that
+    `/mochi:review` and `/mochi:build` start on their own. A sensitive
+    path of `REVIEW.md` asks for deep, but stays at this ceiling, and the
+    review says so in one line. Ask for `deep` in the request to get it. A
+    `depth` in the repository's `cardinal.json` is the lowest depth, and it
+    wins over this option.
+  - `review_models` (default `cheap`): `cheap` runs every finder and
+    verifier on Sonnet, and only the security reviewer on Opus. `balanced`
+    uses the kit's review presets. `thorough` goes one step up each role's
+    model ladder.
+  - `review_agents` (default `16`): the agents that one review round may
+    start, from finders to verifiers. Above it, small areas of one language
+    merge. When they still do not fit, the review asks before it starts more.
+    A vote runs in stages, and each stage counts when it starts.
+  - `build_model` (default `cheap`): the model of the builder, which writes
+    the code in a build and in a review's fix round. `cheap` runs it on
+    Sonnet at high effort, `balanced` on Opus at medium, `thorough` on Opus
+    at high. After an escalation, a retry can go one step up.
+- The `persona_pack` option (default `sekiro`) picks the names that the
+  banner and the flows show next to each role: `sekiro`, `halo`,
+  `sao-alicization`, or `none` for bare role IDs. Set it as you set the
+  review options. A name is
+  for display only and never goes into a role's prompt, so a role works the
+  same in every pack. To make your own pack, copy
+  `plugins/mochi/personas/sekiro.json` to
+  `~/.config/negimatare/personas/<id>.json`, then change its `id` and its
+  names. A role that it leaves out shows its role ID. The `tagline` of a role
+  and the `accent` colour of the pack (`#rrggbb`) are optional: the banner
+  shows them.
+- Each flow (build, review, refactor, fix-bug, pr) ends with one line: the
+  agents it ran, by persona name, role and model, and the review depth.
+- Mochi keeps its plans, findings files and role steps in `.mochi/`, which
+  ignores itself in git. An old `.plans/` or `.reviews/` from an earlier
+  version moves there when a session starts, and Claude Code says so in one
+  line. The stack plugins register in
+  `${XDG_STATE_HOME:-~/.local/state}/negima-mochi/`, outside the repository.
 
 ---
 
 ## Reviewers
 
-Each reviewer has the name of a Forerunner monitor. The transcript shows the
-role of the reviewer next to its name.
+A review runs three roles: `finder` (looks for bugs), `verifier` (votes on
+one finding) and `security-reviewer` (checks the trust boundaries). The
+refactor audit runs the same three roles on an area as it stands. The
+transcript shows each agent's persona name, role and model, for example
+`Ashina no Tengu · finder (sonnet/high) — Ruby app/`.
 
 | Agent | Checks | Plugin |
 |---|---|---|
-| `05-032-mendicant-bias` | The plan, before Claude writes code | `mochi` |
-| `001-shamed-instrument` | Correctness, tests and hygiene in one quick pass, for a small area | `mochi` |
-| `117649-despondent-pyre` | Correctness: logic, error paths and security | `mochi` |
-| `049-abject-testament` | Tests: the most protection for the lowest cost | `mochi` |
-| `2401-penitent-tangent` | Hygiene: dead code, comments that do not agree with the code, and rename leftovers | `mochi` |
-| `031-exuberant-witness` | Data: indexes, statement timeouts, query fan-out and migrations | `mochi` |
-| `859-static-carillon` | Accessibility of all markup, when no stack plugin reviews it | `mochi` |
-| `343-guilty-spark` | React, Fluent UI and Griffel conventions that lint cannot check | `mochi-react` |
-| `000-tragic-solitude` | Accessibility problems that lint cannot find | `mochi-react` |
-| `686-ebullient-prism` | Slices, domain model, layers and tests in FastAPI services | `mochi-python` |
-| `295-harken-watch` | The API contract: breaking changes, errors, pagination and OpenAPI | `mochi-python` |
+| `finder` | Bugs in one area: logic, error paths, async state, copied flaws, false claims | `mochi` |
+| `verifier` | One finding: confirms or refutes it against the code | `mochi` |
+| `security-reviewer` | Trust boundaries: input, owner checks, secrets, paths, URLs and queries built from input | `mochi` |
+| `bar-raiser` | The plan, before Claude writes code | `mochi` |
+
+A review gives its finders the checklist items that the diff triggers,
+from `checklist/items.json` in `mochi` and in each stack plugin: tests,
+data, performance, false claims and dead code that looks wired, and
+accessibility in `mochi`; Fluent accessibility and React conventions in
+`mochi-react`; FastAPI conventions and the API contract in `mochi-python`.
+A stack item replaces the generic item it names.
 
 ---
 
@@ -214,7 +277,7 @@ priority:
 
 1. The `CLAUDE.md` of your project.
 2. The stack plugin.
-3. The [mochi principles](plugins/mochi/principles.md).
+3. The [mochi principles](plugins/mochi/principles/).
 
 Claude uses the current code only for consistency, and never as the quality
 standard. When two sources do not agree, Claude tells you and asks for a
@@ -229,10 +292,13 @@ decision.
 .claude/                settings.json: draws the skill map again after Claude writes or edits a file in plugins/
 .claude-plugin/         marketplace.json: the three plugins of the negima-mochi marketplace
 plugins/                one folder for each plugin: mochi, mochi-react, mochi-python
-  mochi/principles.md   the working principles at the start of each session
+  mochi/principles/     the working principles, one file for each reader: core, code, writing
+  mochi/workflow.md     how the main session runs the workflows
+  mochi/contract/       the role contract: its spec and its JSON schemas
+  mochi/roles.json      each role of the plugin, with its model and effort
   */skills/             one workflow or convention in each folder, as a SKILL.md
-  */agents/             the reviewers
-  */hooks/, */scripts/  hooks.json and its Node scripts: they load conventions, run lint and
+  */agents/             the reviewers, and the builder that writes each slice
+  */hooks/, */scripts/  hooks.json and its Node scripts, and the role contract scripts: they load conventions, run lint and
                         verification, check new dependencies and show the session banner
   */presets/            the lint presets of a stack plugin, which /mochi:setup-project adds
   */evals/              claude plugin eval cases, each with a fixture.sh and graders
@@ -277,8 +343,12 @@ update the skill map and run the eval suite.
 
 ## Credits
 
-- **Reviewer names**: the Forerunner monitors of Halo. Halo is a trademark of
-  Microsoft. This project has no affiliation with Microsoft.
+- **Persona packs**: `sekiro` names the roles after characters of
+  Sekiro: Shadows Die Twice, a trademark of FromSoftware, Inc. `halo` uses
+  the Forerunner monitors and AIs of Halo, a trademark of Microsoft.
+  `sao-alicization` uses characters of Sword Art Online: Alicization, a
+  work of Reki Kawahara published by KADOKAWA. This project has no
+  affiliation with any of them.
 - **Commit messages**: [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
 - **Skill layout**: the [Agent Skills specification](https://agentskills.io/specification).
 - **FastAPI domain model**: based on *Architecture Patterns with Python* by Harry

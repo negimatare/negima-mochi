@@ -52,3 +52,7 @@ test("rejects an impossible date and a reversed range", () => {
 });
 X
 git add -A && git commit -q -m "feat: validate date ranges"
+
+# The graders read the file the model writes, named with today's date, through .eval/.
+d=$(date +%Y%m%d) && mkdir -p .eval && echo '.eval/' >> .git/info/exclude
+ln -s "../.mochi/reviews/REV-$d-date-range.md" .eval/review.md

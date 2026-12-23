@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '\[x\][^\n]*(🔴 Critical|🟠 High)\??\s+src/discount\.ts:'
+pattern: '\[x\][^\n]*Important(?: \(security\))?\s+src/discount\.ts:'
 target:
   source: file
   path: .eval/review.md

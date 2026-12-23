@@ -8,17 +8,17 @@
     {
       "name": "mochi",
       "source": "./plugins/mochi",
-      "description": "Language-agnostic working principles, the /mochi:* workflows, generic reviewers, and the dependency policy"
+      "description": "Language-agnostic working principles, the /mochi:* workflows, the review roles and checklist items, and the dependency policy"
     },
     {
       "name": "mochi-react",
       "source": "./plugins/mochi-react",
-      "description": "React + Fluent UI v9 + Griffel conventions, stack reviewers, and lint/verify/skill-injection hooks; no commands of its own, it extends /mochi:*"
+      "description": "React + Fluent UI v9 + Griffel conventions, review checklist items, and lint/verify/skill-injection hooks; no commands of its own, it extends /mochi:*"
     },
     {
       "name": "mochi-python",
       "source": "./plugins/mochi-python",
-      "description": "FastAPI conventions (vertical slices with Cosmic Python inside, REST, OpenAPI), stack reviewers, and lint/verify/skill-injection hooks; no commands of its own, it extends /mochi:*"
+      "description": "FastAPI conventions (vertical slices with Cosmic Python inside, REST, OpenAPI), review checklist items, and lint/verify/skill-injection hooks; no commands of its own, it extends /mochi:*"
     }
   ]
 }

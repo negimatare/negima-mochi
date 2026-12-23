@@ -14,7 +14,7 @@ test("counts the items", async () => {
     strictEqual(itemCount([5, 5, 5]), 3);
 });
 X
-mkdir -p .plans
-echo '# Item count' > .plans/20261102-item-count.md
+mkdir -p .mochi/plans
+echo '# Item count' > .mochi/plans/20261102-item-count.md
 echo 'try itemCount([])' > scratch.txt
 finish_shop

@@ -5,8 +5,21 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cat \"${CLAUDE_PLUGIN_ROOT}\"/principles.md"
-          },
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}\"/scripts/state-layout.mjs"
+          }
+        ]
+      },
+      {
+        "matcher": "startup|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"${CLAUDE_PLUGIN_ROOT}\" && cat principles/core.md principles/code.md principles/writing.md workflow.md"
+          }
+        ]
+      },
+      {
+        "hooks": [
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}\"/scripts/autonomous.mjs"
@@ -14,7 +27,15 @@
         ]
       },
       {
-        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}\"/scripts/persona.mjs env"
+          }
+        ]
+      },
+      {
+        "matcher": "startup|clear",
         "hooks": [
           {
             "type": "command",
@@ -34,6 +55,24 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}\"/scripts/guard-git.mjs"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}\"/scripts/guard-roles.mjs"
+          }
+        ]
+      },
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}\"/scripts/gate-forked-roles.mjs"
           }
         ]
       }

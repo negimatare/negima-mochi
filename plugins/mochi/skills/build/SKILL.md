@@ -1,46 +1,64 @@
 ---
 name: build
-description: Take a change from request (or from an approved plan file in .plans/) to a pushed feature branch in one flow — plan (when the change needs one and has none), implement slice by slice (test first, tidy, commit, push), then review area by area and fix — stopping for the user only to approve the plan, to choose whether to review in a fresh session, and to pick which findings to fix. Never pushes the default branch or opens the pull request. Use when the user asks to build, implement, or ship a feature or change end to end.
-argument-hint: "[what to build, or a .plans/ file path, plus anything already decided]"
+description: Take a change from request (or from an approved plan file in .mochi/plans/) to a pushed feature branch in one flow — plan (when the change needs one and has none), implement slice by slice (test first, tidy, commit, push), then review in one round over all areas and fix — stopping for the user only to approve the plan and to pick which findings to fix. Never pushes the default branch or opens the pull request. Use when the user asks to build, implement, or ship a feature or change end to end.
+argument-hint: "[what to build, or a .mochi/plans/ file path, plus anything already decided]"
 disable-model-invocation: true
+allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/builder-model.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/findings-file.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs *), Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/persona.mjs *)
 ---
 
 # Build
 
 The user's request: `$ARGUMENTS`
 
-Run the steps in order. The `plan`, `tidy`, and `commit` skills run with the
-Skill tool. The user can skip a step by saying so in the request.
+Run the steps in order. The `plan`, `tidy`, `commit` and `review` skills run
+with the Skill tool, and the `builder` agent with the Agent tool. The user can
+skip a step by saying so in the request.
 
 ## 1. Plan — or say why not
 
-When the request names a plan file in `.plans/`, written by an earlier build
-or by `/mochi:refactor` and approved by the user: read it, skip planning, and
-go to step 2. A plan path that does not exist goes back to the user. A plan
-with more than six slices, or whose slice estimates add up to more than about
-400 lines, is too big for one pull request to review well, and
-one whose slices must reach production at different times (its Risks name a
-deploy order between deployables that do not deploy together, a migration
-that must land first, or a clean-up that waits for every client) cannot
-keep that order in one pull request. Say which applies, suggest
-`/mochi:split <plan path>`, and build it whole only when the user says so.
+First run `node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --start` and keep the time it prints: the cost line at the end counts the agents started since then.
 
-A plan split by `/mochi:split` is an index of parts: send the user to its
-parts, built one at a time. A part that says `Build after part <n>` waits for
-that part's pull request to be merged. Its branch ends in that part's file
-name; check with `gh pr view <branch> --json state`, which also sees squash
-merges, and ask the user when `gh` cannot tell. Not merged: stop and say so.
-Merged: the code under this part has changed, so challenge it again: launch
-the bar-raiser on it as the `plan` skill's step 4 does
-(`${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md`), and wait for the user to
-approve it before step 2.
+When the request names a plan file in `.mochi/plans/`, written by an earlier build
+or by `/mochi:refactor` and approved by the user, skip planning. A plan path
+under the old `.plans/` folder that no longer exists is read from
+`.mochi/plans/` with the same name, and so is a part path that an index
+lists: mochi moves the old folder there. Any other plan path that does not
+exist goes back to the user. Before anything else, run
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/plan-size.mjs <plan path>`, on this plan
+and on a plan that the `plan` skill writes below. Its JSON decides:
 
-A part that says `Stacked on part <n>` is built on part n's branch, found the
-same way. Part n's pull request is merged: build this part as above, from the
-default branch. Part n's branch is not pushed: stop and say part n comes first.
-Otherwise this part's **base** is part n's branch: `git fetch`, switch to it,
-and pull. Then launch the bar-raiser on this part and wait for the user's
-approval, as above.
+- `kind: "index"`: `/mochi:split` made it an index of parts. Send the user to
+  its `parts`, built one at a time.
+- `split: true`: the plan is too big for one pull request to review well
+  (`slices`, `lines`), or its Ships line names an order that one pull
+  request cannot keep (`ships`). Say which of its `reasons` applies, suggest
+  `/mochi:split <plan path>`, and build it whole only when the user says so.
+- `ask: "ships"`: the plan has no Ships line, and nothing else splits it.
+  Ask the user once whether a slice must reach production at another time
+  than the others. Write the answer into the plan as the first item of
+  `## Risks and open questions`, `- Ships: together` or what must reach
+  production first, and run the script again.
+- `kind: "part"`: the checks below come first. Then go to step 2, as for a
+  `kind: "plan"`.
+
+A part with `Build after part <n>` or `Stacked on part <n>` under its title
+calls the stacker: run
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs stacker --run <plan id> --head "$(git rev-parse HEAD)" --base <default branch> --repo "$(git rev-parse --show-toplevel)" --stdin`
+with `{ "params": { "command": "status", "part": "<this plan>" } }` (and
+`"merged"` when the request says whether part n is merged) in a quoted
+heredoc, run the `stacker` skill with the folder it prints, then
+`${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <folder>`. Read
+`result.json`: `FAILED` or a failed check, show the error and stop;
+`NEEDS-INFO` or `merged: null`, ask, then write a new request.
+
+- `order: "after"`, not merged: stop and say so. A `wait` event (such as
+  `every mobile client has upgraded`): ask once whether it holds. If not, stop.
+- `order: "stacked"`, merged: build from the default branch. Not `pushed`:
+  stop, part n comes first. Else the **base** is `branch`: switch, pull.
+
+The code under the part has changed: challenge it again with the bar-raiser
+as the `plan` skill's step 4 does (`${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md`),
+and wait for the user's approval before step 2.
 
 Otherwise, run the `plan` skill when the request asks for a plan or names
 one, the change touches more than one place, the design is not obvious, or
@@ -50,101 +68,162 @@ code, the one or two behaviours that prove it works, and go on: they form a
 single slice.
 
 The plan's hand-over is the **first stop**: wait for the user to approve the
-plan. End the hand-over by offering a fresh start: approve here, or run
-`/clear` and then the command you give in full, which builds it without the
-planning in context — `/mochi:build .plans/<date>-<slug>.md`, followed by
-anything the request decided for the build, such as a step to skip. When the
-hand-over suggests `/mochi:split`, offer `/mochi:split .plans/<date>-<slug>.md`
-instead. The same command resumes it in a later session. In autonomous
-mode, when the bar-raiser gave no `must`, say so, skip the offer, and go on
-to step 2; a `must` still stops. The same holds for the approval of a part,
-above.
+plan, then go on to step 2. When the hand-over suggests `/mochi:split`, give
+`/mochi:split .mochi/plans/<date>-<slug>.md`. Only when the user stops here, give
+the command that resumes the build in a later session:
+`/mochi:build .mochi/plans/<date>-<slug>.md`, with anything the request decided for
+the build, such as a step to skip. In autonomous mode, when the bar-raiser
+gave no `must`, say so and go on to step 2; a `must` still stops. The same
+holds for the approval of a part, above.
 
 ## 2. Implement slice by slice
 
-Take the slices in the plan's order. For each one:
+The `builder` agent changes the code, one slice at a time, as a role of the
+mochi role contract (`${CLAUDE_PLUGIN_ROOT}/contract/role-contract.md`,
+section 10): it starts with only what its request names, and it never
+commits. The tidier and the committer, which the `tidy` and `commit` skills
+call, read the change after it. In this step, read only the plan, the
+`request.json` and `result.json` of the step folders, and the output of the
+scripts and of git status. Open no source or test file, run no `git diff`,
+and do not check a fact of the plan yourself: a fact that looks wrong is the
+builder's to report, as `plan-broken`. Take the slices in the plan's order.
+For each one:
 
-1. **Test first.** Write the slice's failing tests. Run them and confirm they
-   fail **because the behaviour is missing**, with a message that says so; a
-   failure from a typo, an import, or a missing fixture does not count.
-   In a refactor plan (one whose Acceptance says behaviour must not change)
-   nothing is missing: write the pinning tests the slice lists that do not
-   exist yet, and confirm they **pass on the current code** before changing
-   it.
-2. **Code.** Write the code that makes them pass, following the plan.
-   Pinning tests pass without edits. When `.plans/<date>-<slug>.view.json`
-   has screens, the UI matches their `after` views and reuses the components
-   they name.
-3. **Verify.** Run the project's verification commands from its `CLAUDE.md`,
-   all passing. On the last slice that changes the UI or how the app
-   starts (its entry point, its startup config or wiring), also run the
-   `## Runtime check` command of that `CLAUDE.md`, when it has one, with
-   `OUT="$TMPDIR/runtime-<slug>"`. Read the log, look at the screenshots
-   of the screens the change touches, and say in one line what they show.
-   A failing exit, an error in the log, or a screen that shows the change
-   wrong fails the slice. When the driver cannot reach the changed state
-   (an error state, a dialog, a hover), say so in one line; that does not
-   fail the slice, and the driver is not changed to reach it.
-4. **Tidy.** Run the `tidy` skill with the plan path. If it stops to ask
-   about a cross-subsystem refactor, that question goes to the user before
-   continuing.
-5. **Commit and push.** Run the `commit` skill with "slice <n>: <slice>;
-   push". The slice becomes one commit on the feature branch. Do not create
-   or switch branches yourself: on the default branch, the first commit
-   creates the feature branch with the name `commit` gives it. For a
-   stacked part, add "; stacked on <base>", so that the first commit creates
-   this part's branch from the base and leaves the base alone.
+1. **Check the tree.** Run `git status --porcelain --untracked-files=all`.
+   A path outside `.mochi/plans/`, `.mochi/reviews/` and `.mochi/` (local changes before
+   the first slice, or a file that a commit left out) makes the builder
+   stop with `FAILED`. Name the paths and ask the user: commit them first
+   with the `commit` skill, or stop.
+2. **Request.** For the files that the plan names for the slice (its
+   Approach; the repository root when it names none), run
+   `node ${CLAUDE_PLUGIN_ROOT}/scripts/pick-standards.mjs <files>` and
+   `node ${CLAUDE_PLUGIN_ROOT}/scripts/verification-commands.mjs <files>`.
+   An empty `verify` (the `CLAUDE.md` has no `bash` block under
+   `## Verification`): take the commands that its Verification section names
+   in words or a list; when it names none, say so once, and the builder runs
+   only the slice's tests. Run
+   `node ${CLAUDE_PLUGIN_ROOT}/scripts/builder-model.mjs '${user_config.build_model}'`:
+   it prints the builder's `spec`, `model` and `effort` from the user's
+   `build_model` setting, and `next`, the step above. Then run:
 
-Throughout: do not change a test to make it pass without saying which and
-why. If the plan turns out wrong (a fact does not hold, a step does not work),
-stop and tell the user what broke and what you propose. Do not silently build
-something else.
+   ```bash
+   node ${CLAUDE_PLUGIN_ROOT}/scripts/role-step.mjs builder --run <plan id> --head "$(git rev-parse HEAD)" --base <base> --repo "$(git rev-parse --show-toplevel)" --model <spec> --stdin <<'JSON'
+   { "inputs": { ... }, "params": { ... } }
+   JSON
+   ```
+
+   - `<plan id>`: the plan's file name without `.md`; without a plan,
+     today's date and a slug of the change, as `commit` names its run
+     (`20261105-member-discount`). `<base>`: the default branch
+     (`node ${CLAUDE_PLUGIN_ROOT}/scripts/default-branch.mjs`), or a
+     stacked part's base.
+   - `inputs`: `standards` (the first script's list), `plan` when there is
+     one, `view` when `.mochi/plans/<date>-<slug>.view.json` exists, and `prior`:
+     the `result.json` of each earlier builder step of the run.
+   - `params`: `mode: "slice"`; `slice`: `{ "n", "title", "behaviours" }`
+     from the plan (in a refactor plan, the behaviours that must not
+     change, with their pinning tests); without a plan, slice 1 with the
+     behaviours of step 1 and a `why` from the user's request;
+     `tests: "write-first"`; `verify`;
+     `runtime`, the second script's `runtime`, only on the last slice that
+     changes the UI or how the app starts (its entry point, its startup
+     config or wiring); `attempts: 3`.
+3. **Build.** Launch the agent with `subagent_type` set to `mochi:builder`,
+   the task description `builder — slice <n>`, and the step folder as its
+   prompt, and the `model` and `effort` that builder-model.mjs printed,
+   also on a session of another model. When it replies, run
+   `node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <step folder>`
+   and read `result.json`, not the reply. A check that fails counts as
+   `FAILED`.
+4. **Act on the status.**
+   - `DONE`, `IMPLEMENTED`: say its summary and each of its `drifts` in one
+     line. Go on to the tidy.
+   - `DONE`, `ALREADY-WORKS`: say that the slice already works, with its
+     evidence; no tidy and no commit for this slice. Go on to the next.
+   - `ESCALATE` or `NEEDS-INFO`: stop, and give the user the reason or the
+     questions, and the step folder's `changes.patch` when it has one: it
+     keeps the builder's work. `plan-broken`: what broke and what you
+     propose; never build something else quietly. On `needs-judgment`,
+     when `next` is not null, also offer to retry the slice one step up.
+     Then, by the user's answer: a new request for the same slice, with
+     `answers`, `resume` (only when there is a patch) and the escalated
+     `result.json` in `prior`, on the same model, or one step up for a
+     retry, with
+     `node ${CLAUDE_PLUGIN_ROOT}/scripts/builder-model.mjs '${user_config.build_model}' --from <the escalated step's spec>`
+     for its `--model`, `model` and `effort`; the next slice goes back to
+     the setting's model; or the user takes the slice over: apply the patch with
+     `git apply --binary` when there is one, and when the user says that
+     the slice is done, go on to its tidy and commit, without `verified`;
+     or the build stops.
+   - `FAILED`: show the error and stop.
+5. **Tidy.** Run the `tidy` skill with the plan path. It asks the user about
+   each refactor that crosses subsystems; keep the ones that the user
+   declines for the hand-over. An approved one adds a second tidier step to
+   the slice. Then, for the last tidier step of the slice, run
+   `node ${CLAUDE_PLUGIN_ROOT}/scripts/role-result-check.mjs <step folder>`
+   and read its `result.json`. A failed check, or a status other than
+   `DONE`, stops the build until the user answers: a new tidy, no tidy for
+   this slice, or stop. With no tidy, go on to the commit.
+6. **Commit and push.** Run `git status --porcelain --untracked-files=all`.
+   The scope is each path that it lists (both paths of a rename), without
+   `.mochi/plans/`, `.mochi/reviews/` and `.mochi/`. A path that is in no `changed` of
+   the slice (the builder's and that of each tidier step) stops the build:
+   name it, and ask the user. A slice that the user took over has no such
+   check. Then run the
+   `commit` skill with "slice <n>: <slice>; scope: <paths>; push; why: <the
+   result's why>; verified: <step folder>". The slice becomes one commit on
+   the feature branch. Do not create or switch branches yourself: on the
+   default branch, the first commit creates the feature branch with the name
+   `commit` gives it. For a stacked part, add "; stacked on <base>": the
+   first commit then branches from the base and leaves it alone.
+
+Keep each builder's `drifts`, `follow-ups` and the tests it added for the
+hand-over.
 
 ## 3. Review and fix
 
-**First, offer a fresh session.** With more than one slice built, the
-slices fill the context the review would carry. Unless the request already
-says to review here, stop after the last slice. Give step 4's hand-over
-first, all but what the review will change, and mark the audit candidates
-there, since a fresh session will not come back to it. Then ask in one
-question: review here, or run `/clear` and then the command you give in
-full — `/mochi:review <branch>`, with `against <base>` for a stacked part,
-`for a build of <plan path>`, `the tidy skill ran on every slice` when it
-did, and `commit and push each area's fixes`. Give the command after it
-too: `/mochi:pr`, or `/mochi:pr <base>` for a stacked part. Wait for the
-answer before reviewing. In autonomous mode, review here without asking.
-
-To review here, run `/mochi:review` on the feature branch, with
-`for a build of <plan path>`: a fix for code of the part below then stays
-on this part. When the `tidy` skill ran on every slice, tell it so; not
-when the user skipped it. For a stacked part, review it against its base,
-so that the review sees only this part.
-Its report for each area is the **second stop**: the user picks which
-findings to fix. Fix those, rerun the verification commands, run the
-`commit` skill with "review fixes; push", and move to the next area when
-the user says so. In autonomous mode, pass `autonomous` to the review: after
-each area's fixes of its Critical and High findings, rerun the verification
-commands, run the `commit` skill with "review fixes; push", and go on to the
-next area without a stop. These pushes go to the feature branch, as each
-slice's push does.
+After the last slice, go on in this session: run `/mochi:review` with
+`<branch> for a build of <plan path>; the tidy skill ran on every slice; push`.
+Leave out the tidy phrase when the user skipped a tidy, or chose no tidy
+for a slice. When the user's request asks for a deep review, add `; deep`:
+otherwise the review stays within the user's `review_depth` setting, and
+says in one line when a sensitive path would have made it deeper. For a
+stacked part, add `against <base>` after the branch: the review sees only
+this part. The review runs one round over all areas. Its report is the **second stop**: the user picks which findings to
+fix, and the review fixes them in its fix round, as a slice is built: the
+builder in fix mode, the tidier and the committer, which verifies, commits
+and pushes each round. Run no verification or commit of your own after
+it. In autonomous mode, pass `autonomous` to the review: it fixes the
+Important findings without a stop. These pushes go to the feature branch,
+as each slice's push does.
 
 ## 4. Hand over
 
-When step 3 already gave this hand-over before the review, report only what
-the review changed, the findings left open, and the next step. Otherwise
-report, briefly:
+Report, briefly:
 
 - what was built, against the plan's Acceptance;
 - the feature branch and its commits, all pushed;
 - the tests added, and the verification commands with their results;
+- the builders' drifts from the plan, and their follow-ups, proposed as
+  issues and not done, with the slices whose tidy had crossing refactors
+  that the user declined;
 - what the tidy steps and the review changed, and the findings left open;
 - manual checks the project's `CLAUDE.md` requires (for example a two-client
   smoke test), still to do;
 - the next step: `/mochi:pr` opens the pull request; for a stacked part,
   `/mochi:pr <base>`, so that it targets the part below.
 
-When the plan names a refactor audit file in `.reviews/`, mark the candidates
-it implemented as done there.
+When the plan names a refactor audit file in `.mochi/reviews/`, mark each
+candidate it implemented as done with
+`node ${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/findings-file.mjs mark --kind audit --id <area-slug> <R-n> --state done`,
+where `<area-slug>` is the part of the file name after its date, then run
+its `render`.
 
-Remind the user that the plan's files in `.plans/` are deleted once the change
+Remind the user that the plan's files in `.mochi/plans/` are deleted once the change
 is merged.
+
+End the hand-over with the line that
+`node ${CLAUDE_PLUGIN_ROOT}/scripts/cost-line.mjs --repo "$(git rev-parse --show-toplevel)" --since <start time> --depth <depth>`
+prints, with the review's depth, `--capped <capped>` when its
+select-reviewers gave one, and `--also bar-raiser=opus` when the `plan`
+skill ran in this build.

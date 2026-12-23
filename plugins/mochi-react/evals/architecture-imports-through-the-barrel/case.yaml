@@ -1,4 +1,0 @@
-schema_version: "1.1"
-name: architecture-imports-through-the-barrel
-context:
-  scaffold_script: fixture.sh

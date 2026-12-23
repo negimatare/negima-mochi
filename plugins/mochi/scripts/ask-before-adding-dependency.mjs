@@ -43,7 +43,7 @@ process.stdout.write(
       hookEventName: 'PreToolUse',
       permissionDecision: 'ask',
       permissionDecisionReason:
-        'Adding or upgrading a dependency. Follow the mochi dependencies skill first: prefer what the project already uses, avoid versions published in the last few days, check install scripts, then review the lockfile diff.',
+        'Adding or upgrading a dependency. Follow the mochi dependencies skill first: prefer what the project already uses, use a version published at least 7 days ago, check install scripts, then review the lockfile diff.',
     },
   }),
 );

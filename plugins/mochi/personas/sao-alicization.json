@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "id": "sao-alicization",
+  "title": "Sword Art Online: Alicization",
+  "credit": "Sword Art Online is a work of Reki Kawahara, published by KADOKAWA. No affiliation.",
+  "accent": "#be8a14",
+  "roles": {
+    "bar-raiser": { "name": "Fanatio Synthesis Two", "tagline": "My light goes straight through a weak plan." },
+    "builder": { "name": "Sadore", "tagline": "Good steel takes patience. So does code." },
+    "finder": { "name": "Fizel Synthesis Twenty-Nine", "tagline": "Found one! And another. And another!" },
+    "verifier": { "name": "Deusolbert Synthesis Seven", "tagline": "One arrow for each claim. I do not miss." },
+    "security-reviewer": { "name": "Sheyta Synthesis Twelve", "tagline": "If it can be cut, I will find where." },
+    "tidier": { "name": "Selka Zuberg", "tagline": "A little care, and it is clean again." },
+    "committer": { "name": "Tiese Schtrinen", "tagline": "Everything in order, and ready to file!" },
+    "pr-writer": { "name": "Ronie Arabel", "tagline": "I wrote it all down for you." },
+    "stacker": { "name": "Renly Synthesis Twenty-Seven", "tagline": "Two blades, one flight. Keep them level." },
+    "intake": { "name": "Alice Synthesis Thirty", "tagline": "State your purpose, and I will answer." },
+    "test-author": { "name": "Sortiliena Serlut", "tagline": "Show me your form. Now once more." },
+    "approver": { "name": "Bercouli Synthesis One", "tagline": "I have seen where this leads. Go on." },
+    "scout": { "name": "Charlotte", "tagline": "Small, quiet, and already looking." },
+    "synthesizer": { "name": "Cardinal", "tagline": "I have read all of it. Here is the answer." },
+    "spec-writer": { "name": "Kirito", "tagline": "I know how this should play out. Listen." }
+  }
+}

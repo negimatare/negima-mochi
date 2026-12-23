@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "result.json: what a role returns",
+  "type": "object",
+  "required": ["contract", "role", "step", "head", "status", "verdict", "summary", "outputs", "evidence", "questions", "escalation"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": { "const": 1 },
+    "role": { "type": "string", "minLength": 1 },
+    "step": { "type": "string", "minLength": 1 },
+    "head": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+    "status": { "enum": ["DONE", "NEEDS-INFO", "ESCALATE", "FAILED"] },
+    "verdict": { "description": "One of the role's verdicts when the status is DONE, else null.", "type": ["string", "null"] },
+    "summary": { "type": "string", "minLength": 1 },
+    "outputs": { "type": "object" },
+    "evidence": {
+      "description": "A command with its exit code, or a path:line.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "command": { "type": "string", "minLength": 1 },
+          "exit": { "type": "integer" },
+          "path": { "type": "string", "pattern": ":[0-9]+(-[0-9]+)?$" },
+          "note": { "type": "string" }
+        }
+      }
+    },
+    "questions": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "escalation": {
+      "type": ["object", "null"],
+      "required": ["kind", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["needs-judgment", "test-wrong", "plan-broken", "out-of-scope", "needs-human"] },
+        "reason": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}
