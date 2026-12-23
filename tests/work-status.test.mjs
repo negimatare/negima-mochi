@@ -1,5 +1,6 @@
 // The banner's two status lines, read from scratch repositories.
 import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
 import fs, { mkdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
@@ -78,4 +79,18 @@ test('a detached HEAD, a repository with no commit and a folder with no git give
   assert.deepEqual(workStatus(empty), []);
   sh(empty, COMMIT);
   assert.deepEqual(workStatus(empty), ['Branch main']);
+});
+
+test('git runs with the lazy fetch of a partial clone off', (t) => {
+  const bin = tempDir('work-status-');
+  writeFileSync(join(bin, 'git'), '#!/bin/sh\nprintf "$PWD\\nrefs/heads/lazy-fetch-${GIT_NO_LAZY_FETCH:-on}\\n"\n', { mode: 0o755 });
+  // The same call, to the fake git, with time for it to start on a busy machine.
+  const { execFileSync } = childProcess;
+  const git = t.mock.method(childProcess, 'execFileSync', (file, args, options) => execFileSync(file, args, { ...options, timeout: 30_000, env: { ...options.env, PATH: bin } }));
+  syncBuiltinESMExports();
+  t.after(() => {
+    git.mock.restore();
+    syncBuiltinESMExports();
+  });
+  assert.deepEqual(workStatus(bin), ['Branch lazy-fetch-1']);
 });
