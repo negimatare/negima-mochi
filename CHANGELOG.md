@@ -11,150 +11,176 @@ Each release has a section for each plugin that changed. **For contributors**
 lists the work on the kit itself, which does not change the installed
 plugins.
 
-## 1.6.0 — unreleased
+## 1.6.0 — 2026-12-23
 
-`/mochi:build` now runs a whole change in one session: the main session
-only coordinates, and a role does each heavy step.
+`/mochi:build` and `/mochi:review` now work through roles: each heavy step
+runs in its own context, on a model that fits it, and the main session only
+coordinates. The review is new: finders look for bugs, and verifiers vote on
+what they find before you see it.
 
 ### Update
 
-- **The bar-raiser agent is now `mochi:bar-raiser`.** A `CLAUDE.md`, a
-  prompt or a setting that names `mochi:05-032-mendicant-bias` must use the
-  new name.
+- **Change the agent names that you use.** This is for a `CLAUDE.md`, a prompt
+  or a setting that names an agent of mochi. `mochi:05-032-mendicant-bias` is
+  now `mochi:bar-raiser`. Ten reviewers are gone, and `/mochi:review` does
+  their work with its new roles and a checklist. In `mochi`:
+  `001-shamed-instrument` (quick), `117649-despondent-pyre` (correctness),
+  `049-abject-testament` (tests), `2401-penitent-tangent` (hygiene),
+  `031-exuberant-witness` (data) and `859-static-carillon` (accessibility). In
+  `mochi-react`: `343-guilty-spark` (conventions) and `000-tragic-solitude`
+  (accessibility). In `mochi-python`: `686-ebullient-prism` (conventions) and
+  `295-harken-watch` (API contract).
+- **Finish your open reviews and refactor audits first.** This version does not
+  continue a findings file or an audit file of 1.5.1: it starts a new one. The
+  old file stays in `.mochi/reviews/`, where you can read it.
+- **Take `.plans/` and `.reviews/` out of git, if git tracks them.** Mochi now
+  keeps its files in `.mochi/` and moves the two folders there by itself, but
+  not a folder that git tracks. Run `git rm -r --cached .plans .reviews` with
+  the folders that you have, commit, and start a new session.
+- **Rename a skill of your project that is called `committer`, `tidier`,
+  `pr-writer` or `stacker`.** Mochi has roles with these names, and a hook
+  blocks a call to one that has no request from mochi.
 
 ### mochi plugin
 
-- **Persona packs name the roles.** Each agent launch, the findings file
-  and the last line of a flow show a name next to each role, for example
-  `Ashina no Tengu · finder`. The new `persona_pack` option picks the pack:
-  `sekiro` (the default), `halo`, `sao-alicization`, or `none` for bare
-  role IDs. Your own packs go in `~/.config/negimatare/personas/`. A name
-  is for display only, so a role works the same in every pack.
-- **The session banner shows a persona and where you are.** A new session
-  greets you with a random role of your pack and its tagline, then the
-  branch, and the plan and slice that a build is at. The bottom border tells
-  you when a newer release is out. Before, the banner quoted reviewers that
-  the kit no longer has. In your own pack, a `tagline` for each role and an
-  `accent` colour are optional.
-
-- **No `/clear` offers in a build.** The build goes on after you approve the
-  plan, and after the last slice it reviews in the same session. It gives
-  `/mochi:build <plan path>` only when you stop, to resume later. The one
-  hand-over comes at the end.
-- **Each slice is tidied by the tidier role.** The tidier runs on Sonnet in
-  its own context, and the `tidy` skill coordinates it. A tidy that crosses
-  subsystems still asks you first; the build lists the ones that you decline
-  as follow-ups.
-- **Each slice is committed with a scope from git.** The build gives
-  `commit` the paths that git shows as changed. A path that neither the
-  builder nor the tidier changed stops the build. With a scope, `commit`
-  reads no diff: the committer writes the message.
-- **A script decides when a plan is too big.** `plan-size.mjs` counts the
-  slices and the estimated lines, and reads the plan's new Ships line,
-  where the planner records whether the slices reach production together.
-  A plan without the line makes the build ask you once, unless the plan
-  already needs a split. A part that also waits for an event, for example
-  a client upgrade, makes the build ask you once whether it happened.
-- **A plan splits above about 650 lines, not 400.** Build and plan suggest
-  `/mochi:split` when the slices' estimates add up to more than 650 lines.
-  The limit of six slices and the Ships line stay as they were.
-- **A review checks the change against its spec.** `/mochi:review` reads the
-  ticket, URL or file that you name, or what the pull request links, and
-  says for each requirement whether it is met, missing or different. A
-  requirement that is not met is a finding, also when no file is to blame.
-  The check is one more agent, and only when there is a spec.
-- **A review of a colleague's pull request looks at conventions.** A finding
-  can now say that the change breaks a rule in your `CLAUDE.md`, or a pattern
-  that the codebase clearly follows. It cites the rule or two examples, and
-  at most 2 nits of this kind come on top of the usual 3.
-- **Claude can edit a colleague's pull request when you ask.** It fixes and
-  commits the findings that you pick, and asks one time before it pushes.
-  Before, it refused every edit there.
-- **No question before a colleague's checks.** Lint, typecheck and the tests
-  that prove a finding run as on your own change.
-- **A pull request counts as yours only by its author.** When `gh` cannot say
-  who you are, the review handles it as a colleague's. Before, it took it as
-  yours.
-- **No comment makes GitHub refuse a review.** A script now decides which
-  findings can be inline comments. The others go in the text of the review.
-  A comment also stays on its line when you have fixes that are not pushed.
-- **Review fixes run through the roles.** On your own change, the findings
-  that you pick go to the builder in fix mode, which judges and fixes each
-  one; the tidier and the committer follow, as for a slice. A script records
-  each verdict in the findings file, and a fixed verdict stands only on a
-  commit. In a build, the review's fix round commits and pushes, and the
-  build no longer commits the fixes itself.
-- **A review commits its fixes.** A review that you start yourself now
-  commits each fix round on your branch, without a push. Before, it left
-  the fixes uncommitted.
-- **A fix round starts on a clean tree.** With uncommitted changes, the
-  review asks first, also in autonomous mode: commit them, or stop with the
-  findings open. Before, it fixed on top of them, and on a stacked branch it
-  kept the fix on this part for that reason.
-- **The builder runs on Sonnet by default.** A new `build_model` option sets
-  the model that writes the code, in a build and in a review's fix round:
-  `cheap` (Sonnet at high, the default), `balanced` (Opus at medium) or
-  `thorough` (Opus at high). Before, the builder ran on the session's model,
-  so an Opus session built on Opus; set `balanced` to keep that. The cost
-  line names the builder's model.
-- **A forked role runs only through its coordinator.** A new hook blocks a
-  call to the committer, the tidier or the PR writer skill that has no open
-  request in `.mochi/runs/`, and names the skill to use instead: `commit`,
-  `tidy` or `pr`. A project skill with one of those bare names is held
-  the same way. The hook lets the call through when it cannot check it.
-- **A push that worked does not stop a build.** When git cannot save the
-  upstream of a new branch, the committer checks that the remote has the
-  commit and goes on. It gives you the command that sets the upstream.
-  Before, a build could stop there and ask.
-- **A vote counts only when its result is valid.** The findings file now
-  checks each result itself before it records a finding, a vote or a fix.
-  A verifier whose result is missing or broken casts no vote, and the
-  finding gets another verifier. Before, a review could confirm a finding
-  on a result that had failed its check.
-- **A review does not report plain dead code.** The tidier removes it, so
-  the review leaves it out, also as a nit. Code that looks used but is never
-  reached is still a finding.
-- **A review round can start 16 agents before it asks.** The new
-  `review_agents` option sets the number, from 3 to 40. Above it, the small
-  areas merge first; when they still do not fit, the review asks you. A
-  vote runs in stages, and each stage counts when it starts. Before, a small
-  review could stop to ask because of verifiers that it might never need.
+- **A review votes before it reports.** Finders look for bugs in each area,
+  and a security reviewer checks each area that reaches a trust boundary.
+  Verifiers then check what these roles find against the code, except the nits.
+  A finding that they refute is only one line in the report. A finding is now
+  Important, a Nit or Pre-existing, in place of the four grades from Critical
+  to Minor. An open Important finding blocks the merge.
+- **A review runs all areas in one round.** Before, it stopped after each area.
+  After your fixes, a later round looks only at what changed, and there are at
+  most three rounds.
+- **Reviews are cheap by default.** A script picks the depth from the size and
+  the risk of the change: quick, standard or deep. Three new plugin options
+  set the limits. `review_depth` (`standard`) is the deepest review that starts
+  without your request. `review_models` (`cheap`) runs the finders and the
+  verifiers on Sonnet, and only the security reviewer on Opus. `review_agents`
+  (16) is the number of agents that one round can start before it asks you.
+- **A `REVIEW.md` tells the review what matters.** `/mochi:setup-project`
+  drafts it at the root of the repository, after you agree: what a mistake
+  costs in each area, the files to skip, and the paths where each change gets
+  the deepest review that `review_depth` allows. It applies when it is on the
+  base branch.
+- **A review checks the change against its spec.** It reads the ticket, URL or
+  file that you name, or what the pull request links, and says for each
+  requirement whether it is met, missing or different. A requirement that is
+  not met is a finding.
+- **A review of a colleague's pull request does more.** It also looks for
+  changes that break a rule of your `CLAUDE.md` or a clear pattern of the
+  codebase. It runs lint and typecheck without a question. When you ask, Claude
+  fixes and commits findings there, and asks before it pushes. Before, it
+  refused each edit. When `gh` cannot say who you are, the pull request now
+  counts as a colleague's, not as yours.
+- **Findings go on the pull request as inline comments.** Before, one comment
+  held them all. A finding on a line that the diff does not show goes in the
+  text of the review.
+- **A fix round builds and commits.** The builder judges and fixes the findings
+  that you pick, the tidier and the committer follow, and the findings file
+  keeps each verdict. A review that you start yourself now commits the fixes on
+  your branch, without a push. Before, it left them uncommitted. The round
+  needs a clean tree: with uncommitted changes, it asks you first.
+- **A review leaves plain dead code to the tidy step.** Code that looks used
+  but is never reached is still a finding.
+- **A build runs in one session.** A builder writes each slice test first, a
+  tidier on Sonnet tidies it, and a committer commits it. The main session
+  reads the plan and the results, not the code, so a build no longer offers
+  `/clear` after the plan and before the review.
+- **The code of a build is written on Sonnet by default.** The new `build_model`
+  option sets the model, in a build and in a fix round: `cheap` (Sonnet at high
+  effort), `balanced` (Opus at medium) or `thorough` (Opus at high). Before,
+  the model of your session wrote the code. Set `balanced` when you want Opus.
+- **A plan can be larger before mochi suggests a split.** The limit is about 650
+  lines, not 400, and still six slices. A plan now has a `Ships:` line, which
+  says whether its slices reach production together. The build asks you one
+  time when an older plan has none.
+- **A committer writes each commit.** It runs on Haiku in its own context,
+  stages only the paths that it gets, and runs your verification commands. A
+  script checks the message: the Conventional Commits format, vague words,
+  emojis, and the attribution lines of your session.
+- **A PR writer writes the title and the body of a pull request.** It runs on
+  Haiku, reads the final diff and the plan, and a script checks both texts. You
+  still approve the draft before `/mochi:pr` posts it.
+- **A script restacks stacked pull requests.** `/mochi:pr`, `/mochi:review` and
+  `/mochi:build` use it, with or without `gh stack`. It changes nothing when
+  another person pushed a commit to the branch, and on a conflict it puts each
+  branch back. Mochi still asks before it pushes a restacked branch.
+- **`/mochi:refactor` audits with the roles of the review.** Finders read the
+  area with a checklist, and verifiers vote on each Important finding before
+  it reaches your list of candidates.
+- **The reviewers cannot change your project.** A hook lets the finders, the
+  verifiers, the security reviewer and the PR writer run only commands that
+  read, and write only in their own folder. A verifier runs your tests in a
+  scratch copy.
+- **Mochi keeps its files in `.mochi/`.** The plans, the findings files and the
+  steps of the roles are there, and the folder ignores itself in git, so you
+  can remove your ignore rules for `.plans/` and `.reviews/`. An old folder
+  moves there when a session starts. A path to an old plan still works in
+  `/mochi:build` and `/mochi:split`.
+- **Persona packs name the roles.** Each agent shows a name next to its role,
+  for example `Ashina no Tengu · finder`. The new `persona_pack` option picks
+  the pack: `sekiro` (the default), `halo`, `sao-alicization`, or `none`. You
+  can add your own in `~/.config/negimatare/personas/`. A name is for display
+  only and changes nothing in the work of a role.
+- **The session banner shows where you are.** It has a persona of your pack, the
+  branch, and the plan and the slice that a build is at. It now also shows
+  after `/clear`.
+- **Each workflow ends with the agents that it ran.** One line gives them by
+  name, role and model, with the depth of the review.
+- **Each role reads only the principles that it needs.** The one file is now
+  three, for all roles, for code and for text. Your session still gets them
+  all, but not a second time when you resume it.
+- **A new dependency must be at least 7 days old.** Before, the policy said
+  "days ago, not hours". Most compromised versions are found within days.
 
 ### mochi-react plugin
 
-- **A Bash command brings the conventions too.** In a session that starts
-  outside the package, for example at the root of a monorepo, a command that
-  names the package or a file in it now adds the conventions, also when the
-  command fails. Before, only the Read, Write and Edit tools did, and Claude
-  often reads and edits through Bash.
-- **ESLint runs on edits made through Bash.** It runs one time for each
-  config folder, on all the files that the command changed. Claude Code must
-  list these files: it does so in auto mode, or with
+- **The review gets checklist items for React and Fluent UI.** They replace the
+  two reviewers of this plugin, and cover the conventions and the
+  accessibility problems that lint cannot find. A finder gets only the items
+  that the diff touches.
+- **A Bash command brings the conventions too.** This is for a session that
+  starts outside the package, for example at the root of a monorepo. A command
+  that names the package or a file in it now adds the conventions, also when
+  the command fails. Before, only the Read, Write and Edit tools did.
+- **ESLint also runs on edits that Claude makes through Bash.** Claude Code must
+  list the changed files: it does so in auto mode, or with
   `"bashEditDiffEnabled": true` in your user settings.
+- **A check output that is cut says so.** Before a turn ends, the hook shows the
+  last 60 lines of a failed check. It now also gives the number of the lines
+  that it cut, and the command that shows them.
 
 ### mochi-python plugin
 
-- **A Bash command brings the conventions too.** In a session that starts
-  outside the package, for example at the root of a monorepo, a command that
-  names the project or a file in it now adds the conventions, also when the
-  command fails. Before, only the Read, Write and Edit tools did, and Claude
-  often reads and edits through Bash.
-- **Ruff runs on edits made through Bash.** It runs one time for each
-  project, on all the files that the command changed. Claude Code must list
-  these files: it does so in auto mode, or with
+- **The review gets checklist items for FastAPI services.** They replace the two
+  reviewers of this plugin, and cover the conventions and the API contract. A
+  finder gets only the items that the diff touches.
+- **A Bash command brings the conventions too.** This is for a session that
+  starts outside the project, for example at the root of a monorepo. A command
+  that names the project or a file in it now adds the conventions, also when
+  the command fails. Before, only the Read, Write and Edit tools did.
+- **Ruff also runs on edits that Claude makes through Bash.** Claude Code must
+  list the changed files: it does so in auto mode, or with
   `"bashEditDiffEnabled": true` in your user settings.
+- **A check output that is cut says so.** Before a turn ends, the hook shows the
+  last 60 lines of a failed check. It now also gives the number of the lines
+  that it cut, and the command that shows them.
 
 ### For contributors
 
-- **The eval observer records the main session's tools.** A hook writes
-  each Read, Edit, Write, Grep, Glob, Bash and Skill call of the main
-  session to the end state, so a grader can check that the build reads no
-  source before the review.
-- **The stack plugins drop 17 of their 30 eval cases.** Claude 5.6 passed each
-  of them two times without the kit. A new case of a stack plugin must fail
-  without the kit. Two graders no longer refuse correct code: a virtualizer in
-  its own hook file, and a language name that `t()` reads in its own language.
-- **The fresh-session review case is gone**, with its behaviour.
+- **A role contract describes how skills call roles.** It is in
+  `plugins/mochi/contract/`, with a JSON schema for each request and result.
+  `roles.json` has the model and the effort of each role.
+- **The evals run on Claude 5.6, and there are fewer of them.** `mochi` keeps 80
+  cases, and only the 12 with the new `opus` tag also run on Opus. The stack
+  plugins keep 13 of 30: Claude passed the others two times without the kit. A
+  new case of a stack plugin must fail without the kit.
+- **A benchmark measures the review.** It is a branch with seeded bugs, in
+  `plugins/mochi/benchmarks/`, and does not run with the evals.
+- **More graders check what a run did.** The eval observer also records the tool
+  calls of the main session, and more graders read the files that the run
+  left, not the form of a command.
 
 ## 1.5.1 — 2026-12-02
 
