@@ -24,12 +24,7 @@
       "bar-raiser",
       "finder",
       "security-reviewer",
-      "verifier",
-      "correctness-reviewer",
-      "test-reviewer",
-      "hygiene-reviewer",
-      "data-reviewer",
-      "markup-a11y-reviewer"
+      "verifier"
     ],
     "hook": [
       "ask-before-adding-dependency",
