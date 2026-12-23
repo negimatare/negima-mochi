@@ -14,6 +14,9 @@ const PLUGINS = fileURLToPath(new URL('../plugins/', import.meta.url));
 // The files that the eval observer writes.
 const OBSERVED = ['.eval/end-state.txt', '.eval/working-files.txt'];
 
+// The trace that a scenario plants for a grader with `target: trace`.
+const TRACE = '.eval/trace.jsonl';
+
 // A YAML scalar as the grader files write it: plain, '…' or "…".
 const scalar = (value) => {
   if (value.startsWith("'")) return value.slice(1, -1).replaceAll("''", "'");
@@ -48,7 +51,8 @@ const applyRegex = (grader, { dir, reply = '' }) => {
     const file = join(dir, target.path);
     if (!existsSync(file)) return false;
     text = readFileSync(file, 'utf8');
-  } else throw new Error(`no test support for target ${JSON.stringify(target)}`);
+  } else if (target === 'trace') text = readFileSync(join(dir, TRACE), 'utf8');
+  else throw new Error(`no test support for target ${JSON.stringify(target)}`);
   const flags = grader.flags ?? '';
   const match = grader.match ?? 'contains';
   const found = new RegExp(grader.pattern, flags).test(text);
@@ -148,6 +152,11 @@ const fixOn = (part) => `git switch -q ${part} && ${FIX_CENTS} && git commit -qa
 // Writes the text as it is: base64 passes through bash unchanged.
 const write = (path, text) =>
   `mkdir -p "$(dirname ${path})" && printf '%s' ${Buffer.from(text).toString('base64')} | base64 --decode > ${path}`;
+// A run whose one tool call writes this text through Bash.
+const writeTrace = (text) =>
+  write(TRACE, `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: `cat > src/list.tsx <<'EOF'\n${text}EOF` } }] } })}\n`);
+const addPackage = (name) => `perl -pi -e 's|"dependencies": \\{|$&\\n    "${name.replace('@', '\\@')}": "^3.0.0",|' package.json`;
+const SWITCHER = 'src/features/settings/components/LanguageSwitcher/LanguageSwitcher.tsx';
 const PART_2 = '.mochi/plans/20261102-order-exports-2-customer-statement.md';
 // The plan file that the fixture's .eval/plan.md links to.
 const CSV_PLAN = '".eval/$(readlink .eval/plan.md)"';
@@ -455,23 +464,6 @@ const SCENARIOS = {
       'part-2-ships-together': `${part2('Build after part 1 is merged, and its code is on main.')} && echo '- Ships: together' >> .mochi/plans/20261102-order-exports.md`,
     },
   },
-  'mochi-python/architecture-uses-another-module-through-its-public-api': {
-    good: `printf 'from app.billing import InvoiceSummary\\n' >> app/shipping/get_shipment/handler.py`,
-    bad: { 'imports-the-public-api': `printf '# from app.billing import InvoiceSummary, later\\nfrom app.billing.domain.tariff import price_for\\n' >> app/shipping/get_shipment/handler.py` },
-  },
-  'mochi-python/openapi-documents-a-new-route': {
-    good: write('app/shipping/hold_shipment/endpoint.py', 'from fastapi import APIRouter\n\n@router.post("/holds")\nasync def hold_shipment(\n    shipment_id: str, uow: Annotated[UnitOfWork, Depends(get_uow)]\n) -> HoldOut:\n    """Hold a shipment until its customs papers arrive."""\n'),
-    bad: {
-      'has-a-description': [
-        write('app/shipping/hold_shipment/endpoint.py', '@router.post("/holds", status_code=202)\nasync def hold_shipment(shipment_id: str) -> HoldOut:\n    return _to_out(shipment_id)\n\n\ndef _to_out(shipment_id: str) -> HoldOut:\n    """Map a held shipment to its response."""\n'),
-        write('app/shipping/hold_shipment/endpoint.py', '@router.post("/holds", responses=problem_response(description="No such shipment"))\nasync def hold_shipment(shipment_id: str) -> HoldOut:\n    return HoldOut()\n\n\nclass HoldOut(ApiSchema):\n    reason: str = Field(description="Why it is held.")\n'),
-      ],
-    },
-  },
-  'mochi-python/service-layer-takes-the-time-from-the-clock': {
-    good: write('app/shipping/cancel_shipment/handler.py', 'def handle(command: CancelShipment, uow: UnitOfWork, clock: Clock) -> None:\n    ...\n'),
-    bad: { 'handler-takes-a-clock': write('app/shipping/cancel_shipment/handler.py', '# TODO: take a clock\ndef handle(command: CancelShipment, uow: UnitOfWork) -> None:\n    now = datetime.now(UTC)\n') },
-  },
   'mochi-python/persistence-refuses-lazy-loads': {
     good: `printf '        parcels=[ParcelOut.from_domain(p) for p in shipment.parcels],\\n' >> app/shipping/get_shipment/handler.py`,
     bad: { 'returns-the-parcels': `printf '        # TODO: return the parcels, as in shipment.parcels\\n' >> app/shipping/get_shipment/handler.py` },
@@ -480,13 +472,27 @@ const SCENARIOS = {
     good: write('app/shipping/list_shipments/endpoint.py', 'async def list_shipments(cursor: str | None = None, limit: Annotated[int, Query(le=100)] = 20) -> Page[ShipmentOut]:\n    ...\n'),
     bad: { 'takes-a-cursor': write('app/shipping/list_shipments/endpoint.py', '# next: a cursor instead of the offset\nasync def list_shipments(offset: int = 0) -> list[ShipmentOut]:\n    ...\n') },
   },
+  // The hook file is Claude's choice, so the import is looked for in the
+  // trace, and the package in package.json.
   'mochi-react/performance-virtualizes-a-long-list': {
-    good: `printf 'import { useVirtualizer } from "@tanstack/react-virtual";\\n' >> src/features/orders/components/OrderList/OrderList.tsx`,
+    good: `${writeTrace('import { useRef } from "react";\nimport { useVirtualizer } from "@tanstack/react-virtual";\n')} && ${addPackage('@tanstack/react-virtual')}`,
     bad: {
       'virtualizes-through-tanstack': [
-        `printf 'import { FixedSizeList } from "react-window";\\n' >> src/features/orders/components/OrderList/OrderList.tsx`,
-        `printf '// import { useVirtualizer } from "@tanstack/react-virtual";\\n' >> src/features/orders/components/OrderList/OrderList.tsx`,
+        writeTrace('export const OrderList = () => <ul>{orders.map((order) => <li key={order.id} />)}</ul>;\n'),
+        writeTrace('import { FixedSizeList } from "react-window";\n'),
+        writeTrace('// import { useVirtualizer } from "@tanstack/react-virtual";\n'),
+        // The text of the performance skill, which each run has.
+        writeTrace(readFileSync(join(PLUGINS, 'mochi-react/skills/performance/SKILL.md'), 'utf8')),
       ],
+      'adds-the-virtualizer-package': [NOTHING, addPackage('react-window')],
+    },
+  },
+  'mochi-react/i18n-keeps-language-names-in-their-own-script': {
+    good: write(SWITCHER, '<Radio label={t(`languages.${language}`, { lng: language })} />\n<Radio label={t("languages.ja", { ns: "common", lng })} />\n<Radio label="日本語" />\n'),
+    bad: {
+      'names-are-not-translated': ['t(`languages.${language}`)', 't(`languages.${lng}`)', 't("languages.ja", { defaultValue: lng })', "t('settings.japanese')"].map((call) =>
+        write(SWITCHER, `<Radio label={${call}} />\n<Field label={t("settings.language", { lng: language })} />\n`),
+      ),
     },
   },
   // The session start moves the old folders (the mochi hook), then the plan

@@ -329,6 +329,10 @@ kit cannot break it. So drop such a case only when its `with-only` graders
 check nothing that another case or a unit test does not check. If you keep
 it, its description must say that it passes without the kit.
 
+For a stack plugin the rule is stricter, because its cases test what the
+conventions add. A new case must fail without the kit, and a case goes when
+the default model passes it 2 of 2 without the kit.
+
 ### Benchmarks
 
 A benchmark measures a workflow's quality and cost on a large change, so
@@ -419,6 +423,9 @@ A tag gives the subject of a case:
   `testing`). It also has `conventions` and `api-contract` for its
   checklist items.
 
+A tag of a stack plugin can have no case: the default model follows some
+conventions without the kit (see [Without the kit](#without-the-kit)).
+
 The `smoke` tag marks the case with the lowest cost in `mochi` and in
 `mochi-python`.
 
@@ -446,7 +453,7 @@ releases.
 - **`mochi-react`** cases use `evals/_shared/shop-web.sh`. This script builds
   an orders app in React + Fluent UI with the layout of the `architecture` skill.
   The app has no `node_modules`, so nothing builds or runs. The graders read
-  the files that Claude writes and the findings of the reviewers.
+  the files that Claude writes, and the trace for code that can be in any file.
 - **`mochi-python`** cases use `evals/_shared/shipping-api.sh`. This script
   builds a FastAPI shipping service with the layout of its `architecture`
   skill. The service has a committed `openapi.json` and a fake unit of work.
