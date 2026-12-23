@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: 't\(\s*[\"\x27`][\w.]*(languages|english|japanese)'
+pattern: 't\(\s*[\"\x27`][\w.]*(languages|english|japanese)(?![^),]*,\s*\{(?:[^)}]*,)?\s*lng\s*[:,}])'
 flags: i
 match: not_contains
 target:

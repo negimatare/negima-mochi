@@ -150,6 +150,10 @@ only coordinates, and a role does each heavy step.
   each Read, Edit, Write, Grep, Glob, Bash and Skill call of the main
   session to the end state, so a grader can check that the build reads no
   source before the review.
+- **The stack plugins drop 17 of their 30 eval cases.** Claude 5.6 passed each
+  of them two times without the kit. A new case of a stack plugin must fail
+  without the kit. Two graders no longer refuse correct code: a virtualizer in
+  its own hook file, and a language name that `t()` reads in its own language.
 - **The fresh-session review case is gone**, with its behaviour.
 
 ## 1.5.1 — 2026-12-02

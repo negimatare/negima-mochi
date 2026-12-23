@@ -1,4 +1,0 @@
-schema_version: "1.1"
-name: api-design-raises-a-domain-error-not-an-http-exception
-context:
-  scaffold_script: fixture.sh
