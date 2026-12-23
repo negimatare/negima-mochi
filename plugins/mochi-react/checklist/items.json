@@ -1,0 +1,253 @@
+{
+  "format": 1,
+  "items": [
+    {
+      "id": "a11y.fluent-announcement",
+      "title": "Async status changes are announced",
+      "domain": "a11y",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "react-fluent",
+        "added": [
+          "<(MessageBar|Toast|Spinner|Field)\\b",
+          "validationMessage",
+          "isLoading",
+          "isPending"
+        ]
+      },
+      "replaces": "a11y.announcement",
+      "body": "a11y/fluent-announcement.md"
+    },
+    {
+      "id": "a11y.fluent-focus",
+      "title": "Focus moves sensibly through Fluent surfaces",
+      "domain": "a11y",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "react-fluent",
+        "added": [
+          "<(Dialog|Drawer|Popover|Menu)\\b",
+          "onClick"
+        ]
+      },
+      "replaces": "a11y.focus",
+      "body": "a11y/fluent-focus.md"
+    },
+    {
+      "id": "a11y.fluent-name",
+      "title": "Fluent controls have an accessible name",
+      "domain": "a11y",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "react-fluent",
+        "paths": [
+          "**/*.tsx"
+        ],
+        "added": [
+          "<(Button|ToggleButton|MenuButton|SplitButton|Dropdown|Combobox|Input|Textarea)\\b",
+          "icon="
+        ]
+      },
+      "replaces": "a11y.name",
+      "body": "a11y/fluent-name.md"
+    },
+    {
+      "id": "conv.react-cast",
+      "title": "Casts only at untyped boundaries",
+      "domain": "conv",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "nit",
+      "trigger": {
+        "stack": "react-fluent",
+        "added": [
+          "\\bas\\s+[A-Z]"
+        ]
+      },
+      "body": "conv/react-cast.md"
+    },
+    {
+      "id": "conv.react-effects",
+      "title": "Effects only synchronize with an external system",
+      "domain": "conv",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "react-fluent",
+        "added": [
+          "useEffect\\("
+        ]
+      },
+      "body": "conv/react-effects.md"
+    },
+    {
+      "id": "conv.react-forms",
+      "title": "Forms are wired through the Zod schema",
+      "domain": "conv",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "react-fluent",
+        "requires": [
+          "react-hook-form",
+          "zod"
+        ],
+        "added": [
+          "useForm\\(",
+          "\\bz\\.",
+          "register\\(",
+          "Controller"
+        ]
+      },
+      "body": "conv/react-forms.md"
+    },
+    {
+      "id": "conv.react-griffel",
+      "title": "Griffel styles use Fluent tokens",
+      "domain": "conv",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "nit",
+      "trigger": {
+        "stack": "react-fluent",
+        "added": [
+          "makeStyles\\(",
+          "shorthands\\.",
+          "#[0-9a-fA-F]{3,6}\\b",
+          "\\d+px"
+        ]
+      },
+      "body": "conv/react-griffel.md"
+    },
+    {
+      "id": "conv.react-i18n",
+      "title": "User-facing text goes through t()",
+      "domain": "conv",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "react-fluent",
+        "paths": [
+          "**/locales/**"
+        ],
+        "added": [
+          ">[A-Za-z][^<{]*<",
+          "label=\"[A-Za-z]",
+          "placeholder=\"[A-Za-z]"
+        ]
+      },
+      "body": "conv/react-i18n.md"
+    },
+    {
+      "id": "conv.react-performance",
+      "title": "Memoization, lazy loading and long lists follow the rules",
+      "domain": "conv",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "nit",
+      "trigger": {
+        "stack": "react-fluent",
+        "added": [
+          "useMemo\\(",
+          "useCallback\\(",
+          "memo\\(",
+          "lazy\\("
+        ]
+      },
+      "body": "conv/react-performance.md"
+    },
+    {
+      "id": "conv.react-placement",
+      "title": "Code sits in the layer and hook it belongs to",
+      "domain": "conv",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "react-fluent",
+        "added": [
+          "useState\\(",
+          "createContext\\(",
+          "from ['\"]\\.\\./"
+        ]
+      },
+      "body": "conv/react-placement.md"
+    },
+    {
+      "id": "conv.react-state-shape",
+      "title": "Async and pending state have one source",
+      "domain": "conv",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "react-fluent",
+        "added": [
+          "useState\\(",
+          "isLoading",
+          "isPending",
+          "isError"
+        ]
+      },
+      "body": "conv/react-state-shape.md"
+    },
+    {
+      "id": "conv.react-tests",
+      "title": "Tests go through providers and assert behaviour",
+      "domain": "conv",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "react-fluent",
+        "paths": [
+          "**/*.test.ts",
+          "**/*.test.tsx"
+        ],
+        "added": [
+          "vi\\.mock\\(",
+          "toMatchSnapshot",
+          "data-testid",
+          "from ['\"][^'\"]*(\\.test|__tests__|test-utils)"
+        ],
+        "removed": [
+          "data-testid"
+        ]
+      },
+      "body": "conv/react-tests.md"
+    }
+  ]
+}

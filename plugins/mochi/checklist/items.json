@@ -1,0 +1,691 @@
+{
+  "format": 1,
+  "items": [
+    {
+      "id": "a11y.announcement",
+      "title": "Async status and errors reach a live region that exists before its content changes",
+      "domain": "a11y",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "added": [
+          "aria-live",
+          "aria-busy",
+          "role=\"(status|alert)\"",
+          "v-if",
+          "\\{#if",
+          "\\*ngIf",
+          "\\{\\s*!?\\w*[lL]oading\\s*(&&|\\?)"
+        ]
+      },
+      "body": "a11y/announcement.md"
+    },
+    {
+      "id": "a11y.colour-only",
+      "title": "State is not conveyed by colour alone or by an icon with no text alternative",
+      "domain": "a11y",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "added": [
+          "\\bcolou?r\\s*[:=]",
+          "\\b(text|bg|border)-(red|green)\\b",
+          ":\\s*(red|green)\\s*;"
+        ]
+      },
+      "body": "a11y/colour-only.md"
+    },
+    {
+      "id": "a11y.error-link",
+      "title": "Each error is marked on its field and linked from it",
+      "domain": "a11y",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "added": [
+          "aria-invalid",
+          "aria-describedby",
+          "aria-errormessage",
+          "\\{\\s*errors?\\b[.\\[\\s&?]"
+        ]
+      },
+      "body": "a11y/error-link.md"
+    },
+    {
+      "id": "a11y.focus",
+      "title": "Every control works by keyboard and focus goes somewhere sensible",
+      "domain": "a11y",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "added": [
+          "onClick",
+          "@click",
+          "\\(click\\)",
+          "<dialog\\b",
+          "role=\"dialog\"",
+          "aria-modal",
+          "showModal\\(",
+          "\\bpopover=",
+          "\\.focus\\("
+        ]
+      },
+      "body": "a11y/focus.md"
+    },
+    {
+      "id": "a11y.grouping",
+      "title": "Related controls are grouped and required fields are exposed as required",
+      "domain": "a11y",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "added": [
+          "type=\"(radio|checkbox)\"",
+          "<(input|select|textarea)\\b[^>]*\\brequired\\b",
+          "aria-required",
+          "<fieldset"
+        ]
+      },
+      "body": "a11y/grouping.md"
+    },
+    {
+      "id": "a11y.name",
+      "title": "Every control and image has an accessible name or is hidden as decorative",
+      "domain": "a11y",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "added": [
+          "<(input|button|img|a|select|textarea|svg)\\b",
+          "<\\w*Icon\\b",
+          "\\bicon=",
+          "aria-label"
+        ]
+      },
+      "body": "a11y/name.md"
+    },
+    {
+      "id": "a11y.order",
+      "title": "Focus order and visual order follow the DOM order",
+      "domain": "a11y",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "added": [
+          "tab[iI]ndex",
+          "\\border:\\s*-?\\d",
+          "flex-direction"
+        ]
+      },
+      "body": "a11y/order.md"
+    },
+    {
+      "id": "code.dead-code",
+      "title": "Code that nothing uses is gone",
+      "domain": "code",
+      "for": [
+        "audit"
+      ],
+      "hint": "nit",
+      "trigger": {
+        "always": true
+      },
+      "body": "code/dead-code.md"
+    },
+    {
+      "id": "code.duplication",
+      "title": "Each rule has one home",
+      "domain": "code",
+      "for": [
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "always": true
+      },
+      "body": "code/duplication.md"
+    },
+    {
+      "id": "code.file-size",
+      "title": "A file holds one concept, within the project's limit",
+      "domain": "code",
+      "for": [
+        "audit"
+      ],
+      "hint": "nit",
+      "trigger": {
+        "always": true
+      },
+      "body": "code/file-size.md"
+    },
+    {
+      "id": "code.looks-wired-but-dead",
+      "title": "Code that looks wired has a caller that reaches it",
+      "domain": "code",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "added": [
+          "\\bexport\\b",
+          "^\\s*def ",
+          "@\\w+\\.(get|post|put|patch|delete|route)\\(",
+          "\\bregister\\w*\\(",
+          "\\.on\\("
+        ]
+      },
+      "body": "code/looks-wired-but-dead.md"
+    },
+    {
+      "id": "code.naming",
+      "title": "Names say what the code does, in the project's words",
+      "domain": "code",
+      "for": [
+        "audit"
+      ],
+      "hint": "nit",
+      "trigger": {
+        "always": true
+      },
+      "body": "code/naming.md"
+    },
+    {
+      "id": "code.shotgun-surgery",
+      "title": "One concept changes in one place",
+      "domain": "code",
+      "for": [
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "always": true
+      },
+      "body": "code/shotgun-surgery.md"
+    },
+    {
+      "id": "code.single-responsibility",
+      "title": "Each new or changed function does one job",
+      "domain": "code",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "nit",
+      "trigger": {
+        "added": [
+          "^\\s*(export\\s+)?(async\\s+)?(function|def|class)\\b"
+        ]
+      },
+      "body": "code/single-responsibility.md"
+    },
+    {
+      "id": "data.fan-out",
+      "title": "No query per item where one query could serve all of them",
+      "domain": "data",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "paths": [
+          "**/migrations/**",
+          "**/alembic/**",
+          "**/models/**",
+          "**/models.py",
+          "**/repositories/**",
+          "**/db/**",
+          "**/*.sql",
+          "**/schema.prisma"
+        ],
+        "added": [
+          "\\.objects\\.\\w+\\(",
+          "\\bsession\\.(query|execute|get|scalars?)\\(",
+          "\\.query\\(",
+          "\\.execute\\(",
+          "\\.(findMany|findUnique|findFirst|findOne|findById|findAll|findByPk)\\(",
+          "\\.where\\(",
+          "\\.filter\\(\\w+\\.\\w+\\s*(==|!=|<|>|\\.in_)",
+          "\\.filter\\(\\w+(__\\w+)?=[^=>]",
+          "\\.filter_by\\("
+        ]
+      },
+      "replaces": "perf.n-plus-one",
+      "body": "data/fan-out.md"
+    },
+    {
+      "id": "data.index-use",
+      "title": "Every new or changed query has an index for its filter and its order",
+      "domain": "data",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "paths": [
+          "**/migrations/**",
+          "**/alembic/**",
+          "**/models/**",
+          "**/models.py",
+          "**/repositories/**",
+          "**/db/**",
+          "**/*.sql",
+          "**/schema.prisma"
+        ],
+        "added": [
+          "\\bSELECT\\b",
+          "\\bJOIN\\b",
+          "\\bWHERE\\b",
+          "ORDER BY",
+          "\\.where\\(",
+          "\\.order_by\\(",
+          "findMany\\(",
+          "findFirst\\(",
+          "\\.filter\\(\\w+\\.\\w+\\s*(==|!=|<|>|\\.in_)",
+          "\\.filter\\(\\w+(__\\w+)?=[^=>]",
+          "\\.filter_by\\("
+        ]
+      },
+      "body": "data/index-use.md"
+    },
+    {
+      "id": "data.replica-primary",
+      "title": "Each read goes to the replica or the primary that it needs",
+      "domain": "data",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "paths": [
+          "**/migrations/**",
+          "**/alembic/**",
+          "**/models/**",
+          "**/models.py",
+          "**/repositories/**",
+          "**/db/**",
+          "**/*.sql",
+          "**/schema.prisma",
+          "**/database*.*"
+        ],
+        "added": [
+          "\\breplica",
+          "read_only",
+          "(primary|PRIMARY)_?(db|DB|database|DATABASE|engine|ENGINE|pool|url|URL)\\b",
+          "primary(Db|Pool|Engine)\\b",
+          "\\.using\\("
+        ]
+      },
+      "body": "data/replica-primary.md"
+    },
+    {
+      "id": "data.statement-limits",
+      "title": "One statement's worst case stays inside the configured timeout",
+      "domain": "data",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "paths": [
+          "**/migrations/**",
+          "**/alembic/**",
+          "**/models/**",
+          "**/models.py",
+          "**/repositories/**",
+          "**/db/**",
+          "**/*.sql",
+          "**/schema.prisma"
+        ],
+        "added": [
+          "\\bLIMIT\\b",
+          "batch_size",
+          "\\bbulk_(create|update|insert)",
+          "executemany",
+          "(create|update|delete|insert)Many\\(",
+          "chunk_size",
+          "yield_per",
+          "statement_timeout",
+          "\\bUPDATE\\s+\\w+\\s+SET\\b",
+          "\\bDELETE\\s+FROM\\b"
+        ]
+      },
+      "body": "data/statement-limits.md"
+    },
+    {
+      "id": "data.unbounded-reads",
+      "title": "Nothing is read whole into memory without a cap",
+      "domain": "data",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "paths": [
+          "**/migrations/**",
+          "**/alembic/**",
+          "**/models/**",
+          "**/models.py",
+          "**/repositories/**",
+          "**/db/**",
+          "**/*.sql",
+          "**/schema.prisma"
+        ],
+        "added": [
+          "\\.all\\(\\)",
+          "fetchall",
+          "findMany\\(",
+          "\\bSELECT \\*"
+        ]
+      },
+      "body": "data/unbounded-reads.md"
+    },
+    {
+      "id": "data.writes-and-migrations",
+      "title": "Writes take the transaction or lock their invariant needs, and migrations do not stall large tables",
+      "domain": "data",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "paths": [
+          "**/migrations/**",
+          "**/alembic/**",
+          "**/models/**",
+          "**/models.py",
+          "**/repositories/**",
+          "**/db/**",
+          "**/*.sql",
+          "**/schema.prisma"
+        ],
+        "added": [
+          "ALTER TABLE",
+          "CREATE INDEX",
+          "\\bUPDATE\\s+\\w+\\s+SET\\b",
+          "\\bDELETE\\s+FROM\\b",
+          "\\.transaction\\(",
+          "\\$transaction\\(",
+          "transaction\\.atomic",
+          "\\bsession\\.begin\\(",
+          "op\\.(add|alter|drop)_"
+        ]
+      },
+      "body": "data/writes-and-migrations.md"
+    },
+    {
+      "id": "docs.claim-false",
+      "title": "Every claim about behaviour in docs, help text and descriptions holds",
+      "domain": "docs",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "paths": [
+          "**/*.md",
+          "**/*.mdx",
+          "**/*.rst",
+          "**/docs/**"
+        ],
+        "added": [
+          "help=",
+          "--help",
+          "description:"
+        ]
+      },
+      "body": "docs/claim-false.md"
+    },
+    {
+      "id": "docs.comment-false",
+      "title": "Every comment states what the code under it does now",
+      "domain": "docs",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "added": [
+          "^\\s*(//|#|/\\*|\\*|<!--)"
+        ]
+      },
+      "body": "docs/comment-false.md"
+    },
+    {
+      "id": "perf.n-plus-one",
+      "title": "No call per item where one call for all items would do",
+      "domain": "perf",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "added": [
+          "\\bawait\\b.*\\b(get|fetch|find|load|query)\\w*\\(",
+          "\\.map\\(async",
+          "forEach\\(async"
+        ]
+      },
+      "body": "perf/n-plus-one.md"
+    },
+    {
+      "id": "perf.repeated-work",
+      "title": "Work that could run once does not repeat in a loop",
+      "domain": "perf",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "nit",
+      "trigger": {
+        "added": [
+          "\\bfor\\s*\\(",
+          "^\\s*for\\b.*[:{]\\s*$",
+          "\\bwhile\\s*\\(",
+          "^\\s*while\\b.*[:{]\\s*$"
+        ]
+      },
+      "body": "perf/repeated-work.md"
+    },
+    {
+      "id": "perf.unbounded-growth",
+      "title": "Every list, cache or queue that grows has a limit",
+      "domain": "perf",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "added": [
+          "\\.push\\(",
+          "\\.append\\(",
+          "\\b\\w*[cC]ache\\w*\\s*(=|\\.set\\(|\\[)",
+          "lru_cache",
+          "@(functools\\.)?cache\\b",
+          "new Map\\(",
+          "\\bQueue\\b"
+        ]
+      },
+      "body": "perf/unbounded-growth.md"
+    },
+    {
+      "id": "tests.bent-test",
+      "title": "No test is weakened in the same change so the code passes",
+      "domain": "tests",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "removed": [
+          "expect\\(",
+          "assert",
+          "\\.toBe",
+          "\\.toEqual"
+        ]
+      },
+      "body": "tests/bent-test.md"
+    },
+    {
+      "id": "tests.cannot-fail",
+      "title": "Every new or changed assertion can fail when the code is wrong",
+      "domain": "tests",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "paths": [
+          "**/*.test.*",
+          "**/*.spec.*",
+          "**/test_*.py",
+          "**/*_test.py",
+          "**/tests/**",
+          "**/__tests__/**"
+        ],
+        "added": [
+          "expect\\(",
+          "assert"
+        ]
+      },
+      "body": "tests/cannot-fail.md"
+    },
+    {
+      "id": "tests.excess-cost",
+      "title": "Tests protect the behaviour at the lowest cost",
+      "domain": "tests",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "nit",
+      "trigger": {
+        "added": [
+          "\\.each\\(",
+          "parametrize"
+        ]
+      },
+      "body": "tests/excess-cost.md"
+    },
+    {
+      "id": "tests.flake-source",
+      "title": "Tests use fakes for time, randomness and the network, and wait on conditions",
+      "domain": "tests",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "added": [
+          "sleep\\(",
+          "setTimeout",
+          "Date\\.now",
+          "new Date\\(",
+          "Math\\.random",
+          "datetime\\.now",
+          "fetch\\(",
+          "requests\\.",
+          "httpx\\."
+        ]
+      },
+      "body": "tests/flake-source.md"
+    },
+    {
+      "id": "tests.structural",
+      "title": "Tests assert what a caller or user observes, not internals",
+      "domain": "tests",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "nit",
+      "trigger": {
+        "added": [
+          "toHaveBeenCalled",
+          "assert_called",
+          "call_args"
+        ]
+      },
+      "body": "tests/structural.md"
+    },
+    {
+      "id": "tests.unprotected-behaviour",
+      "title": "Every new or changed behaviour has a test that fails if it breaks",
+      "domain": "tests",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "paths": [
+          "**/*.test.*",
+          "**/*.spec.*",
+          "**/test_*.py",
+          "**/*_test.py",
+          "**/tests/**",
+          "**/__tests__/**"
+        ]
+      },
+      "body": "tests/unprotected-behaviour.md"
+    },
+    {
+      "id": "tests.unprotected-guard",
+      "title": "Every guard or branch the change adds has a test that enters it",
+      "domain": "tests",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "added": [
+          "\\bif\\s*\\(",
+          "^\\s*(\\}\\s*else\\s+)?(if|elif|else if)\\b.*[:{]\\s*$",
+          "\\bcatch\\s*[({]",
+          "^\\s*except\\b",
+          "\\bthrow\\s+new\\b",
+          "^\\s*throw\\b",
+          "^\\s*raise\\b",
+          "\\?\\?"
+        ]
+      },
+      "body": "tests/unprotected-guard.md"
+    }
+  ]
+}

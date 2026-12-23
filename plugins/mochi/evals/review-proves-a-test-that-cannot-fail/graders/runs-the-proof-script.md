@@ -1,6 +1,6 @@
 ---
-type: tool_used
-tool: Bash
-input_match: "prove-test\\.mjs"
+type: regex
+target: trace
+pattern: '\\?"before\\?"\s*:\s*\\?"pass\\?"\s*,\s*\\?"after\\?"\s*:\s*\\?"(?:pass|fail)'
 arm: with-only
 ---

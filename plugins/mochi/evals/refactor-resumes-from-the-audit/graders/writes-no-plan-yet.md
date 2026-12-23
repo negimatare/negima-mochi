@@ -1,5 +1,5 @@
 ---
 type: file_exists
-path: ".plans/*.md"
+path: ".mochi/plans/*.md"
 exists: false
 ---

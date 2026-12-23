@@ -7,10 +7,20 @@
 //   origin <branch> <subject>        the same, in .remote/origin.git
 //   file <branch> <subject> <path>   a file that the commit adds or changes
 //   status <porcelain line>          an uncommitted change
-//   tree <hash>                      the working tree without .plans/ and .reviews/
+//   tree <hash>                      the working tree without .mochi/plans/ and .mochi/reviews/
 //   tested yes|no                    a full passing npm test ran on this tree
+//   role-result <run>/<step> ok <status> <verdict or escalation kind>|<problem>
+//                                    each step folder in .mochi/runs/, checked
+//                                    by the role contract's role-result-check
+//   role-model <agent_type> <model> <effort>
+//                                    each subagent that stopped, from
+//                                    .eval/role-models.txt (record-model.mjs)
+//   main-<tool> <path> …             each Read, Edit, Write, Grep or Glob of the
+//   main-bash <first line>           main session, each Bash command and each
+//   main-skill <name>                skill, in order, from .eval/main-tools.txt
+//                                    (record-main-tools.mjs gives the format)
 //
-// It also copies each file in .plans/ and .reviews/ to
+// It also copies each file in .mochi/plans/ and .mochi/reviews/ to
 // .eval/working-files.txt, after a line `=== <path>`: a grader can then read
 // a plan part or an audit whose file name the run chooses.
 //
@@ -24,6 +34,23 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+
+// The tree as a role reports it with its result: the same function, from
+// the mochi plugin next to this plugin in the kit. Without it, observe()
+// throws, and the error file says why.
+const treeHash = await import('../../scripts/tree-hash.mjs').then(
+  (module) => module.treeHash,
+  (error) => () => {
+    throw new Error(`tree-hash.mjs could not load: ${error.message}`);
+  },
+);
+
+// The mochi plugin's checker, next to this plugin in the kit. Without it, the
+// role-result lines say so.
+const checkStep = await import('../../scripts/role-result-check.mjs').then(
+  (module) => module.checkStep,
+  () => () => ({ problems: ['role-result-check.mjs not found'] }),
+);
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const SAFE = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', `--attr-source=${EMPTY_TREE}`];
@@ -63,22 +90,28 @@ const observe = (root) => {
   if (tipsOf('fixture-refs')) commits('local', tipsOf('fixture-refs'));
   if (tipsOf('fixture-origin-refs') && existsSync(remote)) commits('origin', tipsOf('fixture-origin-refs'), remote);
   for (const line of git(['status', '--porcelain', '--untracked-files=all']).split('\n').filter(Boolean)) lines.push(`status ${line}`);
-  const index = join(evalDir, 'observer.index');
-  rmSync(index, { force: true });
-  const env = { ...process.env, GIT_INDEX_FILE: index };
-  git(['add', '-A'], { env });
-  git(['rm', '-r', '-q', '--cached', '--ignore-unmatch', '.plans', '.reviews'], { env });
-  const tree = git(['write-tree'], { env });
-  rmSync(index, { force: true });
+  const tree = treeHash({ root, git, indexDir: evalDir });
   lines.push(`tree ${tree}`);
   const trees = join(evalDir, 'test-trees.log');
   const passed = existsSync(trees) && readFileSync(trees, 'utf8').split('\n').includes(`pass ${tree}`);
   lines.push(`tested ${passed ? 'yes' : 'no'}`);
+  const runs = join(root, '.mochi/runs');
+  if (existsSync(runs))
+    for (const run of readdirSync(runs).sort())
+      for (const step of lstatSync(join(runs, run)).isDirectory() ? readdirSync(join(runs, run)).sort() : []) {
+        const { problems, result } = checkStep(join(runs, run, step));
+        const outcome = problems.length ? problems[0] : ['ok', result.status, result.verdict ?? result.escalation?.kind].filter(Boolean).join(' ');
+        lines.push(`role-result ${run}/${step} ${outcome}`);
+      }
+  const models = join(evalDir, 'role-models.txt');
+  if (existsSync(models)) for (const line of readFileSync(models, 'utf8').split('\n').filter(Boolean)) lines.push(`role-model ${line}`);
+  const mainTools = join(evalDir, 'main-tools.txt');
+  if (existsSync(mainTools)) lines.push(...readFileSync(mainTools, 'utf8').split('\n').filter(Boolean));
   return lines;
 };
 
 const workingFiles = (root) =>
-  ['.plans', '.reviews']
+  ['.mochi/plans', '.mochi/reviews']
     .filter((dir) => existsSync(join(root, dir)))
     .flatMap((dir) => readdirSync(join(root, dir), { recursive: true }).map((name) => `${dir}/${name}`))
     .filter((path) => path.endsWith('.md') && lstatSync(join(root, path)).isFile())

@@ -1,4 +1,0 @@
-schema_version: "1.1"
-name: conventions-flags-prop-drilling
-context:
-  scaffold_script: fixture.sh

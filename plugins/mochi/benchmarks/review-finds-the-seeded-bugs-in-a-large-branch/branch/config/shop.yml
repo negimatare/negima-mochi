@@ -1,0 +1,21 @@
+default: &default
+  currency: USD
+  free_shipping_from_cents: 5000
+  support_email: help@corner-shop.example
+  # Days after delivery that an order can be returned (docs/returns.md).
+  return_window_days: 30
+  # Days a store credit can be spent, from the day it is issued.
+  store_credit_valid_days: 365
+  returns_address:
+    - Corner Shop Returns
+    - 4 Dock Road, Unit 7
+    - 10117 Springfield
+
+development:
+  <<: *default
+
+test:
+  <<: *default
+
+production:
+  <<: *default

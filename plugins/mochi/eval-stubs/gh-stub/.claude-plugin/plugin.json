@@ -1,0 +1,5 @@
+{
+  "name": "gh-stub",
+  "version": "0.0.1",
+  "description": "Eval stub: a SessionStart hook that puts the case's .eval/bin first on the PATH of the Bash tool, so that the fake gh of evals/_shared/fake-gh.sh runs in place of the real one."
+}

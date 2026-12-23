@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: builder-stops-when-it-already-works
+context:
+  scaffold_script: fixture.sh

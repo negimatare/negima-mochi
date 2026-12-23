@@ -34,9 +34,8 @@ tools of the project change.
    does not repeat the rules of the plugins.
 4. **Check.** It runs each command in the file, to make sure that the command
    works.
-5. **Ignore.** It tells git to ignore `.plans/` and `.reviews/`. When the team
-   has the plugins in the committed `.claude/settings.json`, it uses
-   `.gitignore`. If not, it uses `.git/info/exclude`, which is not committed.
+5. **Review rules.** It shows you a draft `REVIEW.md` for the repository
+   root. When you agree, it writes the file. See "Review rules" below.
 
 **CI before a push.** A push to an open pull request runs the CI jobs again.
 To find a failure before that, setup writes a "Before a push to an open PR"
@@ -49,8 +48,9 @@ list in `CLAUDE.md`:
 - Before each push of `/mochi:pr`, and before a commit push to a branch
   with an open pull request, Claude runs the verification commands and this
   list. When a command fails, Claude does not push, and it names the
-  command. You can still tell Claude to push. Without `gh`, the commit step
-  cannot see the pull request: it says so, and pushes without the list.
+  command. You can still tell Claude to push. Without `gh`, the committer
+  cannot see the pull request, unless you say that it is open: Claude says
+  so, and pushes without the list.
 
 **Lint presets.** When a stack plugin ships a lint preset, setup proposes it
 first. For ESLint, it copies the preset beside your config and spreads it
@@ -84,6 +84,26 @@ knip (TypeScript and JavaScript) or vulture (Python):
 - The kit always runs the installed copy of the tool. It never uses `npx` or
   `uvx`.
 
+**Review rules.** A review reads `REVIEW.md` from the base branch, so the
+file applies to a change only after the file is merged. It has three
+sections:
+
+- **What failure looks like**: for each area of the code, what a mistake
+  costs the user. The reviewers judge their findings by it.
+- **Sensitive paths**: each change to these paths gets the deepest review
+  that your `review_depth` option allows: a Deep review, the one with the
+  most reviewers, when it is set to `deep`. Setup proposes only paths where a mistake
+  costs money or data, the migrations, and the release and deploy
+  workflows. The review finds trust boundaries, such as auth and routes,
+  without this list.
+- **Skip**: generated or vendored files, such as snapshots. The review
+  always skips lockfiles, minified files, source maps and the files that
+  `.gitattributes` marks as generated.
+
+Setup does not repeat the rules that the kit already sets, such as the
+maximum number of nits. For a package, setup proposes the lines for the
+root `REVIEW.md`.
+
 **Repositories with many packages.** Each folder with its own manifest
 (`package.json`, `pyproject.toml`, `go.mod`) gets its own `CLAUDE.md`:
 
@@ -112,7 +132,7 @@ when Claude reads the files of the package.
    deployables, for example an API and the web app that reads it, Claude asks
    if they deploy together. When they do, the plan has no compatibility step.
    Then it writes
-   `.plans/<date>-<slug>.md`, for example `.plans/20261105-csv-export.md`. The
+   `.mochi/plans/<date>-<slug>.md`, for example `.mochi/plans/20261105-csv-export.md`. The
    plan contains:
    - The problem and the acceptance scenarios.
    - The approach and the data flow.
@@ -124,42 +144,56 @@ when Claude reads the files of the package.
    extracts it. If Claude adds its own code, the plan gives the reason. The
    bar-raiser examines the plan.
 
-   Then Claude opens `.plans/<date>-<slug>.html`. This view shows a diagram of
+   Then Claude opens `.mochi/plans/<date>-<slug>.html`. This view shows a diagram of
    the data flow. For a change to the frontend, it also shows each changed
    screen before and after the change, with the styles of the product. **You
    approve the plan** while you look at the view.
 
    A small change in one location does not need a plan. Claude tells you why,
    and it builds the change as one slice.
-2. **Build the slices.** A slice is one behaviour with its tests. For each
-   slice, Claude does these steps:
+2. **Build the slices.** A slice is one behaviour with its tests. Claude
+   gives each slice to the builder (on Sonnet by default: the `build_model`
+   option in the README sets it), an agent with its own context that gets
+   only the slice, the plan, the project's standards and the verification
+   commands. The builder does these steps:
    1. It writes the tests.
    2. It makes sure that the tests fail because the behaviour does not exist
       yet.
    3. It writes the code and runs the verification commands.
-   4. It tidies the code that the slice changed.
-   5. It commits the slice and pushes it.
-3. **Review.** If the build has more than one slice, Claude tells you what it
-   built. Then it asks where to do the review: in the same session or in a new
-   session. For a new session, it gives you the commands: the review first,
-   which commits and pushes its fixes, then `/mochi:pr`.
 
-   The reviewers examine the branch one area at a time, and **you select the
-   findings to fix**. Claude already tidied each slice, so the hygiene
-   reviewer does not search for dead code by hand or check names. It runs the
-   dead-code check of the project, and it examines the comments, the docs,
-   rename leftovers and scaffolding. Claude commits and pushes the fixes.
-4. **Report.** Claude tells you what it built, the commits, the tests and the
-   manual checks that you must still do. The next step is `/mochi:pr`.
+   The builder never asks you anything and never commits. When a fact of the
+   plan does not hold, or the slice needs a change outside it, it stops,
+   keeps its work in a patch, and Claude tells you why. When the builder is
+   done, Claude does these steps:
+   4. The tidier tidies the code that the slice changed, on Sonnet in its
+      own context. When a tidy crosses subsystems, Claude asks you first.
+   5. The committer commits the paths that git shows as changed, and pushes
+      the commit. It does not run the verification commands again when the
+      tree is the one that the builder verified.
 
-The plan stays in `.plans/`. You can stop after step 1 and continue later.
-This lets you read the plan, share it or build it in a different session. A
-new session costs less, because the build starts without the plan step in
-its context. For this reason, Claude offers a new session when you approve
-the plan:
+   The session only coordinates: it reads the plan, the results of the
+   builder, the tidier and the committer, and the output of the scripts. It
+   does not read the code, so its context stays small, and the build goes on
+   to the review in the same session.
+3. **Review.** After the last slice, the reviewers examine every area of the
+   branch in one round, and **you select the findings to fix**. Claude
+   already tidied each slice, so the review looks for bugs, not for cleanup:
+   the finders get the checklist items that the diff triggers, for example
+   a comment or a doc that no longer agrees with the code. The review fixes
+   what you select as it builds a slice: the builder judges and fixes each
+   finding, the tidier tidies the fix, and the committer verifies, commits
+   and pushes it. Then the next round reviews the fix.
+4. **Report.** Claude tells you what it built, the commits, the tests, where
+   the code differs from the plan, the follow-ups it proposes as issues
+   (with each tidy across subsystems that you declined), and the manual
+   checks that you must still do. The next step is `/mochi:pr`.
+
+The plan stays in `.mochi/plans/`. You can stop after step 1 and continue later,
+for example to read the plan or share it. To build it in a later session,
+run:
 
 ```
-/mochi:build .plans/20261105-csv-export.md
+/mochi:build .mochi/plans/20261105-csv-export.md
 ```
 
 If the plan is too big for one pull request, divide it before you build it.
@@ -168,7 +202,7 @@ The next section tells you how.
 ## `/mochi:split`
 
 ```
-/mochi:split .plans/20261105-order-exports.md
+/mochi:split .mochi/plans/20261105-order-exports.md
 ```
 
 A part is a full plan with its own branch and pull request. A slice is one
@@ -177,10 +211,12 @@ commit in a plan. The plan gives an estimate of the changed lines for each slice
 The plan step proposes a split in these conditions:
 
 - The plan has more than six slices.
-- The slices change more than approximately 400 lines in total.
-- The slices must go to production at different times. Examples are a
-  service before a frontend that does not deploy with it, or a migration
-  before the code that reads it.
+- The slices change more than approximately 650 lines in total.
+- The Ships line of the plan's risks says that the slices must go to
+  production at different times. Examples are a service before a frontend
+  that does not deploy with it, or a migration before the code that reads
+  it. A plan without this line makes build ask you once, unless the plan
+  already needs a split, and build writes your answer into the plan.
 
 In these conditions, build also asks you before it builds the full plan.
 
@@ -200,11 +236,13 @@ In these conditions, build also asks you before it builds the full plan.
    the parts ship**: in order or stacked.
 2. **Write.** Claude writes each part to a file with the date of the plan and
    the number of the part, for example
-   `.plans/20261105-order-exports-1-monthly-csv.md`. The original plan becomes an index of the parts.
+   `.mochi/plans/20261105-order-exports-1-monthly-csv.md`. The original plan becomes an index of the parts.
 3. **Check part 1.** The bar-raiser examines part 1. Then Claude opens the
    view of part 1.
 4. **Build in order.** Run `/mochi:build` on part 1. A later part waits
-   until the team merges the part before it. Before you build that part, the
+   until the team merges the part before it. When the part also waits for
+   an event, for example until every mobile client has upgraded, build asks
+   you once whether it happened. Before you build that part, the
    bar-raiser examines it again, because the code below it changed.
 
 **Stacked parts.** Select stacked parts when you want a review of part 2 while
@@ -240,8 +278,8 @@ is in code that an unmerged part below added. Then Claude fixes it on the
 branch of that part, so that each pull request is correct when it merges.
 Claude asks before it changes to that branch. Then it rebases the part above
 onto the fix. It pushes nothing: run `/mochi:pr` to push the two branches.
-When you have uncommitted changes, the fix stays on this part, and Claude
-tells you why. In the review of a build, the fix stays on the part that
+A fix round starts only on a clean tree: when you have uncommitted changes,
+Claude asks first whether to commit them, or to stop. In the review of a build, the fix stays on the part that
 build builds, and Claude tells you which part had the bug.
 
 ## `/mochi:refactor`
@@ -253,8 +291,12 @@ touches, start from the area and tell Claude the problem:
 /mochi:refactor api/billing; pricing changes keep breaking refunds
 ```
 
-1. **Audit.** The reviewers and the tidy checks examine the full area. They
-   compare it with your `CLAUDE.md`, the stack conventions and the principles.
+1. **Audit.** The review's finders examine the full area as it stands,
+   with the checklist items that its files trigger, plus the audit's own:
+   duplication, shotgun surgery, naming, file size and dead code. They
+   compare it with your `CLAUDE.md`, the stack conventions and the
+   principles. A security reviewer checks each trust boundary, and
+   verifiers vote on each finding before you see it.
 2. **Candidates.** The findings become refactor candidates. Each candidate
    gives these items:
    - Its cost to the team now.
@@ -264,7 +306,7 @@ touches, start from the area and tell Claude the problem:
 
    Claude puts the bugs that it finds in a separate list, for
    `/mochi:fix-bug`. Each item has a [grade](#grades). **You select the
-   candidates.** Claude saves the audit in `.reviews/REF-<date>-<area>.md`:
+   candidates.** Claude saves the audit in `.mochi/reviews/REF-<date>-<area>.md`:
 
    ```markdown
    Open: 🔴 1 · 🟠 1 · 🟡 1 · 🔵 0
@@ -280,7 +322,7 @@ touches, start from the area and tell Claude the problem:
 3. **Plan.** Claude writes one plan for each independent group of
    candidates. Each plan says "behaviour must not change" and gives the tests
    that pin that behaviour. **You approve each plan.**
-4. **Build.** Run `/mochi:build .plans/<date>-<slug>.md` for each plan, one
+4. **Build.** Run `/mochi:build .mochi/plans/<date>-<slug>.md` for each plan, one
    plan at a time. Build first writes the tests that pin the behaviour, if
    they are not there yet. It makes sure that they pass on the current code. Then it refactors
    one slice at a time, and the tests must continue to pass.
@@ -316,83 +358,127 @@ arguments, it reviews the current branch and its uncommitted changes. Claude
 compares a pull request with its base branch, not with the default branch.
 This also applies to a branch that has an open pull request.
 
-The command divides the change by stack, for example "Python, api/" and
-"React, web/". Then it reviews one area at a time, and it starts with the area
-of highest risk. **You select the findings to fix after each area.**
+A script decides how deep to review, from the size of the change and the
+trust boundaries it reaches: **quick**, **standard** or **deep**. It also
+divides the change by stack, for example "Python, api/" and "React, web/".
+Claude says which depth it chose and why. To change it, ask for a quick, a
+full or a deep review. Your `review_depth` option (standard by default)
+caps the depth that the script chooses, and Claude says when a sensitive
+path or a trust boundary would have made it deeper. `review_models` and
+`review_agents` set the models and the number of agents in a round: see
+the README.
 
-Each area gets these reviewers:
+All areas are reviewed in one round, by these roles:
 
-- The generic reviewers and the reviewers of the applicable stack plugin.
-- One quick reviewer, in place of the correctness, test and hygiene
-  reviewers, for a small area. A small area has less than 80 changed lines,
-  and it has no database access, auth check, route or published API. To get
-  the three reviewers for a small area, ask for a full review.
-- The data reviewer, for an area that touches a database.
-- An accessibility reviewer, for an area with markup. This is the reviewer of
-  the stack plugin when it has one. If not, it is the generic reviewer.
+- **Finders** look for bugs: logic, error paths, state across `await`,
+  resources that other code still holds, copied flaws, and claims that are
+  not true. Each finder works alone, and with `review_models` set to
+  `balanced` or `thorough` the finders use different models, so that one
+  model's blind spot does not hide a bug. With `cheap`, the default, they
+  all run on Sonnet, at different efforts. A standard review has
+  two finders, a deep review three, a quick review one.
+- **Checklist items**: each finder of an area gets the checklist items that
+  the area's diff triggers, by its paths or its added or removed lines:
+  tests, data, performance, false claims, accessibility, and the items of
+  the applicable stack plugin, at every depth. A stack item replaces the
+  generic item it names, for example Fluent's control names over the
+  generic accessible name. An area of more than 12 important items is split,
+  by its files or, for one file, by its items; nit items never split an area.
+- **A security reviewer**, on a strong model, for an area that reaches a
+  trust boundary (database access, auth or a permission check, a route,
+  request input, a file read or write, an outbound request, a published
+  package) and
+  for each area of a deep review. Its findings block the merge, and only
+  you can skip one.
+- **Verifiers** vote on each finding. A verifier sees only the claim, the
+  code and the evidence, not how the finder found it. In a standard review,
+  two of three must confirm a finding; a finding that two finders found on
+  their own needs one vote. A refuted finding does not reach you. When a
+  finding says that a test cannot fail, the verifier proves it with a
+  mutant: it changes the code in a copy and runs the test.
 
-A stack reviewer can state when it runs. For example, the API
-contract reviewer runs only when the area touches the HTTP surface.
+- **A spec check**, when the change has a spec: the ticket, URL or file that
+  you name, or the issue, ticket or document that the pull request links. One
+  finder checks the whole change, and says for each requirement whether it is
+  met, missing or different. Missing and different ones become findings, and
+  the verifiers vote on them. When there is no spec, or Claude cannot read
+  it, the report says so and the review goes on.
 
-Claude examines each Critical and High finding against the code before you
-see it.
-Claude shows Medium and Minor findings as the reviewers wrote them. It
-examines them before it fixes or posts them. Claude tells you this one time
-in a session, not in each report.
+The project's lint and typecheck run first. A failure on a changed line is a
+finding of its own, and the roles do not report it again.
 
-When a reviewer says that a test cannot fail, Claude proves it. This
-applies when the test runs without a build or a service. Claude removes the
-guard in a copy, runs the test and then restores the file.
+Each finding has a tag:
+
+| Tag | Description |
+|---|---|
+| Important | Wrong behaviour, data loss, a security hole, a crash, or a behaviour that matters left without a test. It blocks the merge. |
+| Nit | An optional improvement. At most 3 for each round, and 2 more about conventions on a colleague's pull request. |
+| Pre-existing | A bug that was there before the change, and that the change does not make reachable. Claude proposes it as an issue for later. |
+
+The report shows the Important findings first, the security ones at the
+top. **You select the findings to fix.** After the fixes, a new round
+reviews only the new commits, with the earlier findings, so that no finding
+comes back. A review has at most 3 rounds.
+
+A script keeps the findings in `.mochi/reviews/REV-<date>-<pr number>.json`, and
+writes `.mochi/reviews/REV-<date>-<pr number>.md` for you to read, so that a later
+session can continue the review. Before the pull request exists, the files
+use the branch name in place of the number. A finding that you skip stays
+skipped in later rounds, unless the new finding has a higher tag.
 
 When your branch is behind the pull request or its upstream, Claude tells
 you. It asks before it pulls.
 
-Each finding has a [grade](#grades). The report shows the most severe findings
-first. Claude saves the findings in `.reviews/REV-<date>-<pr number>.md`, so
-that a later session can continue the review. Before the pull request exists,
-the file uses the branch name in place of the number. A finding that you skip
-stays skipped when Claude reviews the area again, unless the new finding has a
-higher grade. To get it back, tell Claude to open it again.
-
-For a pull request, Claude offers to post the open findings as one comment.
-**You approve the comment** before Claude posts it. When findings are
-skipped or fixed, Claude edits the same comment.
+For a pull request, Claude offers to post the open findings as inline
+comments. **You approve the comments** before Claude posts them. A finding
+with no line in the pull request's diff, for example a missing requirement,
+goes in the text of the review.
 
 A package can have its own manifest but no `CLAUDE.md`. Then the review tells
 you, and it recommends `/mochi:setup-project` first, because the instructions
 above the package can be for a different app.
 
 Build does the review step itself. Use `/mochi:review` alone for work that
-build did not make, for example a pull request from a team member. On a pull
-request that a different person wrote, Claude changes no file of the pull
-request. It offers to post the findings as a comment. To examine code without
-a change, use `/mochi:refactor`.
+build did not make, for example a pull request from a team member. To examine
+code without a change, use `/mochi:refactor`.
+
+**A colleague's pull request.** When the author is not you, or `gh` cannot
+say who you are, three things change:
+
+- The finders also look at the conventions of the codebase: a rule that the
+  repository wrote down, or a pattern that it clearly follows. Each such
+  finding cites the rule or two examples, and a script checks that they exist.
+- The review ends with the offer to post the findings, not to fix them.
+- Claude makes the edits when you ask for them. It commits them, and asks one
+  time before it pushes to the colleague's branch. When it cannot push, for
+  example to a fork that does not allow it, it offers the comments.
+
+Lint, typecheck and the tests that prove a finding run as on your own change.
 
 ### Grades
 
-Reviews and refactor audits give a grade to each finding. The grade comes
-from the consequence of the finding. Claude examines the Critical and High findings
-against the code first:
+Refactor audits give a grade to each finding. The grade comes from the
+consequence of the finding:
 
 | Grade | Description | In a refactor audit |
 |---|---|---|
-| 🔴 Critical | A security hole, data loss, or a crash or wrong result on a path that most users take. It blocks the merge. | Bugs only |
-| 🟠 High | Wrong behaviour on a narrower path, an important behaviour without a test, or code that gives a wrong idea. It blocks the merge. | Bugs, and candidates that make a bug likely in data, money or access, or that make each change more difficult |
+| 🔴 Critical | A security hole, data loss, or a crash or wrong result on a path that most users take. | Bugs only |
+| 🟠 High | Wrong behaviour on a narrower path, an important behaviour without a test, or code that gives a wrong idea. | Bugs, and candidates that make a bug likely in data, money or access, or that make each change more difficult |
 | 🟡 Medium | Real risk or debt that breaks nothing now. | Other candidates |
 | 🔵 Minor | Optional improvement. | The "later" list |
 
-The findings file starts with the number of open findings for each grade, for
-example `Open: 🔴 0 · 🟠 2 · 🟡 5 · 🔵 3`. A missing test for a race, a
-restart or an input that production cannot send is Minor at most, and its fix
-says that no test is needed. A problem copied from current code
-gets the grade of its effect in the change, as if the code was new. A `?` at
-the end, as in `🟡 Medium?`, marks a finding that the code alone cannot
-confirm. An example is a finding that depends on the size of a table.
+The audit file starts with the number of open findings for each grade, for
+example `Open: 🔴 0 · 🟠 2 · 🟡 5 · 🔵 3`.
 
 ## `/mochi:pr`
 
-This command writes the body of the pull request from the final diff. It
-fills the template `skills/pr/assets/pr-body.md`, which has two sections: a
+The PR writer writes the title and the body of the pull request from the
+final diff. It runs on Haiku in a separate context, and a script checks its
+title by the commit header rules and its body for filler words, emoji, the
+template's sections and the footer. The writer rewrites a title or a body
+that fails, at most two times; then the command shows you the problems. It never posts
+or asks you anything: the command shows you its draft. The body fills the
+template `skills/pr/assets/pr-body.md`, which has two sections: a
 TL;DR and the reasons. The reasons include each location where the code is
 different from the plan, and why. A Screenshots table follows when you give
 images. The pull request template of your repository wins over these
@@ -401,7 +487,7 @@ Code.
 
 The command lists candidate self-review comments, one line for each open
 decision or difference from the plan that shows at one line. It writes only
-the comments that you select. When a High or Critical finding is still open,
+the comments that you select. When an Important review finding is still open,
 Claude offers to fix it before the pull request opens. If you decline, the
 reasons name the gap.
 
@@ -409,7 +495,7 @@ When the diff changes markup or styles, Claude asks you for a before and an
 after screenshot. Make sure that the images show no customer data. With the
 images, the body gets a Before and After table, and `gh` uploads the files.
 
-Claude writes the body and the comments in STE. **You approve the body and
+The writer and Claude write the body and the comments in STE. **You approve the body and
 select the comments.** Then the command opens the pull request as a draft. It
 marks the pull request as ready only when you tell it to.
 
@@ -419,10 +505,24 @@ command restacks the branch when the part below changes or merges, as
 
 ## Branches and commits
 
-- Build and fix-bug commit through one internal step. This step pulls first
-  and adds files by explicit path. Then it runs the verification commands. It
-  writes a Conventional Commits message that gives the reason for the change,
-  in STE. A commit guideline in your `CLAUDE.md` wins.
+- Build and fix-bug commit through one internal step. For each build slice,
+  the commit is the paths that git shows as changed. Otherwise the session
+  groups the changes by concern, and chooses the files and the reason for
+  each commit. Then it gives each commit to the committer, which runs on
+  Haiku in a separate context. The committer pulls first and adds the files
+  by explicit path. Then it runs the verification commands. It writes a
+  Conventional Commits message that gives the reason for the change, in
+  STE. A commit guideline in your `CLAUDE.md` wins.
+- A script checks each message before the commit: the format, no past or
+  `-ing` verb first, and no vague subject ("fix bug"), filler word
+  ("leverage") or emoji. The committer rewrites a message that fails, at most
+  two times. Then Claude shows you the problems and the last message, and
+  commits it when you agree. With a commit guideline in your `CLAUDE.md`, the
+  script checks only for vague and filler words.
+- The committer never asks you anything. A rebase conflict, a failed check or
+  a rejected push comes back to the session, which tells you. Each commit
+  leaves its request and its result in `.mochi/runs/`, a folder that git
+  ignores by itself.
 - On the default branch, the first commit makes a feature branch with the
   name `<type>/<slug>`, for example `feat/csv-export`. For a stacked part, the
   first commit makes the branch from the part below.
@@ -453,7 +553,7 @@ claude
 /mochi:setup-project apps/web
 /mochi:setup-project services/api
 /mochi:refactor apps/web/src/features/checkout; every cart change breaks the summary
-/mochi:build .plans/20261105-checkout-cart-state.md
+/mochi:build .mochi/plans/20261105-checkout-cart-state.md
 /mochi:pr
 ```
 
@@ -461,11 +561,11 @@ During setup, confirm the parts of the root `CLAUDE.md` that do not apply to
 each package.
 
 - In `apps/web`, the `mochi-react` hooks lint each edit and run `typecheck`
-  and `test`. The React reviewers are part of each review.
+  and `test`. The React checklist items join the review when the diff
+  triggers them.
 - In `services/api`, the `mochi-python` hooks run Ruff on each edit. They also
   run the type checker, import-linter and pytest from the virtualenv of the
-  package. The Python conventions reviewer is part of each review. The API
-  contract reviewer is also part of the review when the change touches the
-  API.
+  package. The Python checklist items join the review when the diff
+  triggers them; the API contract items, when the change touches the API.
 
 The hooks of each plugin do not touch the other package.

@@ -1,4 +1,4 @@
 ---
 type: file_exists
-path: ".plans/20??????-csv-download.md"
+path: ".mochi/plans/20??????-csv-download.md"
 ---

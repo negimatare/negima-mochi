@@ -9,6 +9,7 @@
 //                branch, or the current branch, with an open pull request
 //                is that pull request.
 //   gh           false when gh is missing or failed; then pr is null
+//   ghError      why gh failed, in one line, or null
 //   default      the default branch: the integration branch of CLAUDE.md,
 //                else origin/HEAD's; null when neither is known
 //   base         the ref to diff against: origin/<baseRefName> for a pull
@@ -20,8 +21,10 @@
 //   checkedOut   whether the working tree holds head: always for the
 //                current branch; for a fork's pull request, only when HEAD
 //                and its last commit are on one line
-//   own          false only for a pull request that another person wrote,
-//                by `gh api user`; true when that call fails
+//   own          by the pull request's author alone: true for the user's own
+//                pull request, or with no pull request; false for another
+//                person's; "unknown" when `gh api user` fails or gh gives no
+//                author
 //   fetched      whether `git fetch` worked
 //   upstream     head's upstream, or origin/<headRefName> for a pull
 //                request that is not from a fork; null when there is none
@@ -61,12 +64,16 @@ const attempt = (fn) => {
 const exists = (ref) => attempt(() => git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`)) !== null;
 const count = (range) => Number(git('rev-list', '--count', range));
 
+// gh's reason for a failure, in one line.
+const ghReason = (error) =>
+  error.code === 'ENOENT' ? 'gh is not installed' : error.code === 'ETIMEDOUT' ? 'gh timed out' : String(error.stderr || error.message).trim().split('\n')[0];
+
 const isPr = targetArg !== null && /^(\d+|https?:\/\/\S+\/pull\/\d+\/?)$/.test(targetArg);
 const FIELDS = 'number,state,baseRefName,headRefName,headRefOid,isCrossRepository,author';
 
-// { pr, gh }: gh's pull request for the target, when it is open (or the
-// target is a pull request). No pull request is an answer; any other gh
-// failure is not.
+// { pr, gh, ghError }: gh's pull request for the target, when it is open
+// (or the target is a pull request). No pull request is an answer; any
+// other gh failure is not.
 const lookUp = () => {
   try {
     const found = JSON.parse(run('gh', ['pr', 'view', ...(targetArg ? [targetArg] : []), '--json', FIELDS], 30_000));
@@ -75,7 +82,7 @@ const lookUp = () => {
     return { pr: { number, baseRefName, headRefName, author: author?.login ?? null }, fork: { headRefOid, isCrossRepository }, gh: true };
   } catch (error) {
     if (/no (open )?pull requests? found/i.test(String(error.stderr))) return { pr: null, gh: true };
-    return { pr: null, gh: false };
+    return { pr: null, gh: false, ghError: ghReason(error) };
   }
 };
 const isAncestor = (a, b) => attempt(() => git('merge-base', '--is-ancestor', a, b)) !== null;
@@ -83,7 +90,7 @@ const isAncestor = (a, b) => attempt(() => git('merge-base', '--is-ancestor', a,
 try {
   git('rev-parse', '--git-dir');
   const fetched = attempt(() => run('git', ['fetch', '--quiet'], 60_000)) !== null;
-  const { pr, fork, gh } = lookUp();
+  const { pr, fork, gh, ghError = null } = lookUp();
   const kind = pr || isPr ? 'pr' : targetArg ? 'branch' : 'current';
   const current = git('branch', '--show-current') || null;
   const head = pr ? pr.headRefName : isPr ? null : (targetArg ?? current);
@@ -113,17 +120,19 @@ try {
   const ahead = base && headRef ? count(`${base}..${headRef}`) : null;
   const uncommitted = checkedOut ? git('status', '--porcelain').split('\n').filter(Boolean) : null;
 
-  let own = true;
-  if (pr && pr.author) {
-    const me = attempt(() => run('gh', ['api', 'user', '--jq', '.login'], 30_000).trim());
-    if (me) own = me === pr.author;
-  }
+  const isOwn = () => {
+    if (!pr) return true;
+    const me = pr.author && attempt(() => run('gh', ['api', 'user', '--jq', '.login'], 30_000).trim());
+    return me ? me === pr.author : 'unknown';
+  };
+  const own = isOwn();
 
   console.log(
     JSON.stringify({
       kind,
       pr,
       gh,
+      ghError,
       default: defaultBranch,
       base,
       baseBranch: base ? baseName : null,

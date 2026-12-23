@@ -1,6 +1,6 @@
 // SessionStart: tell Claude when the mochi option `autonomous` is on, so
 // the skills take the autonomous answer at their reversible stops (see
-// principles.md, "Autonomous mode"). Claude Code gives a plugin's hooks
+// workflow.md, "Autonomous mode"). Claude Code gives a plugin's hooks
 // each option as CLAUDE_PLUGIN_OPTION_<KEY>. Prints nothing when it is off.
 export const isOn = (value) => /^(true|1|on|yes)$/i.test(String(value ?? '').trim());
 

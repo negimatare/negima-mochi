@@ -1,6 +1,6 @@
 ---
 name: setup-project
-description: Create or refresh a project's CLAUDE.md so the mochi plugins have what they rely on — the stack, the real verification commands, overrides of conflicting ancestor instructions, and the rules that only apply to this project. Run once per project or package, and again when its tooling changes.
+description: Create or refresh a project's CLAUDE.md so the mochi plugins have what they rely on — the stack, the real verification commands, overrides of conflicting ancestor instructions, and the rules that only apply to this project — and draft the repository's REVIEW.md with its sensitive paths and the files a review skips. Run once per project or package, and again when its tooling changes.
 argument-hint: "[folder, default: current directory] [anything you already know to put in]"
 disable-model-invocation: true
 ---
@@ -9,9 +9,10 @@ disable-model-invocation: true
 
 The user's arguments: `$ARGUMENTS`
 
-The output is one `CLAUDE.md` in the target folder, under about 60 lines. It
-holds only what is specific to this project. General rules live in the mochi
-plugins and are never copied into it.
+The output is one `CLAUDE.md` in the target folder, under about 60 lines,
+and a `REVIEW.md` at the repository root (step 6). Each holds only what is
+specific to this project. General rules live in the mochi plugins and are
+never copied into them.
 
 ## 1. Pick the folder
 
@@ -162,14 +163,36 @@ Run the dead-code command too. Findings in existing code are expected and do
 not block the file, but an item the tool reports only because it cannot see
 an entry point or a decorator goes into its config now, after the user agrees.
 
-## 6. Ignore the working folders
+## 6. Draft the review rules
 
-Check `.plans/` and `.reviews/` with `git check-ignore -q`, one path at a time
-and with the trailing slash: without it, a folder that does not exist yet
-reads as not ignored. For each one not ignored, propose where to add it, and
-add it after the user agrees:
+The review reads `REVIEW.md` at the repository root
+(`git rev-parse --show-toplevel`), from the base branch. For a package,
+propose its lines for the root file, never a file of its own. When a
+`REVIEW.md` exists, read it and propose changes, never overwrite it.
 
-- the project's `.gitignore` when the team uses the kit (the plugins are
-  enabled in the committed `.claude/settings.json`);
-- otherwise `$(git rev-parse --git-common-dir)/info/exclude`, which stays on
-  this machine and changes nothing for teammates.
+Follow [the review template](assets/review-template.md). Keep its headings
+as they are, since a script reads them, and drop a section that would be
+empty. Each bullet starts with a folder, a file or a glob in backticks,
+which matches files of the repository, then its reason. Draft from what you
+read in step 2:
+
+- **What failure looks like**: one line for each top-level area of the code,
+  on what a mistake there costs the user. Leave out an area where a mistake
+  only breaks a test.
+- **Sensitive paths**: each change there gets the deepest review that the
+  user's `review_depth` option allows (deep, the costliest, when it is set
+  to deep), so keep the list short: money (billing, payments, prices), deleting or
+  exporting data, migrations, and the release and deploy workflows. The
+  review finds trust boundaries itself (auth, routes, database access, a
+  workflow that publishes a package) and reviews them for security: list
+  such a path only when each change to it needs the deepest review.
+- **Skip**: generated or vendored files that a reviewer would read for
+  nothing, such as snapshots, codegen output or a vendored library. The
+  review already skips lockfiles, minified files, source maps and the files
+  that `.gitattributes` marks `linguist-generated`: never list them.
+
+Rules the kit already sets, such as the nit cap and citing `path:line`, are
+not repeated. Show the user the file (or the diff against the existing one)
+and write it only after they agree. Say that it applies to the reviews of
+other changes once it is on the base branch: a branch that adds it is still
+reviewed without it.

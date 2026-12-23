@@ -8,10 +8,14 @@
 //     graders adds its cost and time, but no pass and no run. The failed
 //     column names each scored grader that failed in a counted run.
 //   node scripts/eval-history.mjs <plugin dir> --demote
-//     Lists the core cases that passed all their runs on Opus and on
-//     Sonnet in each of the last three releases, and whose graders read the
-//     same at the tag of the first of them (v<release>) as now. A case
-//     whose graders changed is listed apart: its record is of an older test.
+//     Lists the core cases that passed all their runs on Sonnet in each of
+//     the last three releases, and whose graders read the same at the tag of
+//     the first of them (v<release>) as now. A case with the opus tag must
+//     also have passed on Opus in each of them; another case needs no run on
+//     Opus, but a run that it has must have passed. Only the newest version
+//     of each model counts: a pass on an older one says nothing about it. A
+//     case whose graders changed is listed apart: its record is of an older
+//     test.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
@@ -55,17 +59,22 @@ if (release === '--demote') {
     process.exit(0);
   }
   const evalsDir = join(pluginDir, 'evals');
-  const core = readdirSync(evalsDir).filter((name) => {
+  const tagsOf = (name) => {
     const prompt = join(evalsDir, name, 'prompt.md');
-    return existsSync(prompt) && /^tags: \[.*\bcore\b.*\]$/m.test(readFileSync(prompt, 'utf8'));
-  });
+    const tags = existsSync(prompt) && readFileSync(prompt, 'utf8').match(/^tags: \[(.*)\]$/m)?.[1];
+    return tags ? tags.split(',').map((tag) => tag.trim()) : [];
+  };
+  const core = readdirSync(evalsDir).filter((name) => tagsOf(name).includes('core'));
+  // The newest version of a family in the history: "opus-5-10" after "opus-5-6".
+  const newest = (family) =>
+    rows.map((row) => row.model).filter((model) => model.startsWith(`${family}-`)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1);
+  const models = { sonnet: newest('sonnet'), opus: newest('opus') };
   const passedEverywhere = (name) =>
     releases.every((version) =>
-      ['opus', 'sonnet'].every((family) => {
-        const runs = rows.filter(
-          (row) => row.release === version && row.case === name && row.arm === 'with' && row.model.startsWith(family),
-        );
-        return runs.length > 0 && runs.every((row) => row.runs !== '0' && row.passes === row.runs);
+      Object.entries(models).every(([family, model]) => {
+        const runs = rows.filter((row) => row.release === version && row.case === name && row.arm === 'with' && row.model === model);
+        const needed = family === 'sonnet' || tagsOf(name).includes('opus');
+        return (runs.length > 0 || !needed) && runs.every((row) => row.runs !== '0' && row.passes === row.runs);
       }),
     );
   const tag = `v${releases[0]}`;
@@ -102,7 +111,7 @@ if (release === '--demote') {
   const passed = core.filter(passedEverywhere);
   const ready = passed.filter(sameGraders);
   const changed = passed.filter((name) => !ready.includes(name));
-  console.log(`Core cases that passed every run on Opus and Sonnet in ${releases.join(', ')}:`);
+  console.log(`Core cases that passed every run on ${models.sonnet}, and on ${models.opus} with the opus tag, in ${releases.join(', ')}:`);
   console.log(ready.length ? ready.map((name) => `- ${name}`).join('\n') : '(none)');
   if (changed.length) {
     console.log(`\nThese passed too, but their graders changed since ${tag}, so they keep core:`);

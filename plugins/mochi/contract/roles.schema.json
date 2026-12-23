@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "roles.json: the roles of a plugin and how to run them",
+  "type": "object",
+  "required": ["contract", "roles"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": { "const": 1 },
+    "roles": { "type": "object", "additionalProperties": { "$ref": "#/$defs/role" } }
+  },
+  "$defs": {
+    "step": { "type": "string", "pattern": "^(haiku|sonnet|opus|fable)/(low|medium|high|xhigh|max)$" },
+    "role": {
+      "type": "object",
+      "required": ["title", "runs-as", "kind", "model", "effort", "access", "writes", "inputs", "verdicts", "evals"],
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "runs-as": {
+          "description": "An agent, or a skill with context fork: exactly one of agent and skill.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "agent": { "type": "string", "minLength": 1 },
+            "skill": { "type": "string", "minLength": 1 },
+            "context": { "enum": ["fork"] }
+          }
+        },
+        "coordinators": {
+          "description": "Forked roles only: every skill that writes the role's request and calls it, by name.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "kind": { "enum": ["fixed", "routed"] },
+        "model": { "enum": ["haiku", "sonnet", "opus", "fable"] },
+        "effort": { "enum": ["low", "medium", "high", "xhigh", "max"] },
+        "fallback": {
+          "description": "Fixed roles only: the model after the role replies ESCALATE.",
+          "type": "object",
+          "required": ["model", "effort"],
+          "additionalProperties": false,
+          "properties": {
+            "model": { "enum": ["haiku", "sonnet", "opus", "fable"] },
+            "effort": { "enum": ["low", "medium", "high", "xhigh", "max"] }
+          }
+        },
+        "ladder": { "description": "Routed roles only.", "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/step" } },
+        "access": { "enum": ["read-only", "git", "write"] },
+        "writes": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "inputs": {
+          "description": "The required fields of a request, found in its params or its inputs.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "verdicts": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[A-Z][A-Z-]*$" } },
+        "outputs": {
+          "description": "For a verdict, the fields that a DONE result must give in its outputs.",
+          "type": "object",
+          "additionalProperties": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+        },
+        "evals": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+      }
+    }
+  }
+}

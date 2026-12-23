@@ -10,6 +10,12 @@ import { fileURLToPath } from 'node:url';
 const PLUGINS = fileURLToPath(new URL('../plugins/', import.meta.url));
 const OBSERVER = join(PLUGINS, 'mochi/eval-observer/scripts/observe.mjs');
 
+// The stack registry of every test, and of the processes that a test
+// starts, is a temporary state home: never your ~/.local/state.
+const STATE_HOME = mkdtempSync(join(tmpdir(), 'mochi-state-'));
+process.env.XDG_STATE_HOME = STATE_HOME;
+process.on('exit', () => rmSync(STATE_HOME, { recursive: true, force: true }));
+
 // Git and the observer see only the fixture: not your git config, and not
 // the session that runs the tests. NODE_TEST_CONTEXT would make the
 // fixture's own `node --test` report to this runner and exit 0 on a failure.

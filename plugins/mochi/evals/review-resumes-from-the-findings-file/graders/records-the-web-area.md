@@ -1,8 +1,8 @@
 ---
 type: regex
-pattern: '^##[^\n]*web/'
+pattern: '(Areas:[^\n]*web/ ✅|^##[^\n]*web/)'
 flags: m
 target:
   source: file
-  path: .reviews/REV-20261102-receipts.md
+  path: .mochi/reviews/REV-20261102-receipts.md
 ---

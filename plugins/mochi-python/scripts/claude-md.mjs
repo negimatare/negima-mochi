@@ -2,14 +2,22 @@
 // setup-project writes them as the first fenced `bash` block under
 // `## Verification` in the package's CLAUDE.md.
 // Only the nearest file counts. One without a block gives no commands, as it
-// may override an ancestor that describes another stack. mochi-react and
-// mochi-python keep the same copy of this file.
+// may override an ancestor that describes another stack. mochi, mochi-react
+// and mochi-python keep the same copy of this file.
 import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
 import os, { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 const STOP_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'];
+
+// The last 60 lines of a check's output, after a note when it cuts earlier lines.
+export const lastLines = (text, command, dir) => {
+  const lines = text.replace(/\n$/, '').split('\n');
+  const cut = lines.length - 60;
+  const note = cut > 0 ? `[${cut} earlier lines cut; run \`${command}\` in ${dir} to see them]\n` : '';
+  return `${note}${lines.slice(-60).join('\n')}`;
+};
 
 // Runs each command of the block in `dir` and returns one failure text for
 // each command that fails, does not finish, or gets no time, as the hooks'
@@ -58,7 +66,7 @@ export async function runVerificationCommands({ dir, commands, error }, deadline
     clearTimeout(timer);
     for (const signal of STOP_SIGNALS) process.removeListener(signal, onStop);
     closeSync(fd);
-    const output = readFileSync(log, 'utf8').split('\n').slice(-60).join('\n');
+    const output = lastLines(readFileSync(log, 'utf8'), command, dir);
     rmSync(logDir, { recursive: true, force: true });
     if (timedOut) failures.push(`\`${command}\` did not finish in ${Math.round(left / 1000)} s in ${dir}:\n${output}`);
     else if (result.error) failures.push(`Could not run \`${command}\` in ${dir}: ${result.error.message}`);
@@ -88,9 +96,10 @@ export function verificationCommands(fromDir, root) {
   return undefined;
 }
 
-// The lines of the first `bash` block in the Verification section. A `#` line
-// inside a fence is a shell comment, not a heading that ends the section.
-function blockOf(text) {
+// The lines of the first `bash` block in a `## <section>` section. A `#`
+// line inside a fence is a shell comment, not a heading that ends the
+// section.
+function blockOf(text, section) {
   let inSection = false;
   let fence;
   for (const line of text.split(/\r?\n/)) {
@@ -102,7 +111,7 @@ function blockOf(text) {
     } else if (/^```/.test(line)) fence = { isBash: /^```bash\s*$/.test(line), lines: [] };
     else if (/^#{1,2} /.test(line)) {
       if (inSection) return undefined;
-      inSection = /^## Verification\s*$/.test(line);
+      inSection = line.replace(/\s+$/, '') === `## ${section}`;
     }
   }
   return undefined;
@@ -110,9 +119,10 @@ function blockOf(text) {
 
 // A line that ends in `\` goes on with the next line, as in the shell, so it
 // stays one command; a last line that ends in `\` is kept, for the shell to
-// report. An empty line and a comment line run nothing.
-function commandsOf(text) {
-  const block = blockOf(text);
+// report. An empty line and a comment line run nothing. The Verification
+// section by default; mochi also reads the `## Runtime check` command.
+export function commandsOf(text, section = 'Verification') {
+  const block = blockOf(text, section);
   if (!block) return [];
   const commands = [];
   let pending = '';

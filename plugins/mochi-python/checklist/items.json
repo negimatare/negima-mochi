@@ -1,0 +1,413 @@
+{
+  "format": 1,
+  "items": [
+    {
+      "id": "api.breaking-change",
+      "title": "No breaking change inside a released version",
+      "domain": "api",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "fastapi",
+        "paths": [
+          "**/routers/**",
+          "**/routes/**",
+          "**/api/**",
+          "**/endpoints/**",
+          "**/schemas/**",
+          "**/openapi.json",
+          "**/main.py"
+        ],
+        "added": [
+          "@(app|router)\\.(get|post|put|patch|delete)\\(",
+          "APIRouter\\(",
+          "HTTPException\\(",
+          "response_model=",
+          "status_code=",
+          "responses="
+        ]
+      },
+      "body": "api/breaking-change.md"
+    },
+    {
+      "id": "api.idempotency",
+      "title": "Idempotent POST retries",
+      "domain": "api",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "fastapi",
+        "paths": [
+          "**/routers/**",
+          "**/routes/**",
+          "**/api/**",
+          "**/endpoints/**",
+          "**/schemas/**",
+          "**/openapi.json",
+          "**/main.py"
+        ],
+        "added": [
+          "@(app|router)\\.(get|post|put|patch|delete)\\(",
+          "APIRouter\\(",
+          "HTTPException\\(",
+          "response_model=",
+          "status_code=",
+          "responses=",
+          "\\.post\\(",
+          "Idempotency-Key"
+        ]
+      },
+      "body": "api/idempotency.md"
+    },
+    {
+      "id": "api.naming",
+      "title": "Resource paths, versions and schema shape",
+      "domain": "api",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "nit",
+      "trigger": {
+        "stack": "fastapi",
+        "paths": [
+          "**/routers/**",
+          "**/routes/**",
+          "**/api/**",
+          "**/endpoints/**",
+          "**/schemas/**",
+          "**/openapi.json",
+          "**/main.py"
+        ],
+        "added": [
+          "@(app|router)\\.(get|post|put|patch|delete)\\(",
+          "APIRouter\\(",
+          "HTTPException\\(",
+          "response_model=",
+          "status_code=",
+          "responses=",
+          "BaseModel",
+          "extra="
+        ]
+      },
+      "body": "api/naming.md"
+    },
+    {
+      "id": "api.operations",
+      "title": "Health checks and the request id",
+      "domain": "api",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "fastapi",
+        "added": [
+          "\\bhealth",
+          "\\bready",
+          "request_id",
+          "X-Request-ID"
+        ]
+      },
+      "body": "api/operations.md"
+    },
+    {
+      "id": "api.pagination",
+      "title": "Pagination on every list that can grow",
+      "domain": "api",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "fastapi",
+        "paths": [
+          "**/routers/**",
+          "**/routes/**",
+          "**/api/**",
+          "**/endpoints/**",
+          "**/schemas/**",
+          "**/openapi.json",
+          "**/main.py"
+        ],
+        "added": [
+          "@(app|router)\\.(get|post|put|patch|delete)\\(",
+          "APIRouter\\(",
+          "HTTPException\\(",
+          "response_model=",
+          "status_code=",
+          "responses=",
+          "\\b(limit|offset|cursor)\\s*:\\s*\\w"
+        ]
+      },
+      "body": "api/pagination.md"
+    },
+    {
+      "id": "api.spec",
+      "title": "The OpenAPI spec matches the code and is current",
+      "domain": "api",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "fastapi",
+        "paths": [
+          "**/routers/**",
+          "**/routes/**",
+          "**/api/**",
+          "**/endpoints/**",
+          "**/schemas/**",
+          "**/openapi.json",
+          "**/main.py"
+        ],
+        "added": [
+          "@(app|router)\\.(get|post|put|patch|delete)\\(",
+          "APIRouter\\(",
+          "HTTPException\\(",
+          "response_model=",
+          "status_code=",
+          "responses="
+        ]
+      },
+      "body": "api/spec.md"
+    },
+    {
+      "id": "api.status-and-errors",
+      "title": "Status codes and the problem+json error shape",
+      "domain": "api",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "fastapi",
+        "paths": [
+          "**/routers/**",
+          "**/routes/**",
+          "**/api/**",
+          "**/endpoints/**",
+          "**/schemas/**",
+          "**/openapi.json",
+          "**/main.py"
+        ],
+        "added": [
+          "@(app|router)\\.(get|post|put|patch|delete)\\(",
+          "APIRouter\\(",
+          "HTTPException\\(",
+          "response_model=",
+          "status_code=",
+          "responses=",
+          "exception_handler",
+          "JSONResponse\\("
+        ]
+      },
+      "body": "api/status-and-errors.md"
+    },
+    {
+      "id": "conv.py-async",
+      "title": "No blocking call in async code",
+      "domain": "conv",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "fastapi",
+        "added": [
+          "async def",
+          "requests\\.",
+          "time\\.sleep\\(",
+          "\\bopen\\("
+        ]
+      },
+      "body": "conv/py-async.md"
+    },
+    {
+      "id": "conv.py-di",
+      "title": "Dependency injection, settings and the clock",
+      "domain": "conv",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "fastapi",
+        "added": [
+          "os\\.environ",
+          "datetime\\.now\\(",
+          "create_engine\\(",
+          "create_app\\(",
+          "Depends\\("
+        ]
+      },
+      "body": "conv/py-di.md"
+    },
+    {
+      "id": "conv.py-domain-purity",
+      "title": "A pure domain",
+      "domain": "conv",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "fastapi",
+        "paths": [
+          "**/domain/**"
+        ]
+      },
+      "body": "conv/py-domain-purity.md"
+    },
+    {
+      "id": "conv.py-handlers",
+      "title": "Handler and unit-of-work shape",
+      "domain": "conv",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "fastapi",
+        "paths": [
+          "**/bootstrap.py",
+          "**/handlers/**"
+        ],
+        "added": [
+          "\\.commit\\(",
+          "\\bdef handle"
+        ]
+      },
+      "body": "conv/py-handlers.md"
+    },
+    {
+      "id": "conv.py-layers",
+      "title": "Layers added when the module earns them",
+      "domain": "conv",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "fastapi",
+        "paths": [
+          "**/domain/**",
+          "**/repository*.py",
+          "**/repositories/**",
+          "**/services/**"
+        ],
+        "added": [
+          "^from \\w+\\.(api|routers|db|infrastructure)\\b"
+        ]
+      },
+      "body": "conv/py-layers.md"
+    },
+    {
+      "id": "conv.py-persistence",
+      "title": "ORM models, sessions and migrations",
+      "domain": "conv",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "fastapi",
+        "requires": [
+          "sqlalchemy"
+        ],
+        "paths": [
+          "**/alembic/**",
+          "**/models.py",
+          "**/models/**"
+        ],
+        "added": [
+          "relationship\\(",
+          "\\bSession\\b",
+          "mapped_column\\("
+        ]
+      },
+      "body": "conv/py-persistence.md"
+    },
+    {
+      "id": "conv.py-placement",
+      "title": "Slice and module placement",
+      "domain": "conv",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "fastapi",
+        "paths": [
+          "**/utils.py",
+          "**/helpers.py",
+          "**/shared/**"
+        ],
+        "added": [
+          "^from \\.\\.",
+          "__all__"
+        ]
+      },
+      "body": "conv/py-placement.md"
+    },
+    {
+      "id": "conv.py-tests",
+      "title": "Test conventions",
+      "domain": "conv",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "important",
+      "trigger": {
+        "stack": "fastapi",
+        "paths": [
+          "**/tests/**",
+          "**/test_*.py"
+        ],
+        "added": [
+          "mock\\.patch",
+          "parametrize",
+          "sqlite"
+        ]
+      },
+      "body": "conv/py-tests.md"
+    },
+    {
+      "id": "conv.py-types",
+      "title": "Explicit types at the domain and handlers",
+      "domain": "conv",
+      "for": [
+        "finder",
+        "audit"
+      ],
+      "hint": "nit",
+      "trigger": {
+        "stack": "fastapi",
+        "added": [
+          "\\bAny\\b",
+          "\\bcast\\(",
+          "# type: ignore"
+        ]
+      },
+      "body": "conv/py-types.md"
+    }
+  ]
+}

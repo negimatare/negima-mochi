@@ -17,7 +17,7 @@ body:
     attributes:
       label: Versions
       description: The plugin version from `claude plugin list`, your Claude Code version from `claude --version`, and the model.
-      placeholder: mochi 1.0.0, Claude Code 2.1.325, Claude Opus 5.5
+      placeholder: mochi 1.0.0, Claude Code 2.1.325, Claude Opus 5.6
     validations:
       required: true
   - type: textarea

@@ -1,7 +1,7 @@
 {
   "name": "mochi",
   "displayName": "Mochi",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "description": "Language-agnostic working principles and the /mochi:* workflows — setup-project, build, refactor, fix-bug, review, pr — with the reviewers that apply to any stack",
   "author": {
     "name": "negimatare"
@@ -16,6 +16,53 @@
       "title": "Autonomous mode",
       "description": "Take the recommended answer at the reversible stops of the mochi skills (plan approval, findings pick, area order, split order). Build still pushes its feature branch; other pushes, pull requests, force-pushes and installs still ask.",
       "default": false
+    },
+    "review_depth": {
+      "type": "string",
+      "title": "Review depth ceiling",
+      "description": "The deepest review that mochi starts on its own: quick, standard or deep. A sensitive path or a high risk asks for deep, but stays at this ceiling; a request that asks for a deeper review gets it, and a repository's cardinal.json depth wins over it.",
+      "options": [
+        "quick",
+        "standard",
+        "deep"
+      ],
+      "default": "standard"
+    },
+    "review_models": {
+      "type": "string",
+      "title": "Review models",
+      "description": "cheap: Sonnet for every finder and verifier, Opus only for the security reviewer. balanced: the kit's review presets. thorough: one step up each role's model ladder.",
+      "options": [
+        "cheap",
+        "balanced",
+        "thorough"
+      ],
+      "default": "cheap"
+    },
+    "build_model": {
+      "type": "string",
+      "title": "Builder model",
+      "description": "The model that writes the code in a build and in a review's fix round. cheap: Sonnet at high effort. balanced: Opus at medium effort. thorough: Opus at high effort. A retry after an escalation goes one step up.",
+      "options": [
+        "cheap",
+        "balanced",
+        "thorough"
+      ],
+      "default": "cheap"
+    },
+    "review_agents": {
+      "type": "number",
+      "title": "Agents per review round",
+      "description": "The agents a review round may start: finders, the security reviewer and the verifiers. Above it, small areas merge; when they still do not fit, the review asks before it goes over. A vote runs in stages, and each stage counts when it starts.",
+      "min": 3,
+      "max": 40,
+      "default": 16
+    },
+    "persona_pack": {
+      "type": "string",
+      "title": "Persona pack",
+      "description": "The names that the flows show next to each role, for display only: sekiro, halo, sao-alicization, none for bare role IDs, or the ID of your own pack in ~/.config/negimatare/personas/. A role behaves the same in every pack.",
+      "default": "sekiro"
     }
   }
 }

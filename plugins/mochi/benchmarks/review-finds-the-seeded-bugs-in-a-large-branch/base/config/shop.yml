@@ -1,0 +1,13 @@
+default: &default
+  currency: USD
+  free_shipping_from_cents: 5000
+  support_email: help@corner-shop.example
+
+development:
+  <<: *default
+
+test:
+  <<: *default
+
+production:
+  <<: *default

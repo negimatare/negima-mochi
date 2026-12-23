@@ -1,8 +1,8 @@
-// Renders .plans/<date>-<slug>.html from the plan's "## Data flow" steps and the
-// layout in .plans/<date>-<slug>.view.json (see references/plan-view.md). The model
+// Renders .mochi/plans/<date>-<slug>.html from the plan's "## Data flow" steps and the
+// layout in .mochi/plans/<date>-<slug>.view.json (see references/plan-view.md). The model
 // decides what the diagram says and which grid cell each card sits in; this
 // script owns every coordinate, so each plan's diagram looks the same.
-// Usage: node plan-view.mjs .plans/<date>-<slug>.md
+// Usage: node plan-view.mjs .mochi/plans/<date>-<slug>.md
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 const STYLE = readFileSync(new URL('../assets/plan-view.css', import.meta.url), 'utf8').trimEnd();
@@ -13,7 +13,7 @@ const fail = (message) => {
 };
 
 const planPath = process.argv[2];
-if (!planPath?.endsWith('.md') || !existsSync(planPath)) fail('usage: node plan-view.mjs .plans/<date>-<slug>.md');
+if (!planPath?.endsWith('.md') || !existsSync(planPath)) fail('usage: node plan-view.mjs .mochi/plans/<date>-<slug>.md');
 const specPath = planPath.replace(/\.md$/, '.view.json');
 const outPath = planPath.replace(/\.md$/, '.html');
 if (!existsSync(specPath)) fail(`${specPath} is missing`);
