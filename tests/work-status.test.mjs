@@ -6,6 +6,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { sh, tempDir } from './eval-fixture.mjs';
+import './patient-git.mjs';
 import { workStatus } from '../plugins/mochi/scripts/work-status.mjs';
 
 const PLAN = '# Returns\n\n## Slices\n\n1. a (~10 lines)\n2. b (~10 lines)\n3. c (~10 lines)\n';
@@ -84,9 +85,8 @@ test('a detached HEAD, a repository with no commit and a folder with no git give
 test('git runs with the lazy fetch of a partial clone off', (t) => {
   const bin = tempDir('work-status-');
   writeFileSync(join(bin, 'git'), '#!/bin/sh\nprintf "$PWD\\nrefs/heads/lazy-fetch-${GIT_NO_LAZY_FETCH:-on}\\n"\n', { mode: 0o755 });
-  // The same call, to the fake git, with time for it to start on a busy machine.
   const { execFileSync } = childProcess;
-  const git = t.mock.method(childProcess, 'execFileSync', (file, args, options) => execFileSync(file, args, { ...options, timeout: 30_000, env: { ...options.env, PATH: bin } }));
+  const git = t.mock.method(childProcess, 'execFileSync', (file, args, options) => execFileSync(file, args, { ...options, env: { ...options.env, PATH: bin } }));
   syncBuiltinESMExports();
   t.after(() => {
     git.mock.restore();

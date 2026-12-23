@@ -10,6 +10,7 @@ import { resolvePack } from '../plugins/mochi/scripts/persona.mjs';
 
 const BANNER = fileURLToPath(new URL('../plugins/mochi/scripts/banner.mjs', import.meta.url));
 const FETCH_STUB = new URL('./fetch-stub.mjs', import.meta.url).href;
+const PATIENT_GIT = new URL('./patient-git.mjs', import.meta.url).href;
 const CACHE = 'negima-mochi-latest-release.json';
 
 // A temp plugin root at 1.2.0, project, config, data and home folder, so that
@@ -29,8 +30,8 @@ const setUp = ({ cache, installed } = {}) => {
   return dirs;
 };
 
-const run = (dirs, { env = {}, source = 'startup', cwd = dirs.project } = {}) => {
-  const result = spawnSync(process.execPath, ['--import', FETCH_STUB, BANNER], {
+const run = (dirs, { env = {}, source = 'startup', cwd = dirs.project, stubs = [FETCH_STUB, PATIENT_GIT] } = {}) => {
+  const result = spawnSync(process.execPath, [...stubs.flatMap((stub) => ['--import', stub]), BANNER], {
     input: JSON.stringify({ source, cwd }),
     encoding: 'utf8',
     env: {
@@ -289,7 +290,7 @@ test('a git that hangs is stopped, and the persona still shows', () => {
   const env = { PATH: dirs.home };
   assert.equal(spawnSync('git', { env, timeout: 500 }).error?.code, 'ETIMEDOUT', 'the git on this PATH hangs');
   const start = Date.now();
-  assert.match(run(dirs, { env }), / · [a-z-]+ +│\n│.*“.+”/);
+  assert.match(run(dirs, { env, stubs: [FETCH_STUB] }), / · [a-z-]+ +│\n│.*“.+”/);
   assert.ok(Date.now() - start < 10_000, `${Date.now() - start} ms`);
 });
 
